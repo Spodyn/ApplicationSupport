@@ -250,4 +250,8 @@ The existing delivery-worker enable flag/poll interval also controls durable mut
 
 ## Owner-approved merge operations (2026-11-29)
 
-Use [owner-approved integration](CI_INTEGRATION.md) without Jira or external lease dependency. Both push and PR CI must pass all eight jobs on the exact final HEAD; direct main protection includes web/fullstack with Actions app 15368 and strict current-base checks. Dispatch sequential dry-run/merge with exact PR HEAD and current main; record the authorization run and actual merge SHA. Do not fabricate Jira completion or acceptance. Staging still requires exact-current-main successful eight-job push CI and its normal protected deployment/smoke path. This grants no production authority.
+Use [owner-approved integration](CI_INTEGRATION.md) without Jira or external lease dependency. Both push and PR CI must pass all eight jobs on the exact final HEAD; direct main protection includes web/fullstack with Actions app 15368 and strict current-base checks. Dispatch sequential read-only qualification, then use the owner-authenticated CLI with exact PR HEAD and current main; record the authorization run and actual merge SHA. Do not fabricate Jira completion or acceptance. Staging still requires exact-current-main successful eight-job push CI and its normal protected deployment/smoke path. This grants no production authority.
+
+### Owner integration push-event safety (2026-11-29)
+
+The trusted-main workflow only qualifies (read-only token). Complete protected merges through the existing owner-authenticated `gh` session using `scripts/ci_merge.mjs --owner-cli` and its successful exact-revision qualification run. Actions-token merges are refused because GitHub suppresses their downstream push CI. The CLI rechecks all gates and owner identity, and uses an exclusive git-common-directory lock across local worktrees. No new secret, external lease or deployment bypass is introduced. [Procedure](CI_INTEGRATION.md).
