@@ -3408,5 +3408,15 @@
     "ciRun": "https://github.com/Spodyn/ApplicationSupport/actions/runs/46153518193",
     "date": "2026-11-28",
     "scope": "Mapped automated suites passed; feature completeness and live acceptance are separate."
-  }
+  },
+  "coverageChanges": [
+    {
+      "feature": "CI",
+      "removed": "apps/web/tests/unit/browser-context-lifecycle.test.ts",
+      "reason": "Remove the unmerged experimental close-receipt normalizer and its eight test doubles after PR CI 46303531673 proved a native Headless Shell SIGSEGV. Retain ordinary failing Playwright teardown, all original business/security/realtime assertions and use the pinned full Chromium headless channel. Actual 31-scenario context lifecycle and fresh three-stack acceptance replace tests of the removed normalizer; no production regression test or assertion is removed.",
+      "replacements": [
+        "apps/web/tests/fullstack/workflows.spec.ts"
+      ]
+    }
+  ]
 }
