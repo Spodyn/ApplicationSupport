@@ -125,6 +125,7 @@ export async function qualifyPR({ owner, repo, number, auth, approvalInputs }) {
     pull, run, jobs, reviews, threads: threadConnection.nodes,
     ruleset, expectedBaseSha: main.object.sha, ownerApproval
   });
+  if (repository.default_branch !== "main") errors.push("Repository default branch changed; main ruleset scope must be reverified");
   if (ancestry.merge_base_commit?.sha !== main.object.sha) errors.push("PR branch does not include current main");
   if (!push || push.status !== "completed" || push.conclusion !== "success" || push.head_branch !== pull.head.ref || push.head_repository?.full_name !== pull.head.repo.full_name) errors.push("Exact successful push CI run missing");
   for (const job of REQUIRED_JOBS) {

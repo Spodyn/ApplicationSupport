@@ -48,7 +48,7 @@ function githubFixture(t, override = () => undefined) {
     if (replacement instanceof Response) return replacement;
     let value = replacement;
     if (value === undefined) {
-      if (path === '/repos/'+repository) value={owner:{id:80603563}};
+      if (path === '/repos/'+repository) value={owner:{id:80603563},default_branch:'main'};
       else if (path.endsWith('/pulls/172')) value=pull;
       else if (path.endsWith('/git/ref/heads/main')) value={object:{sha:base}};
       else if (path.includes('/compare/')) value={merge_base_commit:{sha:base}};
@@ -94,6 +94,7 @@ for (const [label,override] of [
   ['foreign rerun actor',({path})=>path.endsWith('/actions/runs/99') ? {actor:{id:80603563},triggering_actor:{id:1}} : undefined],
   ['newer failed PR CI',({path,run,push})=>path.endsWith('/actions/runs') ? {workflow_runs:[run,push,{...run,id:13,created_at:'2026-11-29T10:01:00Z',conclusion:'failure',pull_requests:[]}]} : undefined],
   ['incomplete CI pagination',({path,run})=>path.endsWith('/actions/runs') ? {workflow_runs:[run],total_count:101} : undefined],
+  ['retargeted default-branch protection',({path})=>path==='/repos/Spodyn/ApplicationSupport' ? {owner:{id:80603563},default_branch:'other'} : undefined],
   ['unknown CI base',({path,run,push})=>path.endsWith('/actions/runs') ? {workflow_runs:[{...run,pull_requests:[{number:172,head:{sha:head}}]},push]} : undefined],
   ['outdated branch ancestry',({path})=>path.includes('/compare/') ? {merge_base_commit:{sha:'d'.repeat(40)}} : undefined],
   ['API authorization failure',({path})=>path.endsWith('/reviews') ? new Response('{}',{status:403}) : undefined],
