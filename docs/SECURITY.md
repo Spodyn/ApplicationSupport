@@ -144,3 +144,7 @@ Every mutation and retry revalidates the active author, Case access, lifetime Ig
 ## Owner-approved repository integration (2026-11-29)
 
 The operational owner decision replaces mandatory Jira/external lease attestation for merge with a trusted-main GitHub owner dispatch bound to PR HEAD/current main. The guard verifies dispatch and rerun identities from GitHub, both latest push/PR eight-job CI runs, branch ancestry, effective strict protection, unresolved reviews/security blockers and exact refs again immediately before normal protected squash. No admin bypass or fabricated independent review. Shared workflow concurrency, clean isolated worktrees and expected-SHA comparisons prevent conflicting mutation. Unattended unapproved merging and automatic branch deletion remain disabled. Production and deployment boundaries are unchanged. [Contract](CI_INTEGRATION.md).
+
+### Owner integration push-event safety (2026-11-29)
+
+The trusted-main workflow only qualifies (read-only token). Complete protected merges through the existing owner-authenticated `gh` session using `scripts/ci_merge.mjs --owner-cli` and its successful exact-revision qualification run. Actions-token merges are refused because GitHub suppresses their downstream push CI. The CLI rechecks all gates and owner identity, and uses an exclusive git-common-directory lock across local worktrees. No new secret, external lease or deployment bypass is introduced. [Procedure](CI_INTEGRATION.md).

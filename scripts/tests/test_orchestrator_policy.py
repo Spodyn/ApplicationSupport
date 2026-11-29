@@ -61,6 +61,15 @@ class OrchestratorPolicyContractTest(unittest.TestCase):
         self.assertEqual(len(top_level), len(set(top_level)))
         self.assertTrue({"workers", "automation", "merge_gate", "production_boundary"}.issubset(set(top_level)))
 
+    def test_owner_transport_policy_is_unambiguous_and_read_only_in_actions(self):
+        automation = self.policy.split("\nautomation:\n", 1)[1].split("\nmerge_gate:", 1)[0]
+        keys = re.findall(r"(?m)^  ([a-z][a-z0-9_]*):", automation)
+        self.assertEqual(len(keys), len(set(keys)), "Duplicate automation keys")
+        self.assertRegex(automation, r"(?m)^  actions_token_merge_allowed: false$")
+        self.assertRegex(automation, r"(?m)^  qualification_token_permissions: read_only$")
+        self.assertRegex(automation, r"(?m)^  protected_merge_transport: owner_authenticated_gh_api$")
+        self.assertRegex(automation, r"(?m)^  local_git_common_directory_exclusive_lock: true$")
+
 
 if __name__ == "__main__":
     unittest.main()

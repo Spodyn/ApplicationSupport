@@ -1,3 +1,8 @@
+import {execFileSync} from 'node:child_process';
+import {openSync, closeSync, unlinkSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {parseArgs} from 'node:util';
+
 /**
  * USI exact-SHA CI merge guard.
  * Owner decision 2026-11-29: trusted owner dispatch replaces Jira/lease
@@ -74,7 +79,7 @@ export function checkEligibility({ pull, run, jobs, reviews = [], threads = [], 
   return errors;
 }
 
-const asJson = async (url, auth, opts = {}) => {
+const fetchJson = async (url, auth, opts = {}) => {
   const response = await fetch(url, {
     ...opts,
     headers: {
@@ -88,7 +93,8 @@ const asJson = async (url, auth, opts = {}) => {
   return await response.json();
 };
 
-export async function qualifyPR({ owner, repo, number, auth, approvalInputs }) {
+export async function qualifyPR({ owner, repo, number, auth, approvalInputs, request = fetchJson }) {
+  const asJson = request;
   const api = "https://api.github.com/repos/" + owner + "/" + repo;
   const pull = await asJson(api + "/pulls/" + number, auth);
   const repository = await asJson(api, auth);
@@ -133,19 +139,23 @@ export async function qualifyPR({ owner, repo, number, auth, approvalInputs }) {
     if (hits.length !== 1 || hits[0].status !== "completed" || hits[0].conclusion !== "success") errors.push("Required push job not green: " + job);
   }
   if (pushJobs.some(job => job.status !== "completed" || job.conclusion !== "success")) errors.push("Non-green push CI job");
-  return {errors, pull, run, mainSha:main.object.sha};
+  return {errors, pull, run, dispatch, ownerId:repository.owner?.id, mainSha:main.object.sha};
 }
 
-export async function main(env = process.env) {
+export async function main(env = process.env, request = fetchJson) {
+  const asJson = request;
   const auth = env.GH_TOKEN;
   const number = Number(env.USI_PR_NUMBER);
   const repository = env.GITHUB_REPOSITORY || "";
-  if (!auth || !Number.isInteger(number) || number <= 0 || !/^[^/]+\/[^/]+$/.test(repository)) throw Error("Missing GitHub inputs");
+  if ((!auth && request === fetchJson) || !Number.isInteger(number) || number <= 0 || !/^[^/]+\/[^/]+$/.test(repository)) throw Error("Missing GitHub inputs");
   const [owner, repo] = repository.split("/");
   if (!["dry-run", "merge"].includes(env.USI_INTEGRATION_OPERATION)) throw Error("Explicit integration operation required");
+  if (env.USI_INTEGRATION_OPERATION === "merge" && env.GITHUB_ACTIONS === "true") {
+    throw Error("Merge requires owner-authenticated CLI; Actions tokens suppress downstream push CI");
+  }
   const approvalInputs = {headSha:env.USI_APPROVED_HEAD_SHA, baseSha:env.USI_APPROVED_BASE_SHA,
     workflowRef:env.GITHUB_WORKFLOW_REF, runId:env.GITHUB_RUN_ID};
-  const check = await qualifyPR({owner, repo, number, auth, approvalInputs});
+  const check = await qualifyPR({owner, repo, number, auth, approvalInputs, request});
   if (check.errors.length) {
     console.log("BLOCKED PR #" + number + ": " + check.errors.join("; "));
     throw Error("Integration qualification failed; no merge performed");
@@ -154,8 +164,14 @@ export async function main(env = process.env) {
     console.log("QUALIFIED DRY RUN PR #" + number + " " + check.pull.head.sha);
     return;
   }
+  const identity = await asJson("https://api.github.com/user", auth);
+  if (identity.id !== check.ownerId) throw Error("Merge requires owner-authenticated identity");
+  const approvalTitle = `PR #${number} @ ${approvalInputs.headSha} on ${approvalInputs.baseSha}`;
+  if (check.dispatch?.status !== "completed" || check.dispatch?.conclusion !== "success" || check.dispatch?.display_title !== approvalTitle) {
+    throw Error("Successful exact-revision owner qualification run required");
+  }
   // Requalify immediately before mutation to prevent stale HEAD/base/rule races.
-  const latest = await qualifyPR({owner, repo, number, auth, approvalInputs});
+  const latest = await qualifyPR({owner, repo, number, auth, approvalInputs, request});
   if (latest.errors.length || latest.pull.head.sha !== check.pull.head.sha || latest.pull.base.sha !== check.pull.base.sha) {
     throw Error("PR changed after gate evaluation; merge refused");
   }
@@ -169,6 +185,34 @@ export async function main(env = process.env) {
   console.log("MERGED PR #" + number + " " + result.sha + "; owner-approved exact HEAD " + latest.pull.head.sha + " base " + latest.mainSha);
 }
 
-if (process.argv[1]?.endsWith("/ci_merge.mjs")) {
-  main().catch(error => { console.error(error); process.exitCode = 1; });
+// A shared git-directory lock serializes worktrees on this checkout. Never steal
+// an existing lock; inspect an interrupted operation before removing it manually.
+export async function withIntegrationLock(path, operation) {
+  const fd = openSync(path, "wx", 0o600);
+  try { return await operation(); }
+  finally { closeSync(fd); unlinkSync(path); }
+}
+
+export async function ownerCli(args = process.argv.slice(2)) {
+  const {values} = parseArgs({args, options:{
+    'owner-cli':{type:'boolean'}, repository:{type:'string'}, pr:{type:'string'},
+    head:{type:'string'}, base:{type:'string'}, 'approval-run':{type:'string'}
+  }});
+  if (!values['owner-cli']) throw Error("Explicit --owner-cli required");
+  const transport = async (url, _auth, opts = {}) => {
+    const cli = ['api',url,'--method',opts.method || 'GET','-H','Accept: application/vnd.github+json','-H','X-GitHub-Api-Version: 2022-11-28'];
+    if (opts.body) cli.push('--input','-');
+    return JSON.parse(execFileSync('gh',cli,{encoding:'utf8',input:opts.body,stdio:['pipe','pipe','pipe']}));
+  };
+  const common = execFileSync('git',['rev-parse','--path-format=absolute','--git-common-dir'],{encoding:'utf8'}).trim();
+  await withIntegrationLock(resolve(common,'usi-owner-integration.lock'),()=>main({...process.env,
+    GITHUB_REPOSITORY:values.repository,USI_PR_NUMBER:values.pr,
+    USI_APPROVED_HEAD_SHA:values.head,USI_APPROVED_BASE_SHA:values.base,
+    GITHUB_RUN_ID:values['approval-run'],USI_INTEGRATION_OPERATION:'merge',
+    GITHUB_WORKFLOW_REF:values.repository+'/.github/workflows/usi-integration.yml@refs/heads/main'
+  },transport));
+}
+
+if (process.argv[1]?.replaceAll("\\", "/").endsWith("/ci_merge.mjs")) {
+  (process.argv.includes('--owner-cli') ? ownerCli() : main()).catch(error => { console.error(error); process.exitCode = 1; });
 }
