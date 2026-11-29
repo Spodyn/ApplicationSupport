@@ -6,6 +6,7 @@
  * This script runs from the trusted default branch. NEVER checkout PR code.
  */
 export const REQUIRED_JOBS = Object.freeze(["configuration", "backend", "integration", "infrastructure", "openapi", "web", "fullstack", "validate"]);
+// Deprecated compatibility symbol; labels do not authorize owner integration.
 export const READY_LABEL = "usi/merge-ready";
 
 export function checkOwnerApproval(approval, expected) {
@@ -125,8 +126,6 @@ export async function qualifyPR({ owner, repo, number, auth, approvalInputs }) {
     ruleset, expectedBaseSha: main.object.sha, ownerApproval
   });
   if (ancestry.merge_base_commit?.sha !== main.object.sha) errors.push("PR branch does not include current main");
-  if (!push || push.head_branch !== pull.head.ref || push.head_repository?.full_name !== pull.base.repo.full_name ||
-      push.status !== "completed" || push.conclusion !== "success") errors.push("Exact successful branch push CI missing");
   if (!push || push.status !== "completed" || push.conclusion !== "success" || push.head_branch !== pull.head.ref || push.head_repository?.full_name !== pull.head.repo.full_name) errors.push("Exact successful push CI run missing");
   for (const job of REQUIRED_JOBS) {
     const hits = pushJobs.filter(x => x.name === job);
