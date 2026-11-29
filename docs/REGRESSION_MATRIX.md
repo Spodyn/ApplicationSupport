@@ -99,6 +99,18 @@ The platform-scoped resolved-read regression first fails with a missing provider
 ### Every-release staging smoke (2026-11-28)
 
 `STAGING`: `test_staging_smoke.py` checks public-only asset/API isolation without reading credentials, fail-closed exposed APIs/missing assets and invalid origins/partial credential inputs. `test_compose.py` runs public and authenticated smoke against real disposable HTTPS images before and after container recreation. The mandatory infrastructure gate retains existing TLS/cookie/STOMP/persistence assertions. Protected-host dedicated account provisioning and post-integration deployment remain NOT RUN.
+## Comprehensive audit inventory (2026-11-28)
+
+All 37 existing feature IDs have versioned source/suite/layer/CI mappings, positive, negative and boundary expectations, and separate baseline automated/live results in `config/regression-features.json`. The validator rejects broken references, duplicate scenarios, invalid provenance and unexplained test-map reductions against the event base. These mappings describe traceability; unresolved acceptance remains explicit in [the Polish functional audit](FUNCTIONAL_AUDIT_2026_11_28.md).
+## Settings audit regressions (2026-11-28)
+
+| Observed defect | Regression | Gate |
+| --- | --- | --- |
+| Channel customer selector shows UUID / `__unmapped__` before opening | `settings-presentation.test.tsx`: EN/PL names, unassigned and inactive mapping; `application.spec.ts`: mapping write preserves grouping/ignored, then reload | web |
+| New notification uses nonexistent `int-slack`, including a Teams-only catalog; empty or removed catalog can still save | `settings-presentation.test.tsx`: actual Teams ID/provider, empty catalog and disappearing integration with preserved draft; `application.spec.ts`: POST/read/reload; `workflows.spec.ts`: actual API/DB destination and rule persistence, disabled destination, cleanup | web, fullstack |
+| Received timestamp remains Polish in English SLA example | `settings-presentation.test.tsx` and `application.spec.ts`: EN/PL example | web |
+
+Eight of nine new component tests fail on the original implementation (the Polish example already passes), then pass after correction. These are presentation/default-selection fixes using existing protected APIs. No live shared configuration was changed; controlled full-stack uses a disabled synthetic destination. Post-deployment acceptance remains separate.
 ## Operational overdue countdown (2026-11-28 owner clarification)
 
 | Scenario | Expected | Permanent regression | Mandatory CI |

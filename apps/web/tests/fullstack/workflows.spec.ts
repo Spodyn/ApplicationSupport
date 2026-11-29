@@ -194,6 +194,43 @@ test('selected Case survives reload when another active conversation moves ahead
   } finally { await closeFixtureCases(page) }
 })
 
+test('notification Settings persists the actual configured identity without sending an alert', async ({page}) => {
+  await login(page, undefined, true)
+  const integrations = await (await page.request.get('/api/v1/admin/integrations')).json()
+  const first = integrations[0]
+  expect(first.id).toMatch(/^[0-9a-f-]{36}$/)
+  const name = 'Disabled audit destination ' + randomUUID().slice(0, 8)
+  await page.goto('/settings')
+  await page.getByRole('tab', {name: 'Notifications', exact: true}).click()
+  await page.getByRole('button', {name: 'Add destination', exact: true}).click()
+  const dialog = page.getByRole('dialog', {name: 'Add notification destination', exact: true})
+  await expect(dialog.getByRole('combobox')).not.toHaveText(/int-slack|^[0-9a-f-]{36}$/)
+  await dialog.getByRole('textbox', {name: 'Name', exact: true}).fill(name)
+  await dialog.getByRole('textbox', {name: 'Destination channel', exact: true}).fill(fixtures.get(page)!.externalChannelId)
+  await dialog.getByRole('switch').click()
+  const created = page.waitForResponse(response => response.url().endsWith('/api/v1/admin/notifications/destinations')
+    && response.request().method() === 'POST')
+  await dialog.getByRole('button', {name: 'Save', exact: true}).click()
+  const response = await created
+  expect(response.status()).toBe(201)
+  const destination = await response.json()
+  try {
+    expect(destination).toMatchObject({name, integrationId: first.id, provider: first.provider, enabled: false})
+    await expect(dialog).toBeHidden()
+    await expect(page.getByRole('row').filter({hasText: name})).toContainText('Disabled')
+    const rules = await (await page.request.get('/api/v1/admin/notifications/rules')).json()
+    expect(rules.filter((rule: {destinationId: string}) => rule.destinationId === destination.id))
+      .toEqual([expect.objectContaining({enabled: true, eventTypes: ['sla_warning', 'sla_breached']})])
+    await page.reload()
+    await page.getByRole('tab', {name: 'Notifications', exact: true}).click()
+    await expect(page.getByRole('row').filter({hasText: name})).toContainText('Disabled')
+    expect((await (await page.request.get('/api/v1/admin/notifications/destinations')).json())
+      .find((item: {id: string}) => item.id === destination.id)).toMatchObject({integrationId: first.id, provider: first.provider, enabled: false})
+  } finally {
+    expect((await command(page, `/api/v1/admin/notifications/destinations/${destination.id}?version=${destination.version}`, undefined, 'DELETE')).status()).toBe(204)
+  }
+})
+
 test('application hints update a second administrator within two seconds without losing a reply draft', async ({page, browser, baseURL}) => {
   await login(page, undefined, true)
   const viewer = await testAccount(page, 'account')
@@ -442,6 +479,13 @@ for (const kind of ['FRT', 'NRT']) {
 }
 
 test('shared countdown changes without requests and follow-up expiry reaches only the owner', async ({page, baseURL}) => {
+  const frames: Array<{eventType: string; entityId: string; correlationId: string; payload: {caseId?: string; messageId?: string; deliveryStatus?: string}}> = []
+  page.on('websocket', socket => socket.on('framereceived', frame => {
+    const payload = String(frame.payload)
+    if (!payload.startsWith('MESSAGE\n')) return
+    const body = payload.slice(payload.indexOf('\n\n') + 2).replace(/\0$/, '')
+    frames.push(JSON.parse(body))
+  }))
   await page.setViewportSize({width: 1440, height: 900})
   await page.clock.install()
   const owner = await testAccount(page, 'account')
@@ -460,16 +504,40 @@ test('shared countdown changes without requests and follow-up expiry reaches onl
   const details = page.getByRole('complementary', {name: 'Szczegóły sprawy'})
   await panel.getByRole('button', {name: 'Przejmij', exact: true}).click()
   await expect(panel.getByLabel('Treść odpowiedzi')).toBeEnabled()
-  expect((await command(page, path + '/messages', {body: 'Synthetic public reply'})).status()).toBe(202)
+  const sent = await command(page, path + '/messages', {body: 'Synthetic public reply'})
+  expect(sent.status()).toBe(202)
+  const messageId = (await sent.json()).messageId
+  const correlationId = sent.headers()['x-correlation-id']
   const badges = [tile, panel, details].map(element => element.locator('[data-sla-countdown]'))
   for (const badge of badges) await expect(badge).toContainText('Kontakt z klientem')
+  // Delivery and read acknowledgements enqueue genuine realtime refetches after HTTP
+  // acceptance. Observe their causal socket signals before measuring clock-only work.
+  await expect.poll(() => frames.some(event => event.eventType === 'message.delivery_updated'
+    && event.entityId === messageId && event.payload.deliveryStatus === 'SENT')).toBe(true)
+  await expect.poll(() => frames.some(event => event.eventType === 'message.created'
+    && event.entityId === messageId)).toBe(true)
+  await expect.poll(() => frames.some(event => event.eventType === 'case.updated'
+    && event.payload.caseId === caseId && event.correlationId === correlationId)).toBe(true)
+  await expect.poll(() => frames.some(event => event.eventType === 'case.read_position_changed'
+    && event.payload.caseId === caseId && event.payload.messageId === messageId)).toBe(true)
+  const signalResponse = await page.request.post('/__test/realtime-signals', {data: {messageId}})
+  expect(signalResponse.status()).toBe(200)
+  const {signals} = await signalResponse.json() as {signals: Array<{eventType: string; correlationId: string}>}
+  expect(signals).toEqual(expect.arrayContaining([expect.objectContaining({eventType: 'case.sla_changed'})]))
+  for (const signal of signals) {
+    await expect.poll(() => frames.some(event => event.eventType === signal.eventType
+      && event.payload.caseId === caseId && event.correlationId === signal.correlationId)).toBe(true)
+  }
+  // Flush one shared-clock tick, including pending coalesced invalidation timers.
+  await page.clock.runFor(1_000)
   await page.waitForLoadState('networkidle')
+  const frameIndex = frames.length
   const requestPaths: string[] = []
   page.on('request', event => { if (event.url().includes('/api/v1/')) requestPaths.push(event.url()) })
   const before = await Promise.all(badges.map(badge => badge.textContent()))
   await page.clock.runFor(2_200)
   for (const [index, badge] of badges.entries()) await expect(badge).not.toHaveText(before[index]!)
-  expect(requestPaths).toHaveLength(0)
+  expect(requestPaths, JSON.stringify(frames.slice(frameIndex))).toHaveLength(0)
 
   const reminderPath = '/api/v1/notifications/sla-reminders'
   const reminders = async (tab: Page) => (await (await tab.request.get(reminderPath)).json()).items
