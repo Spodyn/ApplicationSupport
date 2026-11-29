@@ -98,6 +98,11 @@ The platform-scoped resolved-read regression first fails with a missing provider
 
 Statistics presentation: application.spec.ts verifies English/Polish legends, stable unassigned-customer filtering versus a literal equal customer name, reload, and disabled CSV/XLSX with an explicit unavailable explanation. analytics-workflow.test.ts preserves customer IDs in current work and filters. Export and drill-down are not claimed implemented.
 
+## Unassigned customer localization (2026-11-28)
+
+The live English Case detail showed the API's Polish fallback name. `application.spec.ts` first reproduces the failure and then asserts English/Polish details across reload and a real mapped customer literally named `Nie przypisano`. Translate only the stable unassigned identity; never translate customer-controlled names. The existing API/service boundary and card layout remain unchanged.
+
+
 ### Every-release staging smoke (2026-11-28)
 
 `STAGING`: `test_staging_smoke.py` checks public-only asset/API isolation without reading credentials, fail-closed exposed APIs/missing assets and invalid origins/partial credential inputs. `test_compose.py` runs public and authenticated smoke against real disposable HTTPS images before and after container recreation. The mandatory infrastructure gate retains existing TLS/cookie/STOMP/persistence assertions. Protected-host dedicated account provisioning and post-integration deployment remain NOT RUN.

@@ -41,6 +41,11 @@ Live Brave staging at main `1101c14749f88ebda7e0c395b451e80fccb01f64` displayed 
 The correction translates interface labels and only the stable unassigned customer identity. A real customer literally named `Nie przypisano` remains unchanged. The current-work view model carries the already available REST customer ID; filtering, metric calculations, date ranges and histories are unchanged. The existing export menu explicitly reports unavailability and disables CSV/XLSX. This is not delivery of an export feature. Drill-down and additional-filter placeholders also remain unimplemented and are not claimed accepted.
 
 Regression coverage: English and Polish chart legends, current work, real versus unassigned equal names, ID-based filtering, reload and unavailable exports in `application.spec.ts`; stable current-work/customer filtering in `analytics-workflow.test.ts`. Exact-HEAD eight-job push and PR outcomes are recorded on the PR. Post-deployment live acceptance remains NOT TESTED; no shared staging configuration was changed.
+
+## Unassigned customer detail — 2026-11-28
+
+Three browser regressions on main `1101c14749f88ebda7e0c395b451e80fccb01f64`: English unassigned FAIL with Polish fallback; Polish unassigned and literal mapped customer name PASS. The correction localizes only the unassigned sentinel. New browser scenarios belong to the mandatory web suite. No backend/OpenAPI/schema/history change. Actual staging observation is separate from controlled browser verification; post-deployment acceptance remains NOT TESTED until independent integration.
+
 ## Settings presentation audit — 2026-11-28
 
 Baseline `1101c14749f88ebda7e0c395b451e80fccb01f64`. The deployed audit exposed customer mapping IDs, a hard-coded nonexistent notification integration and an unlocalized SLA timestamp. Restoring the original component against the new behavioral tests gives 8 failures / 1 pass; the fixed component gives 9 passes.
