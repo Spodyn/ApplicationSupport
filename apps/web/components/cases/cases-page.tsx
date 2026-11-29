@@ -82,7 +82,7 @@ export function CasesPage({ onlyMine, initialCaseId }: { onlyMine?: boolean; ini
   const activeProvider = separated
     ? requestedProvider ?? (platform && providers.includes(platform) ? platform : providers[0])
     : undefined
-  const changePlatform = (provider: Channel) => {
+  const changePlatform = (provider?: Channel) => {
     setRequestedCaseId(undefined)
     setPlatform(provider)
     router.replace(pathname, { scroll: false })
@@ -188,12 +188,11 @@ function CaseWorkspace({
   separated: boolean
   providers: Channel[]
   activeProvider?: Channel
-  onProviderChange: (provider: Channel) => void
+  onProviderChange: (provider?: Channel) => void
   onOpenCase: (caseId: string) => void
 }) {
   const t = useT()
   const shell = useShell()
-  const router = useRouter()
   const [selectedCaseId, setSelectedCaseId] = useState<string | undefined>(initialCaseId)
   const [mobileConversationOpen, setMobileConversationOpen] = useState(Boolean(initialCaseId))
   const [desktopDetailsOpen, setDesktopDetailsOpen] = useState(true)
@@ -333,7 +332,7 @@ function CaseWorkspace({
   const selectCase = (item: CasePresentation, trigger: HTMLButtonElement) => {
     lastCardRef.current = trigger
     setSelectedCaseId(item.id)
-    router.replace("?caseId=" + encodeURIComponent(item.id), { scroll: false })
+    onOpenCase(item.id)
     setMobileConversationOpen(true)
     if (!window.matchMedia("(min-width: 768px)").matches) {
       requestAnimationFrame(() => conversationTitleRef.current?.focus())
@@ -453,7 +452,10 @@ function CaseWorkspace({
                   })}
                   <div className="mt-2 grid gap-2 border-t border-white/10 pt-2">
                     <FilterSelect label={t("Status")} value={statusFilter} onChange={(value) => setStatusFilter(value as InboxWorkflowStatus | "")} options={Object.entries(inboxWorkflowStatusLabels).map(([value, label]) => ({ value, label: t(label) }))} />
-                    {!separated && <FilterSelect label={t("Dostawca")} value={providerFilter} onChange={(value) => setProviderFilter(value as typeof providerFilter)} options={[{ value: "slack", label: "Slack" }, { value: "teams", label: "Teams" }, { value: "telegram", label: "Telegram" }]} />}
+                    {!separated && <FilterSelect label={t("Dostawca")} value={providerFilter} onChange={(value) => {
+                      setProviderFilter(value as typeof providerFilter)
+                      onProviderChange(value ? value as Channel : undefined)
+                    }} options={[{ value: "slack", label: "Slack" }, { value: "teams", label: "Teams" }, { value: "telegram", label: "Telegram" }]} />}
                     <FilterSelect label={t("Właściciel")} value={ownerFilter} onChange={setOwnerFilter} options={(filterOptions.data?.owners ?? []).map((item) => ({ value: item.id, label: item.name }))} />
                   </div>
                   <button type="button" disabled={markResolvedRead.isPending || (separated && !activeProvider)} onClick={() => { if (window.confirm(listQuery.provider ? t("Potwierdź oznaczenie wszystkich rozwiązanych spraw z platformy {{platform}} jako przeczytane.", { platform: providerLabel(listQuery.provider) }) : t("Potwierdź oznaczenie wszystkich rozwiązanych spraw jako przeczytane."))) markResolvedRead.mutate(listQuery.provider) }} className="mt-1 w-full border-t border-white/10 px-2.5 py-2 text-left text-[12px] text-violet-300 disabled:opacity-50">{t("Oznacz rozwiązane jako przeczytane")}</button>
@@ -520,7 +522,7 @@ function CaseWorkspace({
         onBack={returnToQueue}
         onRedirect={(caseId) => {
           setSelectedCaseId(caseId)
-          router.replace("?caseId=" + encodeURIComponent(caseId), { scroll: false })
+          onOpenCase(caseId)
         }}
         detailsOpen={detailsOpen}
         onToggleDetails={() => wideInbox ? setDesktopDetailsOpen(!desktopDetailsOpen) : setDrawerOpen(!drawerOpen)}

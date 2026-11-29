@@ -37,8 +37,12 @@ prefix and REST refetches the appropriate query keys. Fallback polling remains
 bounded at 15 seconds, with no additional socket or per-Case timer. Preference
 fallback is 30 seconds and reconnect reconciles its account-keyed cache.
 
-A platform or mode scope change clears bulk selections, scoped bulk dialogs and
-the selected conversation before actions can target another provider. Bulk retry
+A platform or mode scope change clears bulk selections and scoped bulk dialogs.
+An explicit platform switch or unified provider-filter change clears the conversation before actions can target
+another provider. A mode change retains the selected Case and its actual provider,
+including when a personal realtime hint changes the mode in another session.
+Card and related-Case navigation update the shared Case target as well as the URL;
+the first queue row must not replace a different selected conversation. Bulk retry
 commands retain their original account/provider storage scope. Deep links and
 reminder navigation resolve the Case's actual provider before opening it.
 
