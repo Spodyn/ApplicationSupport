@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Page, type Locator } from "@playwright/test"
 import type { CaseOperationalDeadline } from "@usi/api-client/generated"
 
 const localOrigin = "http://127.0.0.1:3100"
@@ -14,6 +14,86 @@ const authenticatedSession = {
 
 const caseId = "018f0000-0000-7000-8000-000000000201"
 const inboundMessageId = "018f0000-0000-7000-8000-000000000202"
+
+// Resolve the browser's actual colors (including OKLCH, transparency and disabled
+// opacity) rather than asserting Tailwind class names or fixed palette values.
+async function textContrast(control: Locator) {
+  return control.evaluate(element => {
+    const canvas = document.createElement("canvas")
+    canvas.width = canvas.height = 1
+    const ctx = canvas.getContext("2d", {willReadFrequently: true})!
+    ctx.fillStyle = "white"
+    ctx.fillRect(0, 0, 1, 1)
+    const ancestors: Element[] = []
+    for (let node: Element | null = element; node; node = node.parentElement) ancestors.unshift(node)
+    for (const node of ancestors) {
+      ctx.globalAlpha = Number(getComputedStyle(node).opacity)
+      ctx.fillStyle = getComputedStyle(node).backgroundColor
+      ctx.fillRect(0, 0, 1, 1)
+    }
+    const luminance = (pixels: Uint8ClampedArray) => {
+      const rgb = Array.from(pixels.slice(0, 3), n => {
+        const c = n / 255
+        return c <= .04045 ? c / 12.92 : Math.pow((c + .055) / 1.055, 2.4)
+      })
+      return rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722
+    }
+    const background = luminance(ctx.getImageData(0, 0, 1, 1).data)
+    ctx.globalAlpha = Number(getComputedStyle(element).opacity)
+    ctx.fillStyle = getComputedStyle(element).color
+    ctx.fillRect(0, 0, 1, 1)
+    const foreground = luminance(ctx.getImageData(0, 0, 1, 1).data)
+    return (Math.max(background, foreground) + .05) / (Math.min(background, foreground) + .05)
+  })
+}
+
+for (const theme of ["light", "dark"]) {
+  test(`bulk controls remain readable in every interaction state in ${theme} mode`, async ({page}) => {
+    await preparePage(page, true, {english: true})
+    await page.addInitScript(value => localStorage.setItem("support-inbox-theme", value), theme)
+    await page.route("**/api/v1/auth/me", route => route.fulfill({json: {...authenticatedSession, effectivePermissions: ["reassign_cases"]}}))
+    let release = () => {}
+    const gate = new Promise<void>(resolve => { release = resolve })
+    await page.goto("/cases")
+    await expect(page.locator("html")).toHaveClass(theme === "dark" ? /dark/ : /light/)
+    await page.getByRole("button", {name: "Bulk Actions", exact: true}).click()
+    const toolbar = page.getByRole("group", {name: "Bulk Actions", exact: true})
+    const resolve = toolbar.getByRole("button", {name: "Resolve", exact: true})
+    await expect(resolve).toBeDisabled()
+    await page.route("**/api/v1/cases?**", async route => {
+      await gate
+      await route.fulfill({json: {items: [caseListItem], nextCursor: null}})
+    })
+    expect(await textContrast(resolve)).toBeGreaterThanOrEqual(4.5)
+    await toolbar.getByRole("button", {name: /Select visible/}).click()
+    for (const button of await toolbar.getByRole("button").all()) {
+      await expect(button).toBeEnabled()
+      await page.mouse.move(0, 0)
+      expect(await textContrast(button), await button.innerText()).toBeGreaterThanOrEqual(4.5)
+      await button.hover()
+      await expect.poll(() => textContrast(button)).toBeGreaterThanOrEqual(4.5)
+      await page.keyboard.press("Tab")
+      await button.focus()
+      await expect(button).toBeFocused()
+      expect(await button.evaluate(node => getComputedStyle(node).outlineStyle)).not.toBe("none")
+      expect(await textContrast(button)).toBeGreaterThanOrEqual(4.5)
+      await button.hover()
+      await page.mouse.down()
+      expect(await textContrast(button)).toBeGreaterThanOrEqual(4.5)
+      await page.mouse.move(0, 0)
+      await page.mouse.up()
+    }
+    await toolbar.getByRole("button", {name: "Clear selection", exact: true}).focus()
+    await page.keyboard.press("Enter")
+    await expect(resolve).toBeDisabled()
+    await toolbar.getByRole("button", {name: /Select all matching/}).click()
+    const loading = toolbar.getByRole("button", {name: "Loading…", exact: true})
+    await expect(loading).toBeDisabled()
+    expect(await textContrast(loading)).toBeGreaterThanOrEqual(4.5)
+    release()
+    await expect(toolbar).toContainText("Selected: 1")
+  })
+}
 
 for (const english of [true, false]) {
   test(`statistics localizes chart legends and only the unassigned identity in ${english ? "English" : "Polish"}`, async ({ page }) => {
