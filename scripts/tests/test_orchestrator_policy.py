@@ -24,6 +24,7 @@ class OrchestratorPolicyContractTest(unittest.TestCase):
             with self.subTest(source=source[:60]):
                 self.assertIn("USI-247", source)
                 self.assertIn("2026-10-29", source)
+                self.assertIn("2026-11-29", source)
 
     def test_target_uses_actual_ci_not_fabricated_reviews(self):
         self.assertIn("owner_preference: ci_gated_automatic_integration_without_manual_reviewer", self.policy)
@@ -43,7 +44,13 @@ class OrchestratorPolicyContractTest(unittest.TestCase):
         self.assertIn("never_treat_not_run_or_blocked_as_pass: true", self.policy)
         self.assertIn("done_only_after_actual_merge_and_required_dod: true", self.policy)
         self.assertIn("may_merge: false", self.policy)
-        self.assertIn("leases_and_heartbeat: true", self.policy)
+        self.assertIn("leases_and_heartbeat: false", self.policy)
+        self.assertIn("clean_isolated_worktree_required: true", self.policy)
+        self.assertIn("exact_remote_sha_compare_required: true", self.policy)
+        self.assertIn("merge_to_main_serialized: true", self.policy)
+        self.assertIn("external_jira_dod_and_lease_verification_required: false", self.policy)
+        self.assertIn("approval_bound_to_pr_head_and_main: true", self.policy)
+        self.assertIn("owner_identity_source: github_authenticated_workflow_dispatch", self.policy)
         self.assertIn("pitr_or_destructive_recovery", self.policy)
         self.assertIn("Do przeglądu", self.contract)
         self.assertIn("BLOCKED", self.contract)

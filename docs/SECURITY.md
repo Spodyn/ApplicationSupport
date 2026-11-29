@@ -140,3 +140,7 @@ Inbox preferences belong exclusively to the current authenticated principal. Nei
 ## Message mutation authorization
 
 Every mutation and retry revalidates the active author, Case access, lifetime Ignore restriction, successful delivery, provider capability and integration identity. Administrators cannot mutate another author’s message. Existing CSRF, idempotency, callback authentication, tenant/channel restrictions, safe Connector URLs and attachment scan/access controls remain required. Audit metadata excludes content and secrets; immutable mutation targets stay server-only. [Details](OUTBOUND_MESSAGE_MUTATIONS.md).
+
+## Owner-approved repository integration (2026-11-29)
+
+The operational owner decision replaces mandatory Jira/external lease attestation for merge with a trusted-main GitHub owner dispatch bound to PR HEAD/current main. The guard verifies dispatch and rerun identities from GitHub, both latest push/PR eight-job CI runs, branch ancestry, effective strict protection, unresolved reviews/security blockers and exact refs again immediately before normal protected squash. No admin bypass or fabricated independent review. Shared workflow concurrency, clean isolated worktrees and expected-SHA comparisons prevent conflicting mutation. Unattended unapproved merging and automatic branch deletion remain disabled. Production and deployment boundaries are unchanged. [Contract](CI_INTEGRATION.md).
