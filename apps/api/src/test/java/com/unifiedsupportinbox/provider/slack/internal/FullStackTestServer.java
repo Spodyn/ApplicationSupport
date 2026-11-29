@@ -284,7 +284,7 @@ public final class FullStackTestServer {
                     "--usi.providers.slack.outbound.enabled=true", "--usi.outbox.relay-enabled=true", "--usi.outbox.poll-interval=100ms",
                     "--usi.slack.inbound-worker.enabled=true", "--usi.slack.inbound-worker.poll-interval=100ms",
                     "--usi.messages.delivery-worker.enabled=true", "--usi.messages.delivery-worker.poll-interval=100ms",
-                    "--usi.cases.waiting-timeout.poll-interval=1s",
+                    "--usi.cases.waiting-timeout.scheduler-enabled=true", "--usi.cases.waiting-timeout.poll-interval=1s",
                     "--usi.realtime.case-lifecycle-worker.enabled=true", "--usi.realtime.message-created-worker.enabled=true",
                     "--usi.readstate.case-created-worker.enabled=true", "--usi.realtime.heartbeat=1s"));
             var context = new SpringApplicationBuilder(UsiApiApplication.class, ProviderBoundary.class, com.unifiedsupportinbox.provider.teams.internal.ControlledTeamsConnector.Configuration.class, com.unifiedsupportinbox.provider.teams.internal.ControlledTeamsMutations.class)

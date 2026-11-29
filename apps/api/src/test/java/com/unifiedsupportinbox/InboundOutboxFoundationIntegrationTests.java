@@ -75,6 +75,9 @@ class InboundOutboxFoundationIntegrationTests {
     @Autowired
     private TopicExchange usiOutboxExchange;
 
+    @Autowired
+    private org.springframework.context.ApplicationContext applicationContext;
+
     @DynamicPropertySource
     static void infrastructureProperties(DynamicPropertyRegistry registry) {
         POSTGRES.start();
@@ -117,6 +120,13 @@ class InboundOutboxFoundationIntegrationTests {
             amqpAdmin.deleteQueue(queue);
         }
         declaredQueues.clear();
+    }
+
+    @Test
+    void fixtureSchemaResetHasNoUnrelatedSlaPollingWorker() {
+        // This suite rebuilds its schema between tests. A background SLA query
+        // can hold table locks while Flyway drops dependent tables (40P01).
+        assertThat(applicationContext.containsBean("operationalDeadlineScheduler")).isFalse();
     }
 
     @Test
