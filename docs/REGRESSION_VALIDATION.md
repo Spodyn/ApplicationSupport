@@ -34,6 +34,9 @@ The additional inventory regression rejects removal of a required feature, an em
 
 Final test review strengthened the service-worker assertion: it waits for an active controller, uses browser fetches (APIRequestContext bypasses workers), verifies the static cache exists, and checks that offline static assets work while authenticated API requests fail rather than returning cached data. All 12 repeated full-stack executions passed after this change, without retries. The production JAR was inspected and contains neither the test HTTP server nor regression fixture classes.
 
+## Unassigned customer detail — 2026-11-28
+
+Three browser regressions on main `1101c14749f88ebda7e0c395b451e80fccb01f64`: English unassigned FAIL with Polish fallback; Polish unassigned and literal mapped customer name PASS. The correction localizes only the unassigned sentinel. New browser scenarios belong to the mandatory web suite. No backend/OpenAPI/schema/history change. Actual staging observation is separate from controlled browser verification; post-deployment acceptance remains NOT TESTED until independent integration.
 ## Settings presentation audit — 2026-11-28
 
 Baseline `1101c14749f88ebda7e0c395b451e80fccb01f64`. The deployed audit exposed customer mapping IDs, a hard-coded nonexistent notification integration and an unlocalized SLA timestamp. Restoring the original component against the new behavioral tests gives 8 failures / 1 pass; the fixed component gives 9 passes.
