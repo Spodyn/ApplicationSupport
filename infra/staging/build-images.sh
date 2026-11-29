@@ -10,14 +10,21 @@ separator=
 version=$(python3 -c 'import json; print(json.load(open("package.json"))["version"])')
 for name in api web minio mc; do
   context=.
+  build_options=()
   case "$name" in
-    api) file=apps/api/Dockerfile ;;
+    api)
+      file=apps/api/Dockerfile
+      if [ -n "${USI_MAVEN_BUILD_CONTEXT:-}" ]; then
+        test -d "$USI_MAVEN_BUILD_CONTEXT/repository"
+        build_options=(--build-context "maven-cache=$USI_MAVEN_BUILD_CONTEXT" --build-arg USI_MAVEN_OFFLINE=true)
+      fi
+      ;;
     web) file=apps/web/Dockerfile ;;
     minio) file=infra/minio/Dockerfile.server; context=infra/minio ;;
     mc) file=infra/minio/Dockerfile.mc; context=infra/minio ;;
   esac
   image="ghcr.io/spodyn/applicationsupport-$name:$USI_RELEASE_SHA"
-  docker build --label "org.opencontainers.image.revision=$USI_RELEASE_SHA" \
+  docker build "${build_options[@]}" --label "org.opencontainers.image.revision=$USI_RELEASE_SHA" \
     --label "org.opencontainers.image.version=$version-staging+$USI_RELEASE_SHA" \
     --label org.opencontainers.image.source=https://github.com/Spodyn/ApplicationSupport \
     -f "$file" -t "$image" "$context"
