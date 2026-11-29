@@ -27,7 +27,7 @@ jobs:
         run: python3 scripts/testing/run_config_tests.py
 
       - name: Test fail-closed auto-merge guard
-        run: node --test scripts/tests/ci_gate.test.mjs scripts/tests/ci_workflow.test.mjs scripts/tests/ci_merge.test.mjs scripts/tests/delete_merged_branch.test.mjs scripts/tests/prune_merged_branches.test.mjs
+        run: node --test scripts/tests/ci_gate.test.mjs scripts/tests/ci_workflow.test.mjs scripts/tests/ci_merge.test.mjs scripts/tests/owner_integration.test.mjs scripts/tests/delete_merged_branch.test.mjs scripts/tests/prune_merged_branches.test.mjs
 
       - name: Verify feature traceability and changed-line formatting
         env:

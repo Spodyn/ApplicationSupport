@@ -325,3 +325,7 @@ Unified mode retains the combined inbox and advanced filters. Separate mode show
 ## Owner-approved outbound mutations, 2026-11-28
 
 Active authors can edit/delete eligible delivered Slack/Teams support messages with provider confirmation, durable idempotency and retained history. Backend authorization and capability projections govern actions; no new permission or workflow/SLA effects. Missing Teams activity IDs and incomplete multi-resource deletion remain accurately unavailable. See [Outbound message mutations](OUTBOUND_MESSAGE_MUTATIONS.md).
+
+## Owner-approved operational integration, 2026-11-29
+
+Jira and external lease/heartbeat attestations do not block owner-approved staging integration. Exact-revision owner authorization, complete push and PR CI, strict main protection, concurrency/race checks and deployment gates remain required. Product semantics and production release acceptance are unchanged. [Operational contract](ORCHESTRATOR_CONTRACT.md).
