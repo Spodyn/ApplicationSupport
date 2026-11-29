@@ -1,6 +1,9 @@
 import test from 'node:test';
+import {mkdtempSync, rmSync, existsSync, readFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import assert from 'node:assert/strict';
-import {checkOwnerApproval, selectLatestCI, qualifyPR, main, REQUIRED_JOBS} from '../ci_merge.mjs';
+import {checkOwnerApproval, selectLatestCI, qualifyPR, main, REQUIRED_JOBS, withIntegrationLock} from '../ci_merge.mjs';
 
 const head = 'a'.repeat(40), base = 'b'.repeat(40);
 const approval = () => ({number: 172, headSha: head, baseSha: base, ownerId: 80603563,
@@ -49,6 +52,7 @@ function githubFixture(t, override = () => undefined) {
     let value = replacement;
     if (value === undefined) {
       if (path === '/repos/'+repository) value={owner:{id:80603563},default_branch:'main'};
+      else if (path === '/user') value={id:80603563};
       else if (path.endsWith('/pulls/172')) value=pull;
       else if (path.endsWith('/git/ref/heads/main')) value={object:{sha:base}};
       else if (path.includes('/compare/')) value={merge_base_commit:{sha:base}};
@@ -56,6 +60,7 @@ function githubFixture(t, override = () => undefined) {
       else if (path.endsWith('/actions/runs')) value={workflow_runs:[run,push],total_count:2};
       else if (path.endsWith('/jobs')) value={jobs};
       else if (path.endsWith('/actions/runs/99')) value={actor:{id:80603563},triggering_actor:{id:80603563},event:'workflow_dispatch',
+        status:'completed',conclusion:'success',display_title:`PR #172 @ ${head} on ${base}`,
         path:'.github/workflows/usi-integration.yml',head_branch:'main',head_sha:base,head_repository:{full_name:repository}};
       else if (path.endsWith('/reviews')) value=[];
       else if (path.endsWith('/rulesets/21055765')) value={enforcement:'active',target:'branch',conditions:{ref_name:{include:['~DEFAULT_BRANCH'],exclude:[]}},rules:[
@@ -127,4 +132,41 @@ test('GitHub strict protection rejection is surfaced without bypass or fallback 
   const f=githubFixture(t,({path})=>path.endsWith('/merge') ? new Response('{}',{status:409}) : undefined);
   await assert.rejects(main({...f.env,USI_INTEGRATION_OPERATION:'merge'}),/409/);
   assert.equal(f.calls.filter(call=>call.method==='PUT').length,1);
+});
+
+test('Actions token cannot merge and suppress downstream push CI', async t => {
+  const f=githubFixture(t);
+  await assert.rejects(main({...f.env,GITHUB_ACTIONS:'true',USI_INTEGRATION_OPERATION:'merge'}),/owner-authenticated/);
+  assert.equal(f.calls.filter(call=>call.method==='PUT').length,0);
+});
+
+for (const [name, override] of [
+  ['foreign CLI identity', ({path})=>path==='/user' ? {id:1} : undefined],
+  ['unfinished owner qualification', ({path})=>path.endsWith('/actions/runs/99') ? {actor:{id:80603563},triggering_actor:{id:80603563},event:'workflow_dispatch',path:'.github/workflows/usi-integration.yml',head_branch:'main',head_sha:base,head_repository:{full_name:'Spodyn/ApplicationSupport'},status:'in_progress'} : undefined],
+  ['mismatched qualification title', ({path})=>path.endsWith('/actions/runs/99') ? {actor:{id:80603563},triggering_actor:{id:80603563},event:'workflow_dispatch',path:'.github/workflows/usi-integration.yml',head_branch:'main',head_sha:base,head_repository:{full_name:'Spodyn/ApplicationSupport'},status:'completed',conclusion:'success',display_title:'another PR'} : undefined],
+]) test(name+' cannot merge',async t=>{
+  const f=githubFixture(t,override);
+  await assert.rejects(main({...f.env,USI_INTEGRATION_OPERATION:'merge'}));
+  assert.equal(f.calls.filter(call=>call.method==='PUT').length,0);
+});
+
+test('shared checkout lock refuses concurrent worktrees and releases on failure',async()=>{
+  const directory=mkdtempSync(join(tmpdir(),'usi-'));
+  const lock=join(directory,'integration.lock');
+  try {
+    await withIntegrationLock(lock,async()=>{
+      assert(existsSync(lock));
+      await assert.rejects(withIntegrationLock(lock,async()=>assert.fail('concurrent operation')),/EEXIST/);
+    });
+    assert.equal(existsSync(lock),false);
+    await assert.rejects(withIntegrationLock(lock,async()=>{throw Error('operation failed');}),/operation failed/);
+    assert.equal(existsSync(lock),false);
+  } finally {rmSync(directory,{recursive:true});}
+});
+
+test('trusted owner workflow cannot perform an Actions-token merge',()=>{
+  const workflow=readFileSync(new URL('../../.github/workflows/usi-integration.yml',import.meta.url),'utf8');
+  assert.match(workflow,/options: \[dry-run\]/);
+  assert.doesNotMatch(workflow,/contents: write|pull-requests: write|options:.*merge/);
+  assert.match(workflow,/run-name:.*inputs.expected_head_sha.*inputs.expected_base_sha/);
 });
