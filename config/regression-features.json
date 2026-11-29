@@ -2339,13 +2339,15 @@
         "scripts/tests/ci_workflow.test.mjs",
         "scripts/tests/test_changed_coverage.py",
         "scripts/tests/owner_integration.test.mjs",
-        "scripts/tests/test_maven_container_cache.py"
+        "scripts/tests/test_maven_container_cache.py",
+        "apps/web/tests/fullstack/workflows.spec.ts"
       ],
       "gap": "Unattended merging stays disabled; production approval and branch-deletion retention remain protected",
       "sources": [
         "docs/PRODUCT_CONTRACT.md",
         "apps/api/src/main/java/com/unifiedsupportinbox",
-        ".github/workflows"
+        ".github/workflows",
+        "apps/web/playwright.fullstack.config.ts"
       ],
       "scenarios": {
         "positive": {
@@ -2424,6 +2426,13 @@
           "kind": "suite",
           "layer": "configuration",
           "ci": "configuration"
+        },
+        {
+          "source": "apps/web/tests/fullstack/workflows.spec.ts",
+          "identifier": "apps/web/tests/fullstack/workflows.spec.ts",
+          "kind": "suite",
+          "layer": "fullstack",
+          "ci": "fullstack"
         }
       ],
       "verification": {
@@ -3399,5 +3408,15 @@
     "ciRun": "https://github.com/Spodyn/ApplicationSupport/actions/runs/46153518193",
     "date": "2026-11-28",
     "scope": "Mapped automated suites passed; feature completeness and live acceptance are separate."
-  }
+  },
+  "coverageChanges": [
+    {
+      "feature": "CI",
+      "removed": "apps/web/tests/unit/browser-context-lifecycle.test.ts",
+      "reason": "Remove the unmerged experimental close-receipt normalizer and its eight test doubles after PR CI 46303531673 proved a native Headless Shell SIGSEGV. Retain ordinary failing Playwright teardown, all original business/security/realtime assertions and use the pinned full Chromium headless channel. Actual 31-scenario context lifecycle and fresh three-stack acceptance replace tests of the removed normalizer; no production regression test or assertion is removed.",
+      "replacements": [
+        "apps/web/tests/fullstack/workflows.spec.ts"
+      ]
+    }
+  ]
 }

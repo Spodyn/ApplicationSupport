@@ -17,6 +17,8 @@ jobs:
     env:
       NEXT_PUBLIC_API_BASE_URL: /api/v1
       NEXT_PUBLIC_WS_BASE_URL: /ws
+      # Browser lifecycle diagnostics only; no protocol frames, cookies or API bodies.
+      DEBUG: pw:browser
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6

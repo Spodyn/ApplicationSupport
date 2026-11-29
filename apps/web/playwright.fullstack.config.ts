@@ -10,7 +10,9 @@ export default defineConfig({
   reporter: process.env.CI
     ? [['github'], ['html', {open: 'never'}], ['junit', {outputFile: 'test-results/fullstack-junit.xml'}]]
     : [['list'], ['html', {open: 'never'}], ['junit', {outputFile: 'test-results/fullstack-junit.xml'}]],
-  projects: [{name: 'real-stack-chromium', use: {...devices['Desktop Chrome']}}],
+  // Use the pinned full browser's headless mode. Headless Shell crashed with
+  // SIGSEGV while creating a peer context on Linux CI (run 46303531673).
+  projects: [{name: 'real-stack-chromium', use: {...devices['Desktop Chrome'], channel: 'chromium'}}],
   webServer: {
     command: 'node ../../scripts/testing/fullstack.mjs',
     url: `http://127.0.0.1:${port}/__test/ready`, reuseExistingServer: false,
