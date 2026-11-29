@@ -41,6 +41,13 @@ Live Brave staging at main `1101c14749f88ebda7e0c395b451e80fccb01f64` displayed 
 The correction translates interface labels and only the stable unassigned customer identity. A real customer literally named `Nie przypisano` remains unchanged. The current-work view model carries the already available REST customer ID; filtering, metric calculations, date ranges and histories are unchanged. The existing export menu explicitly reports unavailability and disables CSV/XLSX. This is not delivery of an export feature. Drill-down and additional-filter placeholders also remain unimplemented and are not claimed accepted.
 
 Regression coverage: English and Polish chart legends, current work, real versus unassigned equal names, ID-based filtering, reload and unavailable exports in `application.spec.ts`; stable current-work/customer filtering in `analytics-workflow.test.ts`. Exact-HEAD eight-job push and PR outcomes are recorded on the PR. Post-deployment live acceptance remains NOT TESTED; no shared staging configuration was changed.
+## Settings presentation audit — 2026-11-28
+
+Baseline `1101c14749f88ebda7e0c395b451e80fccb01f64`. The deployed audit exposed customer mapping IDs, a hard-coded nonexistent notification integration and an unlocalized SLA timestamp. Restoring the original component against the new behavioral tests gives 8 failures / 1 pass; the fixed component gives 9 passes.
+
+The existing production-web gate passes lint, strict TypeScript, 147 Vitest tests, production build and 60 browser tests (57 baseline + 3). The complete disposable full-stack suite passes 29 scenarios (28 baseline + 1), with zero retries; the new scenario creates a disabled synthetic destination, verifies actual API/DB identity and rule persistence, reloads and removes only its fixture. Coverage is 85.00% lines, 82.73% statements, 81.48% functions and 82.75% branches in the existing five-module scope; no threshold was reduced.
+
+Nine component + three browser + one full-stack tests added. Both English and Polish labels are asserted. No backend, OpenAPI, schema, provider credentials or shared staging configuration changed. Final push/PR checks are recorded on the PR for its exact HEAD. Staging acceptance after independent integration/deployment remains NOT TESTED.
 ## 2026-11-28: operational overdue clock stabilization
 
 This entry supplements the historical baseline above. Start revision: `1101c14749f88ebda7e0c395b451e80fccb01f64` (main after #171). The owner clarified that unexpired support deadlines pause outside business hours, but elapsed lateness must continue from `dueAt` during every closure. Historical business-time metrics remain unchanged.

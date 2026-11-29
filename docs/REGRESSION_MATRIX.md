@@ -97,6 +97,18 @@ The platform-scoped resolved-read regression first fails with a missing provider
 `MESSAGE_MUTATIONS`: MessageMutationIntegrationTests covers both providers, authorization, idempotency, deterministic retries, lease fencing, concurrency, duplicate/stale callbacks, retained content/attachments and unchanged workflow/SLA/send timestamps. SlackMutationHttpTests and TeamsMutationHttpTests verify actual controlled update/delete HTTP, routing, attachment preservation and ambiguous receipts. message-mutations.test.tsx covers transport mapping and EN/PL pending/confirmation behavior; workflows.spec.ts exercises both controlled adapters and another connected browser. Live tenant validation remains NOT RUN. [Contract](OUTBOUND_MESSAGE_MUTATIONS.md).
 
 Statistics presentation: application.spec.ts verifies English/Polish legends, stable unassigned-customer filtering versus a literal equal customer name, reload, and disabled CSV/XLSX with an explicit unavailable explanation. analytics-workflow.test.ts preserves customer IDs in current work and filters. Export and drill-down are not claimed implemented.
+## Comprehensive audit inventory (2026-11-28)
+
+All 37 existing feature IDs have versioned source/suite/layer/CI mappings, positive, negative and boundary expectations, and separate baseline automated/live results in `config/regression-features.json`. The validator rejects broken references, duplicate scenarios, invalid provenance and unexplained test-map reductions against the event base. These mappings describe traceability; unresolved acceptance remains explicit in [the Polish functional audit](FUNCTIONAL_AUDIT_2026_11_28.md).
+## Settings audit regressions (2026-11-28)
+
+| Observed defect | Regression | Gate |
+| --- | --- | --- |
+| Channel customer selector shows UUID / `__unmapped__` before opening | `settings-presentation.test.tsx`: EN/PL names, unassigned and inactive mapping; `application.spec.ts`: mapping write preserves grouping/ignored, then reload | web |
+| New notification uses nonexistent `int-slack`, including a Teams-only catalog; empty or removed catalog can still save | `settings-presentation.test.tsx`: actual Teams ID/provider, empty catalog and disappearing integration with preserved draft; `application.spec.ts`: POST/read/reload; `workflows.spec.ts`: actual API/DB destination and rule persistence, disabled destination, cleanup | web, fullstack |
+| Received timestamp remains Polish in English SLA example | `settings-presentation.test.tsx` and `application.spec.ts`: EN/PL example | web |
+
+Eight of nine new component tests fail on the original implementation (the Polish example already passes), then pass after correction. These are presentation/default-selection fixes using existing protected APIs. No live shared configuration was changed; controlled full-stack uses a disabled synthetic destination. Post-deployment acceptance remains separate.
 ## Operational overdue countdown (2026-11-28 owner clarification)
 
 | Scenario | Expected | Permanent regression | Mandatory CI |
