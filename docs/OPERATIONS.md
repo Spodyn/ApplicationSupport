@@ -255,3 +255,9 @@ Use [owner-approved integration](CI_INTEGRATION.md) without Jira or external lea
 ### Owner integration push-event safety (2026-11-29)
 
 The trusted-main workflow only qualifies (read-only token). Complete protected merges through the existing owner-authenticated `gh` session using `scripts/ci_merge.mjs --owner-cli` and its successful exact-revision qualification run. Actions-token merges are refused because GitHub suppresses their downstream push CI. The CLI rechecks all gates and owner identity, and uses an exclusive git-common-directory lock across local worktrees. No new secret, external lease or deployment bypass is introduced. [Procedure](CI_INTEGRATION.md).
+
+## Container Maven cache
+
+CI infrastructure and trusted staging image builds restore the existing Maven dependency cache, run the committed wrapper's packaging command, then prepare a fresh dependency-only context with `scripts/testing/prepare_maven_context.py`. The helper excludes settings and environment files, rejects links and refuses existing/overlapping destinations. BuildKit binds that context read-only into a project-scoped, locked Maven cache; container packaging is offline. The final runtime image still contains only the existing application JAR/entrypoint and never the dependency context. The default Docker build still supports a cold online local build.
+
+A cache miss may still require normal downloads during the explicit warm-up; failure remains fail-closed. Do not add aggressive retries, disable TLS/checksums, copy Maven credentials or skip a test/security gate to handle HTTP 429. [Sonatype recommends reducing repeated downloads through caching](https://central.sonatype.org/faq/429-error/); [Docker documents named contexts](https://docs.docker.com/reference/cli/docker/buildx/build/#additional-build-contexts---build-context). All existing exact-main/eight-job checks remain before build and deployment.

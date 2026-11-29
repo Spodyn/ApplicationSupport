@@ -44,10 +44,23 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           python3 infra/staging/check_ci.py "$EXPECTED_SHA"
+      - name: Restore trusted Maven dependency cache
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+          cache-dependency-path: apps/api/pom.xml
+      - name: Warm exact container packaging dependencies
+        working-directory: apps/api
+        run: ./mvnw --batch-mode package -Dmaven.test.skip=true
+      - name: Prepare dependency-only Docker context
+        run: python3 scripts/testing/prepare_maven_context.py --maven-home "$HOME/.m2" --output "$RUNNER_TEMP/usi-maven-context"
       - name: Build and push immutable images
         env:
           GITHUB_TOKEN: ${{ github.token }}
           USI_RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          USI_MAVEN_BUILD_CONTEXT: ${{ runner.temp }}/usi-maven-context
         run: bash infra/staging/build-images.sh
       - name: Pass only non-secret immutable release metadata
         id: release
