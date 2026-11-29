@@ -247,3 +247,7 @@ V58 adds sparse account inbox preferences; no backfill or destructive update is 
 ## Outbound mutation uncertainty
 
 The existing delivery-worker enable flag/poll interval also controls durable mutation dispatch. Known-safe failures use bounded retries; worker lease expiry, timeouts and ambiguous provider results become UNCERTAIN without replay. Investigate the operation ID, sanitized audit outcome and original provider target; preserve original content/history. Do not reset an uncertain operation or fabricate a provider ID. A matching authenticated callback or original fenced late receipt may reconcile it. Missing provider confirmation can leave an operation blocked. [Runbook and limitations](OUTBOUND_MESSAGE_MUTATIONS.md#durable-commands-and-races).
+
+## Owner-approved merge operations (2026-11-29)
+
+Use [owner-approved integration](CI_INTEGRATION.md) without Jira or external lease dependency. Both push and PR CI must pass all eight jobs on the exact final HEAD; direct main protection includes web/fullstack with Actions app 15368 and strict current-base checks. Dispatch sequential dry-run/merge with exact PR HEAD and current main; record the authorization run and actual merge SHA. Do not fabricate Jira completion or acceptance. Staging still requires exact-current-main successful eight-job push CI and its normal protected deployment/smoke path. This grants no production authority.
