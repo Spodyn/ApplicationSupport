@@ -99,6 +99,11 @@ The platform-scoped resolved-read regression first fails with a missing provider
 ## Unassigned customer localization (2026-11-28)
 
 The live English Case detail showed the API's Polish fallback name. `application.spec.ts` first reproduces the failure and then asserts English/Polish details across reload and a real mapped customer literally named `Nie przypisano`. Translate only the stable unassigned identity; never translate customer-controlled names. The existing API/service boundary and card layout remain unchanged.
+
+### Every-release staging smoke (2026-11-28)
+
+`STAGING`: `test_staging_smoke.py` checks public-only asset/API isolation without reading credentials, fail-closed exposed APIs/missing assets and invalid origins/partial credential inputs. `test_compose.py` runs public and authenticated smoke against real disposable HTTPS images before and after container recreation. The mandatory infrastructure gate retains existing TLS/cookie/STOMP/persistence assertions. Protected-host dedicated account provisioning and post-integration deployment remain NOT RUN.
+
 ## Comprehensive audit inventory (2026-11-28)
 
 All 37 existing feature IDs have versioned source/suite/layer/CI mappings, positive, negative and boundary expectations, and separate baseline automated/live results in `config/regression-features.json`. The validator rejects broken references, duplicate scenarios, invalid provenance and unexplained test-map reductions against the event base. These mappings describe traceability; unresolved acceptance remains explicit in [the Polish functional audit](FUNCTIONAL_AUDIT_2026_11_28.md).
