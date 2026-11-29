@@ -987,7 +987,7 @@
       "feature": "FRT, NRT, TTR and SLA queue",
       "status": "IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "FRT/NRT run in business windows, pause at closure, warn at 25%, and reset on separate accepted customer messages; support and follow-up expiry create deduplicated internal reminders without counting follow-up as a support breach",
+      "expected": "FRT/NRT run in business windows, pause at closure, warn at 25%, and reset on separate accepted customer messages; support and follow-up expiry create deduplicated internal reminders without counting follow-up as a support breach; operational FRT/NRT remaining countdown pauses during closures; expired countdown grows in elapsed time across nights/weekends/holidays without changing historical measurements",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseWorkflowTransactionsIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/analytics/SlaAnalyticsServiceTests.java",
@@ -1001,7 +1001,9 @@
         "apps/api/src/test/java/com/unifiedsupportinbox/PostgresFlywayLifecycleIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/messaging/internal/MessageDeliveryWorkerIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/messaging/internal/MessageDeliveryWorkerIntegrationTests.java",
-        "apps/web/tests/unit/operational-sla.test.ts"
+        "apps/web/tests/unit/operational-sla.test.ts",
+        "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseOperationalDeadlineTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseDetailServiceIntegrationTests.java"
       ],
       "gap": "Production SLO/load evidence is not a unit-test pass",
       "sources": [
@@ -1106,6 +1108,20 @@
           "identifier": "apps/web/tests/unit/operational-sla.test.ts",
           "layer": "frontend",
           "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseOperationalDeadlineTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseOperationalDeadlineTests.java",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseDetailServiceIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseDetailServiceIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
           "kind": "suite"
         }
       ],
@@ -1917,7 +1933,8 @@
         "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/AuthenticationBudgetMigrationIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/storage/internal/AttachmentObjectStorageIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/testing/PersistenceFixturesIntegrationTests.java",
-        "apps/web/tests/fullstack/workflows.spec.ts"
+        "apps/web/tests/fullstack/workflows.spec.ts",
+        "apps/api/src/test/java/com/unifiedsupportinbox/InboundOutboxFoundationIntegrationTests.java"
       ],
       "gap": "Backup/PITR/encryption/least-privilege runtime roles require deployment evidence",
       "sources": [
@@ -1994,6 +2011,13 @@
           "identifier": "apps/web/tests/fullstack/workflows.spec.ts",
           "layer": "fullstack",
           "ci": "fullstack",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/InboundOutboxFoundationIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/InboundOutboxFoundationIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
           "kind": "suite"
         }
       ],
@@ -2265,7 +2289,8 @@
         "scripts/tests/prune_merged_branches.test.mjs",
         "scripts/tests/test_orchestrator_policy.py",
         "scripts/tests/ci_workflow.test.mjs",
-        "scripts/tests/test_changed_coverage.py"
+        "scripts/tests/test_changed_coverage.py",
+        "scripts/tests/owner_integration.test.mjs"
       ],
       "gap": "Production deployment approval remains protected; no automatic merge activation",
       "sources": [
@@ -2333,6 +2358,13 @@
         {
           "source": "scripts/tests/test_changed_coverage.py",
           "identifier": "scripts/tests/test_changed_coverage.py",
+          "layer": "configuration",
+          "ci": "configuration",
+          "kind": "suite"
+        },
+        {
+          "source": "scripts/tests/owner_integration.test.mjs",
+          "identifier": "scripts/tests/owner_integration.test.mjs",
           "layer": "configuration",
           "ci": "configuration",
           "kind": "suite"

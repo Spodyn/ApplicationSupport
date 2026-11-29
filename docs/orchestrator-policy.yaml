@@ -1,9 +1,10 @@
-version: 2
+version: 3
 product: Unified Support Inbox
 status: frozen-v1
 operational_decision:
   jira: USI-247
-  date: '2026-10-29'
+  date: '2026-11-29'
+  supersedes_date: '2026-10-29'
   owner_preference: ci_gated_automatic_integration_without_manual_reviewer
   changes_product_contract: false
 
@@ -47,18 +48,20 @@ workers:
     if_required_review_exact_head_sha: true
     allowed_results: [APPROVE, REQUEST_CHANGES, BLOCKED]
   integrator:
-    separate_from_developer_worker: true
+    separate_from_developer_worker: false
+    explicit_owner_authorization_required: true
     inspect_existing_and_new_review_queue: true
     may_merge_only_after_all_effective_gates_pass: true
     verify_actual_main_merge_before_jira_done: true
 
 automation:
-  target_mode: ci_gated_auto_merge
+  target_mode: owner_approved_exact_revision
   runner_workflow: .github/workflows/usi-integration.yml
   guard_script: scripts/ci_merge.mjs
-  eligibility_attestation_label: usi/merge-ready
-  external_jira_dod_and_lease_verification_required: true
-  repository_actions_activation_variable: USI_AUTO_MERGE_ENABLED
+  owner_identity_source: github_authenticated_workflow_dispatch
+  approval_bound_to_pr_head_and_main: true
+  external_jira_dod_and_lease_verification_required: false
+  jira_handoff_required: false
   unattended_merge_enabled: false
   merge_to_main_serialized: true
   activation_requires:
@@ -82,9 +85,9 @@ merge_gate:
     - pr_mergeable
     - effective_github_protection_satisfied
     - no_unresolved_review_or_security_blocker
-    - all_dependencies_still_done
+    - code_dependencies_included_in_current_main
     - no_new_higher_precedence_contract_change
-    - required_ticket_verification_and_dod_complete
+    - owner_approved_scope_and_disclosed_acceptance
     - no_production_secret_or_prohibited_action
     - actual_approval_if_still_required_by_effective_rule
   never_treat_not_run_or_blocked_as_pass: true
@@ -100,12 +103,14 @@ conflicts:
 restart_safety:
   durable_state: true
   recommended_store: sqlite
-  leases_and_heartbeat: true
+  leases_and_heartbeat: false
+  clean_isolated_worktree_required: true
+  exact_remote_sha_compare_required: true
   reconcile_remote_state_before_new_mutations: true
   mutation_idempotency_required: true
   track:
     - ticket_state
-    - lease
+    - owner_dispatch_head_and_base
     - branch_and_worktree
     - pr_number
     - pr_head_sha
