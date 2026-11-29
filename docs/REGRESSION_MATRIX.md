@@ -99,3 +99,20 @@ The platform-scoped resolved-read regression first fails with a missing provider
 ## Unassigned customer localization (2026-11-28)
 
 The live English Case detail showed the API's Polish fallback name. `application.spec.ts` first reproduces the failure and then asserts English/Polish details across reload and a real mapped customer literally named `Nie przypisano`. Translate only the stable unassigned identity; never translate customer-controlled names. The existing API/service boundary and card layout remain unchanged.
+## Operational overdue countdown (2026-11-28 owner clarification)
+
+| Scenario | Expected | Permanent regression | Mandatory CI |
+| --- | --- | --- | --- |
+| FRT/NRT before expiry, closure, warning, Warsaw DST | Business seconds pause at closure; resume at opening; 25% warning | `operational-sla.test.ts`; `CaseOperationalDeadlineTests.unexpiredSupportDeadlineExcludesWeekendAndHonorsWarsawDst`; existing `BusinessTimeCalculatorTests` | web, backend |
+| FRT/NRT expires at closing, then weekend/refetch | Overdue seconds use elapsed time from `dueAt`, even after the business-window horizon | `operational-sla.test.ts`; `CaseOperationalDeadlineTests.expiredSupportDeadlineIncludesClosedWeekendInOverdueDuration` | web, backend |
+| Queue and details REST projection | Negative `remainingMillis` equals elapsed lateness; historical metrics retain business time | `CaseDetailServiceIntegrationTests.queueAndDetailExposeElapsedOverdueTimeIndependentlyOfTheBusinessCalendar` | integration |
+| Queue/conversation/details tick in EN/PL | All three advance after expiry without per-second API requests | `application.spec.ts`: FRT/NRT overdue clock tests, frozen Friday clock | web |
+| Real REST/DB/worker/STOMP + closed calendar | FRT/NRT are overdue, have no open windows, and visible clocks still advance without requests | `workflows.spec.ts`: FRT/NRT overdue clock tests; per-Case closures in disposable fixtures | fullstack |
+
+Before the fix, the new frontend FRT/NRT regressions returned zero overdue seconds after closing, and backend regressions returned zero rather than 42 elapsed hours across a fixed DST weekend. Live Brave staging observations at revision `1101c14` confirmed a frozen FRT overdue badge on Saturday while elapsed customer follow-ups kept ticking. Post-deployment acceptance of the correction is pending independent integration; automated checks are not a live acceptance pass.
+
+Owner integration: owner_integration.test.mjs and ci_merge.test.mjs preserve technical gates while exercising owner authorization without Jira, label or lease, exact revision/base, newer failed CI, foreign dispatch, protection, push/PR jobs and merge races. Existing branch-deletion retention and staging release tests remain unchanged.
+
+Owner integration: `owner_integration.test.mjs` verifies trusted owner identity, exact revision approval, dry-run/no write, protected squash, push/PR CI, latest-run provenance, failed/skipped/cancelled/missing/duplicate checks, concurrent HEAD/base changes, pagination, API denial and GitHub protection rejection. Existing merge/security assertions remain; Jira/external lease gating is explicitly superseded by the owner decision dated 2026-11-29.
+
+Fixture isolation: InboundOutboxFoundationIntegrationTests.fixtureSchemaResetHasNoUnrelatedSlaPollingWorker prevents a real SLA polling worker racing destructive fixture schema resets. The shared test profile requires explicit scheduler opt-in; FullStackTestServer enables it and existing full-stack reminder/notification assertions exercise actual scheduling. Production defaults and SLA behavior are unchanged.

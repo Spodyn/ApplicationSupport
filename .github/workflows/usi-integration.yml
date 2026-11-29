@@ -2,17 +2,26 @@ name: USI CI-gated integration
 
 # Trusted default-branch workflow only. Never checkout or run untrusted PR code.
 on:
-  workflow_run:
-    workflows: ["CI"]
-    types: [completed]
-  pull_request_target:
-    types: [labeled, ready_for_review]
   workflow_dispatch:
     inputs:
       pr_number:
         description: "Pull request number to evaluate"
         required: true
         type: number
+      expected_head_sha:
+        description: Exact approved PR HEAD
+        required: true
+        type: string
+      expected_base_sha:
+        description: Exact approved main revision
+        required: true
+        type: string
+      operation:
+        description: Check only or perform one protected squash merge
+        required: true
+        default: dry-run
+        type: choice
+        options: [dry-run, merge]
 
 permissions:
   actions: read
@@ -25,17 +34,7 @@ concurrency:
 
 jobs:
   integrate:
-    if: >-
-      (github.event_name == 'workflow_run' &&
-        github.event.workflow_run.event == 'pull_request' &&
-        github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.pull_requests[0].number != null) ||
-      (github.event_name == 'pull_request_target' &&
-        github.event.action == 'labeled' &&
-        github.event.label.name == 'usi/merge-ready') ||
-      (github.event_name == 'pull_request_target' &&
-        github.event.action == 'ready_for_review') ||
-      (github.event_name == 'workflow_dispatch')
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -49,10 +48,12 @@ jobs:
         with:
           node-version: "22"
       - name: Verify merge guard regression tests
-        run: node --test scripts/tests/ci_merge.test.mjs
+        run: node --test scripts/tests/ci_merge.test.mjs scripts/tests/owner_integration.test.mjs
       - name: Qualify and integrate PR (fail closed)
         env:
           GH_TOKEN: ${{ github.token }}
-          USI_PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number || github.event.pull_request.number || inputs.pr_number }}
-          USI_AUTO_MERGE_ENABLED: ${{ vars.USI_AUTO_MERGE_ENABLED }}
+          USI_PR_NUMBER: ${{ inputs.pr_number }}
+          USI_APPROVED_HEAD_SHA: ${{ inputs.expected_head_sha }}
+          USI_APPROVED_BASE_SHA: ${{ inputs.expected_base_sha }}
+          USI_INTEGRATION_OPERATION: ${{ inputs.operation }}
         run: node scripts/ci_merge.mjs
