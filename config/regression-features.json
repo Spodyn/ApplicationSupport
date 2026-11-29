@@ -2340,7 +2340,6 @@
         "scripts/tests/test_changed_coverage.py",
         "scripts/tests/owner_integration.test.mjs",
         "scripts/tests/test_maven_container_cache.py",
-        "apps/web/tests/unit/browser-context-lifecycle.test.ts",
         "apps/web/tests/fullstack/workflows.spec.ts"
       ],
       "gap": "Unattended merging stays disabled; production approval and branch-deletion retention remain protected",
@@ -2348,7 +2347,7 @@
         "docs/PRODUCT_CONTRACT.md",
         "apps/api/src/main/java/com/unifiedsupportinbox",
         ".github/workflows",
-        "apps/web/tests/support/browser-context-lifecycle.ts"
+        "apps/web/playwright.fullstack.config.ts"
       ],
       "scenarios": {
         "positive": {
@@ -2427,13 +2426,6 @@
           "kind": "suite",
           "layer": "configuration",
           "ci": "configuration"
-        },
-        {
-          "source": "apps/web/tests/unit/browser-context-lifecycle.test.ts",
-          "identifier": "apps/web/tests/unit/browser-context-lifecycle.test.ts",
-          "kind": "suite",
-          "layer": "frontend",
-          "ci": "web"
         },
         {
           "source": "apps/web/tests/fullstack/workflows.spec.ts",

@@ -2,18 +2,9 @@ import { createHmac, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { expect, request, test, type Page } from '@playwright/test'
-import { closeVerifiedContext } from '../support/browser-context-lifecycle'
 
 type SlackFixture = { channelId: string; externalChannelId: string; workspaceId: string }
 const fixtures = new WeakMap<Page, SlackFixture>()
-
-test.afterEach(async ({context}, testInfo) => {
-  const result = await closeVerifiedContext(context)
-  if (result.lateReceipt) await testInfo.attach('verified-late-context-close', {
-    body: JSON.stringify({browserConnected: true, contextRemoved: true, capturedPagesClosed: true}),
-    contentType: 'application/json',
-  })
-})
 
 test('inbox preferences synchronize across sessions while inactive-platform counters and Case drafts stay scoped', async ({page, browser, baseURL}, testInfo) => {
   await login(page, undefined, true)
