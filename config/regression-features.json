@@ -2852,7 +2852,7 @@
         "infra/staging/smoke.py",
         "scripts/tests/test_staging_smoke.py"
       ],
-      "gap": "First VPS application deployment and public ACME acceptance wait for merge; small staging has no production load/HA/off-host DR acceptance",
+      "gap": "Automatic staging deployment and public ACME have dated live evidence; final-revision runtime labels and public smoke remain release gates. Dedicated host authenticated smoke is NOT RUN without provisioned test credentials; production load/HA/off-host DR acceptance remains separate.",
       "sources": [
         "docs/PRODUCT_CONTRACT.md",
         "apps/api/src/main/java/com/unifiedsupportinbox",
