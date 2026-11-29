@@ -2,9 +2,18 @@ import { createHmac, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { expect, request, test, type Page } from '@playwright/test'
+import { closeVerifiedContext } from '../support/browser-context-lifecycle'
 
 type SlackFixture = { channelId: string; externalChannelId: string; workspaceId: string }
 const fixtures = new WeakMap<Page, SlackFixture>()
+
+test.afterEach(async ({context}, testInfo) => {
+  const result = await closeVerifiedContext(context)
+  if (result.lateReceipt) await testInfo.attach('verified-late-context-close', {
+    body: JSON.stringify({browserConnected: true, contextRemoved: true, capturedPagesClosed: true}),
+    contentType: 'application/json',
+  })
+})
 
 test('inbox preferences synchronize across sessions while inactive-platform counters and Case drafts stay scoped', async ({page, browser, baseURL}, testInfo) => {
   await login(page, undefined, true)
@@ -425,9 +434,18 @@ test('real login → customer mapping → signed intake → Claim → Reply → 
 
 for (const kind of ['FRT', 'NRT']) {
   test(`${kind} overdue clock keeps ticking through a closed business calendar on all inbox surfaces`, async ({page}) => {
+    let connected = false
+    const frames: Array<{eventType: string; correlationId: string; payload: {caseId?: string; messageId?: string}}> = []
+    page.on('websocket', socket => socket.on('framereceived', frame => {
+      const payload = String(frame.payload)
+      if (payload.startsWith('CONNECTED')) connected = true
+      if (!payload.startsWith('MESSAGE\n')) return
+      frames.push(JSON.parse(payload.slice(payload.indexOf('\n\n') + 2).replace(/\0$/, '')))
+    }))
     await page.setViewportSize({width: 1440, height: 900})
     await page.clock.install()
     await login(page, undefined, true)
+    await expect.poll(() => connected).toBe(true)
     const marker = `Closed-calendar ${kind} ${randomUUID().slice(0, 8)}`
     const source = await inbound(page, marker)
     const card = page.getByRole('button').filter({hasText: marker})
@@ -468,6 +486,39 @@ for (const kind of ['FRT', 'NRT']) {
       .map(surface => surface.locator('[data-sla-countdown]'))
     for (const badge of badges) await expect(badge).toContainText(kind)
     for (const badge of badges) await expect(badge).toContainText('overdue')
+    // A visible reminder proves persistence, not receipt of every coalesced Case
+    // hint. Observe the real read acknowledgement and committed signals first.
+    const history = await (await page.request.get(path + '/messages')).json()
+    const root = history.items.find((message: {id: string; body: string}) => message.body === marker)
+    const latest = history.items.find((message: {id: string; body: string}) =>
+      message.body === (kind === 'NRT' ? marker + ' next response' : marker))
+    // History is ordered by provider time. Provider/database clock skew can
+    // leave the already-read support message at the cursor head after ingestion.
+    const readTarget = history.items[0]
+    expect(root?.id).toEqual(expect.any(String))
+    expect(latest?.id).toEqual(expect.any(String))
+    expect(readTarget?.id).toEqual(expect.any(String))
+    const committedSignals = async () => {
+      const signalResponse = await page.request.post('/__test/realtime-signals', {data: {messageId: root.id}})
+      expect(signalResponse.status()).toBe(200)
+      const {signals} = await signalResponse.json() as {signals: Array<{eventType: string; correlationId: string}>}
+      expect(signals).toEqual(expect.arrayContaining([expect.objectContaining({eventType: 'case.sla_changed'})]))
+      for (const signal of signals) {
+        await expect.poll(() => frames.some(event => event.eventType === signal.eventType
+          && event.payload.caseId === caseId && event.correlationId === signal.correlationId)).toBe(true)
+      }
+    }
+    // The first batch makes the latest NRT message visible and starts its read
+    // acknowledgement. Its own committed hints form a second, distinct batch.
+    await committedSignals()
+    await page.clock.runFor(1_000)
+    await page.waitForLoadState('networkidle')
+    await expect(page.getByRole('region', {name: /^Conversation /})
+      .getByText(kind === 'NRT' ? marker + ' next response' : marker, {exact: true})).toBeVisible()
+    await expect.poll(() => frames.some(event => event.eventType === 'case.read_position_changed'
+      && event.payload.caseId === caseId && event.payload.messageId === readTarget.id)).toBe(true)
+    await committedSignals()
+    await page.clock.runFor(1_000)
     await page.waitForLoadState('networkidle')
     const before = await Promise.all(badges.map(badge => badge.textContent()))
     const requests: string[] = []
