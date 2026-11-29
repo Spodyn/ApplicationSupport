@@ -80,6 +80,23 @@ class BusinessHoursIntegrationTests {
     }
 
     @Test
+    void readsPostgresExclusiveMidnightWithoutLosingTheLastMinute() {
+        UUID schedule = jdbc.queryForObject("SELECT id FROM business_hours WHERE active", UUID.class);
+        jdbc.update("DELETE FROM business_hour_intervals");
+        jdbc.update("""
+                INSERT INTO business_hour_intervals (business_hours_id, day_of_week, start_time, end_time)
+                VALUES (?, 1, TIME '00:00', TIME '24:00')
+                """, schedule);
+        var stored = context.getBean(com.unifiedsupportinbox.sla.BusinessHoursScheduleCatalog.class)
+                .findActiveSchedule().orElseThrow();
+        assertThat(stored.intervals()).containsExactly(
+                new com.unifiedsupportinbox.sla.BusinessHoursScheduleView.Interval(1, "00:00", "24:00"));
+        assertThat(new com.unifiedsupportinbox.sla.BusinessTimeCalculator().measure(stored,
+                java.time.Instant.parse("2026-11-30T23:59:00Z"), java.time.Instant.parse("2026-12-01T00:00:00Z")))
+                .isEqualTo(java.time.Duration.ofMinutes(1));
+    }
+
+    @Test
     void bootstrapScheduleUsesFrozenUtcWeekdayDefaultsAndSingleActiveSchedule() {
         assertThat(queryInt("SELECT count(*) FROM business_hours WHERE active = TRUE")).isEqualTo(1);
         assertThat(jdbc.queryForObject(
