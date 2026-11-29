@@ -1383,9 +1383,10 @@
         "apps/api/src/test/java/com/unifiedsupportinbox/analytics/SlaAnalyticsServiceTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/analytics/StatisticsOverviewServiceTests.java",
         "apps/web/tests/fullstack/workflows.spec.ts",
-        "apps/api/src/test/java/com/unifiedsupportinbox/analytics/AnalyticsRecordsIntegrationTests.java"
+        "apps/api/src/test/java/com/unifiedsupportinbox/analytics/AnalyticsRecordsIntegrationTests.java",
+        "apps/web/tests/e2e/application.spec.ts"
       ],
-      "gap": "Historical per-user features in unmerged PRs are not claimed implemented",
+      "gap": "Live and browser audit covers localized chart legends, stable unassigned-customer identity and honest unavailable exports; export and drill-down workflows remain unimplemented; historical per-user features in unmerged PRs are not claimed implemented",
       "sources": [
         "docs/PRODUCT_CONTRACT.md",
         "apps/api/src/main/java/com/unifiedsupportinbox/analytics",
@@ -1447,6 +1448,13 @@
           "layer": "integration",
           "ci": "integration",
           "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "apps/web/tests/e2e/application.spec.ts",
+          "kind": "suite",
+          "layer": "browser",
+          "ci": "web"
         }
       ],
       "verification": {
@@ -2844,7 +2852,7 @@
         "infra/staging/smoke.py",
         "scripts/tests/test_staging_smoke.py"
       ],
-      "gap": "First VPS application deployment and public ACME acceptance wait for merge; small staging has no production load/HA/off-host DR acceptance",
+      "gap": "Automatic staging deployment and public ACME have dated live evidence; final-revision runtime labels and public smoke remain release gates. Dedicated host authenticated smoke is NOT RUN without provisioned test credentials; production load/HA/off-host DR acceptance remains separate.",
       "sources": [
         "docs/PRODUCT_CONTRACT.md",
         "apps/api/src/main/java/com/unifiedsupportinbox",
