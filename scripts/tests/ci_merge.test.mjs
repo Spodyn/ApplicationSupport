@@ -15,8 +15,11 @@ const data = () => ({
     head_sha: sha, pull_requests: [{number: 42, head: {sha}, base: {sha: base}}]
   },
   jobs: REQUIRED_JOBS.map(name => ({name, status: "completed", conclusion: "success"})),
+  ownerApproval: {number:42, headSha:sha, baseSha:base, ownerId:80603563, actorId:80603563, triggeringActorId:80603563,
+    event:"workflow_dispatch", workflowPath:".github/workflows/usi-integration.yml", headBranch:"main", runHeadSha:base,
+    repository:"Spodyn/ApplicationSupport", workflowRef:"Spodyn/ApplicationSupport/.github/workflows/usi-integration.yml@refs/heads/main"},
   reviews: [], threads: [], expectedBaseSha: base,
-  ruleset: {enforcement: "active", rules: [
+  ruleset: {target:"branch", conditions:{ref_name:{include:["~DEFAULT_BRANCH"],exclude:[]}}, enforcement: "active", rules: [
     {type: "pull_request", parameters: {required_approving_review_count: 0, allowed_merge_methods: ["squash"]}},
     {type: "required_status_checks", parameters: {strict_required_status_checks_policy: true,
       required_status_checks: REQUIRED_JOBS.map(context => ({context, integration_id: 15368}))}}
@@ -28,14 +31,14 @@ test("a ruleset protecting only validate cannot qualify a complete regression ga
   assert.match(checkEligibility(d).join(" "), /Required.*protection|strict|up.to.date/i);
 });
 
-test("eligible only with complete eight-job exact SHA and readiness attestation", () => {
+test("eligible only with complete eight-job exact SHA and owner authorization", () => {
   assert.deepEqual(checkEligibility(data()), []);
 });
-test("fails closed for a draft, mismatch, and missing eligibility label", () => {
+test("fails closed for a draft, mismatch, and missing owner authorization", () => {
   const d = data();
   d.pull.draft = true;
   d.run.head_sha = "c".repeat(40);
-  d.pull.labels = [];
+  d.ownerApproval = undefined;
   assert.ok(checkEligibility(d).length >= 3);
 });
 test("all required jobs, not just validate, must pass", () => {

@@ -568,6 +568,13 @@ decisions:
     rule: Active authors may edit or delete eligible confirmed Slack and Teams support messages through supported provider mutations, durable idempotent commands and authoritative capabilities. Preserve prior content, audit, attachment security and retention, original send timestamps, Case workflow and SLA history. No arbitrary customer or other-author mutation. Missing real provider targets and incomplete multi-resource deletion are unavailable. Unknown outcomes block unsafe retries; confirmed changes synchronize through existing realtime hints.
 
 
+  - id: DEC-OWNER-APPROVED-INTEGRATION-001
+    status: owner-approved
+    date: '2026-11-29'
+    source: explicit-owner-instruction
+    decision: Owner-approved exact-revision integration replaces mandatory Jira and external lease attestation; authenticated owner dispatch, both eight-job CI runs, strict protected main, serial merges and deployment safeguards remain mandatory.
+    canonical_docs: [ORCHESTRATOR_CONTRACT.md, CI_INTEGRATION.md, orchestrator-policy.yaml]
+
 technical_resolutions:
   - id: TECH-TEAMS-SELECTED-FILES-001
     source: [OWNER_REQUEST_2026_11_19_TEAMS_AUDIT, OWNER_APPROVAL_2026_11_19_TEAMS_SITE_WRITE]
