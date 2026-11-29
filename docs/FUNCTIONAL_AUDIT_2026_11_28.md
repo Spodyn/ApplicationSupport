@@ -103,13 +103,13 @@ Nowy root R4 utworzył CASE-22 (`01a223b1-d693-72e1-a1e4-03fdf320ee96`) bez refr
 - PR #173 ma osiem kontroli [push](https://github.com/Spodyn/ApplicationSupport/actions/runs/46182158587) i [PR](https://github.com/Spodyn/ApplicationSupport/actions/runs/46182176867) PASS na wskazanym SHA.
 - [PR #174](https://github.com/Spodyn/ApplicationSupport/pull/174): ostatnia rewizja kodu testów `880f4dcaffd3b45f4ea0fd0bb3a9656883815ef1`. Audyt odtworzył współdzielenie Teams/limitów logowania przez `--repeat-each`, wyścig pomiaru zerowej sieci z prawidłowymi zdarzeniami realtime i nieaktualny operator mutation smoke. Kontrola mutation: 13 PASS, wszystkie trzy kompilujące mutanty zabite asercjami. Dziesięć prób zegara po synchronizacji sygnałów PASS; końcowe trzy świeże pełne stosy i extended run są raportowane w PR. Starszy extended run 46183329120 wykonał 84 scenariusze, ale FAIL na starym selektorze mutacji — nie jest zieloną bramką.
 
-Stan wdrożenia tych poprawek: NOT DEPLOYED przez ten audyt. PR-y pozostają do niezależnej integracji; nie wykonywano merge/deploy. Akceptacja po wdrożeniu: NOT TESTED.
+Historyczny stan na koniec audytu 28.11: NOT DEPLOYED; w tej fazie nie wykonywano merge/deploy. Późniejszą integrację właściciel zatwierdził 29.11 osobną decyzją. Akceptacja po wdrożeniu jest osobnym dowodem.
 
 ## Konkretne ograniczenia dostępu
 
 - Teams web `support-test`: dostawca pokazał błąd ładowania wiadomości; po Odśwież nie uzyskano działającej rozmowy. Live send/edit/delete/attachments: NOT TESTED. Kontrolowane adaptery Slack i Teams przechodzą niezależną regresję.
 - Brak drugiego dedykowanego konta USI z dostępną sesją. Dwa odrębne konta są testowane automatycznie, nie zaliczone live.
-- Jira connector odrzuca dostęp (app unavailable/403). Odczyt aktualnych ticketów: BLOCKED. Nie zmieniano statusów Jira.
+- Odczyt Jira był zablokowany 28.11 (app unavailable/403); dostęp wrócił 29.11. Właściciel formalnie wycofał zależność merge od Jira i zewnętrznych lease/heartbeat. Nie zmieniano statusów Jira ani nie tworzono fikcyjnych potwierdzeń.
 - Publiczny runtime SHA nie jest eksponowany; zgodność ma dowód dokładnego workflow deployment i image labels, nie niezależny odczyt w aplikacji.
 - Pełny auth smoke kolejnych wdrożeń wymaga dedykowanego konta i chronionych plików na hoście. Nie tworzono konta ani sekretów. Brak takiego dostępu nie jest PASS.
 - Istniejący [PR #145](https://github.com/Spodyn/ApplicationSupport/pull/145) zawiera pracę nad pełnymi CLOSED/OPEN/OVERRIDE i OOO. Nie duplikowano równolegle tego wdrożenia i nie scalano go w audycie.
@@ -152,3 +152,19 @@ PASS. Wynik starszego czerwonego push nie zastępuje wymaganych bramek nowego HE
 Kod #174 na `c282f012fb32b40342d3e20ff9cbdee2bd3a1631` ma oba komplety 8/8 CI PASS: [push](https://github.com/Spodyn/ApplicationSupport/actions/runs/46186658920), [PR](https://github.com/Spodyn/ApplicationSupport/actions/runs/46186663062). [Extended na tym samym SHA](https://github.com/Spodyn/ApplicationSupport/actions/runs/46187379568) PASS: trzy świeże stosy po 28/28 oraz kontrola mutacji i trzy zabite kompilujące mutanty. Końcowe uzupełnienie dokumentacyjne wymaga własnych ośmiu kontroli; aktualny dokładny HEAD i wyniki są publikowane na PR. Nie zaliczamy poprzedniej zielonej rewizji jako dowodu późniejszego HEAD.
 
 Pierwszy PR CI #177 zakończył backend przed testami: pobranie pluginu Maven z Central zwróciło TLS `bad_record_mac / Tag mismatch`. Push tego samego HEAD przeszedł 8/8. Cały PR CI ponowiono, nie zmieniono TLS ani zależności i nie dodano retries testów. Wynik ponowienia jest osobno raportowany na PR. Nie jest to ukryte zaliczenie pierwszego nieudanego przebiegu.
+
+## Uzupełnienie live — wygaśnięcie follow-up, 29.11.2026
+
+Około 10:38 Europe/Warsaw, jeszcze przed wdrożeniem poprawki zegara po terminie, Brave potwierdził wygasły o 10:22 termin CASE-00000020. Sprawa nadal miała ASKED i właściciela Huberta. Publiczna odpowiedź, notatka wewnętrzna i Resolve pozostały dostępne; nie rozwiązano jej automatycznie ani nie usunięto właściciela. Zegar follow-up rósł spójnie w liście, rozmowie i szczegółach. Dzwonek zawierał jedno nowe nieprzeczytane przypomnienie z 29.11 o 10:22 oraz odrębne stare przypomnienie z poprzedniego terminu 28.11 o 00:04. Nie traktujemy dwóch różnych terminów jako duplikatu.
+
+Dla tego samego zakresu **22–28 listopada, UTC, bez dodatkowych filtrów** odczyt przed/po wygaśnięciu zmienił tylko liczbę zaległych follow-up z 0 na 1. Pozostały: missed FRT 3, unikalne sprawy z historycznymi przekroczeniami wsparcia 3, sprawy z przekroczeniem NRT 1 i aktualnie zaległe odpowiedzi wsparcia 1. To porównanie widocznych liczników; nie jest pełnym niezależnym audytem każdego rekordu historii. Liczba spraw pozostawała 22. Nie zmieniano rozmów, konfiguracji ani zegarów.
+
+Sesja była wygasła w chwili samego terminu; po ponownym logowaniu właściciela odczytano trwałe przypomnienie. Natychmiastowego doręczenia tego konkretnego zdarzenia bez refresh **nie obserwowano**. Kontrolowane testy realtime/reminder i deduplikacji pozostają oddzielnym dowodem. Przywrócono domyślny filtr 7 dni.
+
+## Integracja zatwierdzona przez właściciela — 29.11.2026
+
+PR #178 formalnie zastąpił obowiązkowe potwierdzenia Jira/lease ścieżką owner-approved. PR #172 scalono jako `803006f391fb7ffc8977d0475cee45946f598750`, po dwóch kompletnych zestawach CI na `0d00d642af5ab738c68997c5d45865246b2f5458`.
+
+Rzeczywista integracja ujawniła tłumienie downstream push przez GITHUB_TOKEN: dla `803006f3` nie powstało CI main ani deployment. PR #179 naprawił to przez read-only kwalifikację Actions i chronione scalenie istniejącą autoryzacją właściciela. Nie wytworzono sztucznego zdarzenia ani nie osłabiono deploymentu. Oba finalne zestawy CI #179 (push 46248281125, PR 46248287062) przeszły 8/8; merge to `ba5f4efc50955e4f6663b8766d8a94aef1107009`. Rzeczywiste CI push main 46249167352 uruchomiło się automatycznie. Jego wynik, późniejsze integracje i docelowe wdrożenie weryfikuje się osobno dla aktualnej rewizji.
+
+Dodatkowe regresje procesu: 30 testów owner integration obok wcześniejszych 9 testów merge guard, kontrola duplikatów zagnieżdżonych kluczy polityki oraz test izolacji Flyway od niezwiązanego pollera SLA. Rzeczywisty pełny stos jawnie włącza scheduler; produkcyjne wartości i asercje realtime/reminder są zachowane. Wcześniejsze 45 nowych testów sześciu PR nie jest zastępowane tymi testami procesu. [Aktualna procedura](CI_INTEGRATION.md).
