@@ -4,7 +4,17 @@ Owner decision **2026-11-29**, superseding Jira/external lease requirements from
 
 ## Trusted owner path
 
-Dispatch `.github/workflows/usi-integration.yml` from main with `pr_number`, `expected_head_sha`, `expected_base_sha`, and `operation` (`dry-run` default, or `merge`). GitHub's authenticated run actor and triggering actor must both equal the live repository owner. The guard fetches the actual dispatch identity, current main ref, latest trusted CI runs, all jobs, PR/reviews/threads and effective rules. Branch scope, ancestry, HEAD/base, both eight-job push/PR runs, strict required protection and blockers are checked twice before the protected squash endpoint. Owner approval includes the exact diff, including any CI/control changes. A stale approval, lookalike workflow, changed main, incomplete history, foreign actor, failure or missing check blocks.
+Dispatch `.github/workflows/usi-integration.yml` from main with `pr_number`, `expected_head_sha`, `expected_base_sha`, and `operation: dry-run`. It has read-only permissions. GitHub's authenticated run actor and triggering actor must both equal the live repository owner. The guard fetches the actual dispatch identity, current main ref, latest trusted CI runs, all jobs, PR/reviews/threads and effective rules. Branch scope, ancestry, HEAD/base, both eight-job push/PR runs, strict required protection and blockers are checked.
+
+After that exact-revision qualification succeeds, run the trusted-main guard using the existing owner-authenticated GitHub CLI session:
+
+```sh
+node scripts/ci_merge.mjs --owner-cli --repository Spodyn/ApplicationSupport --pr NUMBER --head HEAD_SHA --base MAIN_SHA --approval-run RUN_ID
+```
+
+The CLI authenticates through `gh api` without extracting tokens or introducing repository secrets. It verifies the authenticated user is the live repository owner and the successful dispatch title binds the exact PR/HEAD/base, then requalifies immediately before the normal expected-HEAD squash endpoint. It refuses to merge inside Actions. A shared git-common-directory exclusive lock serializes local worktrees; an existing lock is never stolen automatically. Strict remote base protection and expected HEAD reject cross-checkout races. Run trusted main code only, with a clean isolated worktree.
+
+**Push-event requirement:** GitHub suppresses downstream workflows for mutations made with `GITHUB_TOKEN`. The first protected integration of #172 exposed this behavior: merge `803006f3` had no main push CI or deployment. Owner-authenticated merging restores genuine push events; no event is fabricated and no deployment gate is relaxed. See [GitHub token security](https://docs.github.com/en/actions/concepts/security/github_token).
 
 Do not set `USI_AUTO_MERGE_ENABLED` or apply `usi/merge-ready`; both are legacy and cannot authorize this workflow. Unapproved unattended merging stays disabled. An owner-authorized agent may perform the dispatch; no independent review is claimed. The initial process PR uses the owner's explicitly authorized normal protected bootstrap after both exact-HEAD CI runs pass, as the old workflow does not contain this path yet.
 
@@ -12,12 +22,12 @@ Do not set `USI_AUTO_MERGE_ENABLED` or apply `usi/merge-ready`; both are legacy 
 
 1. Fetch main and inspect the existing PR and clean isolated worktree; merge latest main into its branch without force and preserve all functionality/tests/docs.
 2. Wait for both push and PR CI on the final HEAD, all eight jobs (including validate), and current-base protection.
-3. Dispatch dry-run for that exact HEAD/base; inspect qualification. Then dispatch merge with the same values. Both serialize through `usi-main-integration` (no cancellation). Do not queue multiple merges at once.
+3. Dispatch dry-run for that exact HEAD/base; inspect qualification. Then use the owner CLI with the successful run ID and same values. Qualifications serialize through `usi-main-integration` (no cancellation), and owner CLI operations use the shared-checkout lock. Do not queue multiple merges at once.
 4. Verify the merge SHA, main CI, staging deployment and actual application behavior. Any changed HEAD/base requires a new dispatch and new applicable validation. Never mutate Jira Done or invent unavailable acceptance.
 
 ## Test contract and safety boundary
 
-`node --test scripts/tests/ci_merge.test.mjs scripts/tests/owner_integration.test.mjs` runs in mandatory configuration and the trusted integration workflow. Tests cover owner provenance, missing/stale approvals, latest trusted push/PR runs, skipped/missing checks, races before mutation, strict main scope, no-op dry-run and exact protected merge. Real GitHub dry-run/merge acceptance is separately recorded after bootstrap. All existing deployment/production protections remain. Local clean-worktree/ref checks, expected SHA and serialized workflows replace external lease gating for merge only.
+`node --test scripts/tests/ci_merge.test.mjs scripts/tests/owner_integration.test.mjs` runs in mandatory configuration and the trusted integration workflow. Tests cover owner provenance, missing/stale approvals, latest trusted push/PR runs, skipped/missing checks, races before mutation, strict main scope, no-op dry-run and exact protected merge. Real GitHub dry-run/merge acceptance is separately recorded after bootstrap. All existing deployment/production protections remain. Local clean-worktree/ref checks, expected SHA, exclusive local lock and serialized qualification workflows replace external lease gating for merge only.
 
 ## Automatic cleanup of merged source branches
 

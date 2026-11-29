@@ -1,4 +1,5 @@
 name: USI CI-gated integration
+run-name: "PR #${{ inputs.pr_number }} @ ${{ inputs.expected_head_sha }} on ${{ inputs.expected_base_sha }}"
 
 # Trusted default-branch workflow only. Never checkout or run untrusted PR code.
 on:
@@ -17,16 +18,16 @@ on:
         required: true
         type: string
       operation:
-        description: Check only or perform one protected squash merge
+        description: Read-only qualification; protected merge uses owner CLI
         required: true
         default: dry-run
         type: choice
-        options: [dry-run, merge]
+        options: [dry-run]
 
 permissions:
   actions: read
-  contents: write
-  pull-requests: write
+  contents: read
+  pull-requests: read
 
 concurrency:
   group: usi-main-integration
@@ -49,7 +50,7 @@ jobs:
           node-version: "22"
       - name: Verify merge guard regression tests
         run: node --test scripts/tests/ci_merge.test.mjs scripts/tests/owner_integration.test.mjs
-      - name: Qualify and integrate PR (fail closed)
+      - name: Qualify PR (read only, fail closed)
         env:
           GH_TOKEN: ${{ github.token }}
           USI_PR_NUMBER: ${{ inputs.pr_number }}
