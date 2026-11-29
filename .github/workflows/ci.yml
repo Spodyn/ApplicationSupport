@@ -53,6 +53,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
+      - name: Restore trusted Maven dependency cache
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+          cache-dependency-path: apps/api/pom.xml
+
+      - name: Warm exact container packaging dependencies
+        working-directory: apps/api
+        run: ./mvnw --batch-mode package -Dmaven.test.skip=true
+
+      - name: Prepare dependency-only Docker context
+        run: python3 scripts/testing/prepare_maven_context.py --maven-home "$HOME/.m2" --output "$RUNNER_TEMP/usi-maven-context"
+
       - name: Validate Docker Compose contract
         run: |
           docker compose --env-file infra/.env.example -f infra/compose.yaml config --format json \
@@ -63,7 +78,7 @@ jobs:
 
       - name: Build real staging application images and reviewed object-store client
         run: |
-          docker build -f apps/api/Dockerfile -t usi-staging-test-api:local .
+          docker build --build-context "maven-cache=$RUNNER_TEMP/usi-maven-context" --build-arg USI_MAVEN_OFFLINE=true -f apps/api/Dockerfile -t usi-staging-test-api:local .
           docker build -f apps/web/Dockerfile -t usi-staging-test-web:local .
           bash infra/minio/build-source-images.sh all
 
