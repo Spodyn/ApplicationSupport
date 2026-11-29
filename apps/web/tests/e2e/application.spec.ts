@@ -245,6 +245,26 @@ test("separated inbox deep links select the real provider and an empty catalog n
   } finally { await empty.close() }
 })
 
+test("a unified provider filter clears a selected conversation from another platform and retains its draft", async ({ page }) => {
+  const fixture = await preparePlatformInbox(page)
+  await page.goto("/cases")
+  const slack = page.locator(`button[data-case-id="${fixture.items[0].id}"]`)
+  await slack.click()
+  await page.getByRole("textbox", { name: "Reply text" }).fill("Keep this Slack draft")
+  await page.getByRole("button", { name: "Filters", exact: true }).click()
+  await page.getByRole("combobox", { name: "Provider", exact: true }).selectOption("teams")
+  const conversation = page.getByRole("region", { name: /^Conversation / })
+  await expect(conversation.getByRole("heading", { name: "teams-scope-0", exact: true })).toBeVisible()
+  await expect(conversation.getByRole("heading", { name: "#slack-scope-0", exact: true })).toHaveCount(0)
+  await expect(page.getByRole("textbox", { name: "Reply text" })).toHaveValue("")
+  await expect(page).not.toHaveURL(new RegExp("caseId=" + fixture.items[0].id))
+  await page.getByRole("combobox", { name: "Provider", exact: true }).selectOption("slack")
+  await page.getByRole("button", { name: "Filters", exact: true }).click()
+  await slack.click()
+  await expect(page.getByRole("textbox", { name: "Reply text" })).toHaveValue("Keep this Slack draft")
+  expect(fixture.requests.some(url => url.searchParams.get("provider") === "TEAMS")).toBe(true)
+})
+
 test("failed preference writes restore the saved mode and display a localized error", async ({ page }) => {
   await preparePlatformInbox(page)
   await page.route("**/api/v1/users/me/inbox-preferences", (route) => route.request().method() === "PUT"

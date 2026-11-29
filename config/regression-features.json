@@ -3198,7 +3198,7 @@
         },
         "boundary": {
           "id": "INBOX_PREFERENCES-BOUNDARY",
-          "expected": "Reload, two accounts, inactive events and draft preservation"
+          "expected": "Reload, two accounts, inactive events, non-first Case selection across mode changes and draft preservation"
         }
       },
       "testIdentifiers": [
@@ -3264,6 +3264,13 @@
           "layer": "integration",
           "ci": "integration",
           "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "a unified provider filter clears a selected conversation from another platform and retains its draft",
+          "kind": "test",
+          "layer": "browser",
+          "ci": "web"
         }
       ],
       "verification": {
