@@ -371,7 +371,8 @@
         "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/AuthenticationBudgetMigrationIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/storage/internal/AttachmentObjectStorageIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/testing/PersistenceFixturesIntegrationTests.java",
-        "apps/web/tests/fullstack/workflows.spec.ts"
+        "apps/web/tests/fullstack/workflows.spec.ts",
+        "apps/api/src/test/java/com/unifiedsupportinbox/InboundOutboxFoundationIntegrationTests.java"
       ],
       "gap": "Backup/PITR/encryption/least-privilege runtime roles require deployment evidence"
     },
@@ -434,7 +435,8 @@
         "scripts/tests/prune_merged_branches.test.mjs",
         "scripts/tests/test_orchestrator_policy.py",
         "scripts/tests/ci_workflow.test.mjs",
-        "scripts/tests/test_changed_coverage.py"
+        "scripts/tests/test_changed_coverage.py",
+        "scripts/tests/owner_integration.test.mjs"
       ],
       "gap": "Production deployment approval remains protected; no automatic merge activation"
     },

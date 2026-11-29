@@ -119,3 +119,7 @@ The grouped owner requests of 2026-11-10 and 2026-11-12 define the interface and
 ## Author outbound mutations (owner decision, 2026-11-28)
 
 **DEC-OUTBOUND-MESSAGE-MUTATIONS-001 — owner approved.** Eligible authors may edit/delete delivered Slack/Teams public messages using supported provider operations and confirmed outcomes. Durable commands, safe retries, audited retained history and realtime updates preserve workflow/SLA semantics. Missing actual targets and partial multi-resource deletion are unavailable. Supersedes earlier outbound-mutation exclusions. [Contract](OUTBOUND_MESSAGE_MUTATIONS.md).
+
+## Owner-approved integration, 2026-11-29
+
+DEC-OWNER-APPROVED-INTEGRATION-001 supersedes the USI-247 Jira/external lease requirement for merge. Authenticated owner approval binds exact PR HEAD and main, both eight-job CI runs, strict protection and serialized protected squash. No fictional attestation; no production authority. [Contract](CI_INTEGRATION.md).
