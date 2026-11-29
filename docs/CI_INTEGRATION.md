@@ -1,42 +1,23 @@
-# CI-gated integration (USI-247)
+# Owner-approved CI-gated integration
 
-The **integrator**, not the developer worker, owns the final `main` merge and Jira transition. The user has approved replacing routine human reviewer assignment with complete automated checks, without weakening the frozen product/security/release contract.
+Owner decision **2026-11-29**, superseding Jira/external lease requirements from **USI-247 (2026-10-29)**. [Contract](ORCHESTRATOR_CONTRACT.md). Jira, independent attestation and an external heartbeat are no longer merge prerequisites; no substitute fictional evidence is created. Existing cleanup retention below is unchanged.
 
-## Trust and activation
+## Trusted owner path
 
-- Trigger: completed `CI` workflow for a PR, `usi/merge-ready` label application, ready-for-review, or a manual workflow dispatch.
-- Trusted code: `.github/workflows/usi-integration.yml` checks out **main**, not the feature branch, and executes `scripts/ci_merge.mjs`. It never runs PR code with write credentials.
-- GitHub job checks eight exact-HEAD CI jobs: `configuration`, `backend`, `integration`, `infrastructure`, `openapi`, `web`, `fullstack`, `validate`; all must finish successfully. Any extra failing/pending job blocks.
-- The PR must be open, non-draft, mergeable, same-repository, target `main`, with CI bound to its current SHA and current base, and without unresolved review/security findings. GitHub's effective ruleset must permit squash and no approval requirements may remain.
-- An independent trusted orchestrator must set `usi/merge-ready` **only after checking live Jira dependencies, any required external/manual acceptance, DoD, security findings and an exclusive worker lease.** This label is not a reviewer approval. **Do not apply it on the basis of green CI alone.** PR authors should not self-attest. Remove the label when any of these facts changes.
-- The runner never declares Jira `Gotowe` itself. The orchestrator must verify the actual merged SHA in `main` and then update Jira only if all required DoD and verification are complete.
-- Serialize all integration workflows through `usi-main-integration`. A changed SHA/base requalifies immediately before the merge API call.
+Dispatch `.github/workflows/usi-integration.yml` from main with `pr_number`, `expected_head_sha`, `expected_base_sha`, and `operation` (`dry-run` default, or `merge`). GitHub's authenticated run actor and triggering actor must both equal the live repository owner. The guard fetches the actual dispatch identity, current main ref, latest trusted CI runs, all jobs, PR/reviews/threads and effective rules. Branch scope, ancestry, HEAD/base, both eight-job push/PR runs, strict required protection and blockers are checked twice before the protected squash endpoint. Owner approval includes the exact diff, including any CI/control changes. A stale approval, lookalike workflow, changed main, incomplete history, foreign actor, failure or missing check blocks.
 
-The workflow is initially in **dry-run mode**: missing or non-`true` repository variable `USI_AUTO_MERGE_ENABLED` does not mutate anything, even when all gates pass. This is intentional until a dry run and an authorized non-production merge acceptance prove the complete GitHub/Jira workflow. With a repository administrator's authorization, set repository Actions variable `USI_AUTO_MERGE_ENABLED=true` to activate only after the above conditions are demonstrably met. If permissions or Actions variables are unavailable, keep dry-run mode and continue other independent Jira tickets.
+Do not set `USI_AUTO_MERGE_ENABLED` or apply `usi/merge-ready`; both are legacy and cannot authorize this workflow. Unapproved unattended merging stays disabled. An owner-authorized agent may perform the dispatch; no independent review is claimed. The initial process PR uses the owner's explicitly authorized normal protected bootstrap after both exact-HEAD CI runs pass, as the old workflow does not contain this path yet.
 
-The repository-level GitHub `allow_auto_merge` setting governs GitHub's separate built-in auto-merge feature. This workflow uses the normal protected-branch PR merge endpoint, and does not depend on that setting.
+## Sequential integration
 
-See [REGRESSION_TESTING.md](REGRESSION_TESTING.md) for mandatory regression jobs, exact-base coverage/contract checks and the verified staged ruleset activation. The guard requires all eight Actions-bound contexts and strict current-base protection; incomplete activation blocks autonomous integration.
+1. Fetch main and inspect the existing PR and clean isolated worktree; merge latest main into its branch without force and preserve all functionality/tests/docs.
+2. Wait for both push and PR CI on the final HEAD, all eight jobs (including validate), and current-base protection.
+3. Dispatch dry-run for that exact HEAD/base; inspect qualification. Then dispatch merge with the same values. Both serialize through `usi-main-integration` (no cancellation). Do not queue multiple merges at once.
+4. Verify the merge SHA, main CI, staging deployment and actual application behavior. Any changed HEAD/base requires a new dispatch and new applicable validation. Never mutate Jira Done or invent unavailable acceptance.
 
-## Operational checks
+## Test contract and safety boundary
 
-1. Read current `main`, the PR head/base SHA, active rulesets and complete GitHub CI results. Reconcile Jira tickets, explicit dependencies, latest comments/overrides, unresolved reviews and required verification.
-2. Confirm the applicable feature branch has no active lease/heartbeat and that integrating it will not collide with a second worker. No hidden `PASS` for missing tests.
-3. Only the independent integrator adds `usi/merge-ready` when the **entire** gate is satisfied. Existing green but blocked PRs must remain unlabeled.
-4. Check the workflow dry run and exact-head decision. Verify a non-production trial has the same permissions and normal squash path before enabling live merges.
-5. After merge, verify `main` SHA and Jira state. Record the source PR HEAD, merged SHA and test outcomes; clear/recreate downstream branches as appropriate.
-6. Never delete an active or unmerged branch without verifying its unique commits and the owning worker. Deletion requires a confirmed merge or explicit disposition and GitHub deletion privileges.
-
-## Test contract
-
-- `node --test scripts/tests/ci_merge.test.mjs` runs under the required `configuration` CI job.
-- `python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v` verifies machine-readable policy invariants.
-- The GitHub Actions workflow checks the trusted merger tests before any potential write.
-- The integration path and Jira handoff remain **NOT VERIFIED** until an actual end-to-end dry-run and non-production acceptance are recorded; unit tests alone cannot mark the operational ticket `Gotowe`.
-
-## Limitations
-
-GitHub REST/GraphQL verification is deliberately fail-closed for missing/paginated CI jobs, unknown review threads, old base SHAs, active review requests requiring resolution or missing rights. The `usi/merge-ready` label is an external evidence gate, not a magic proof of Jira readiness. Pending tests, invalid proofs or blocked verification should not stop independent development tickets.
+`node --test scripts/tests/ci_merge.test.mjs scripts/tests/owner_integration.test.mjs` runs in mandatory configuration and the trusted integration workflow. Tests cover owner provenance, missing/stale approvals, latest trusted push/PR runs, skipped/missing checks, races before mutation, strict main scope, no-op dry-run and exact protected merge. Real GitHub dry-run/merge acceptance is separately recorded after bootstrap. All existing deployment/production protections remain. Local clean-worktree/ref checks, expected SHA and serialized workflows replace external lease gating for merge only.
 
 ## Automatic cleanup of merged source branches
 

@@ -1,183 +1,36 @@
-# Autonomous Orchestrator Contract
+# Owner-approved integration contract
 
-**Status:** Owner-approved operational revision under USI-247 (2026-10-29); activation of CI-gated automatic merging remains separately gated. Frozen product semantics are unchanged.  
-**Scope:** development/review/merge orchestration only; it does not grant production authority.
+**Owner decision: 2026-11-29.** Supersedes the Jira/external-lease and separate-integrator requirements of the 2026-10-29 USI-247 process. Product scope and production protections are unchanged. The owner authorized formal process bootstrap, followed by PR #172–177 and necessary regression/conflict fixes. No Jira or lease evidence is fabricated.
 
-## 1. Source precedence
+## 1. Authorization and ownership
 
-Every worker resolves requirements in this order:
+The repository owner authorizes one exact PR HEAD and current main revision through a trusted-main workflow dispatch. The guard verifies the real GitHub workflow run actor and triggering actor against the live repository owner ID; a PR label, CI success or an arbitrary environment flag cannot substitute. The workflow is `.github/workflows/usi-integration.yml` on `main`, defaulting to dry-run. An approved agent may perform this operation on the owner's behalf, including for its own PR; no independent review is claimed.
 
-1. current Jira ticket plus later `FINAL DECISION FREEZE`, `CONTRACT OVERRIDE` or `USER_DECISION_RESOLVED` comments,
-2. E00 freeze and approved E01-E25 parent pre-flight decisions,
-3. `PRODUCT_CONTRACT.md` + `decision-registry.yaml`,
-4. canonical product/workflow/architecture/integrations/security/operations docs,
-5. older non-conflicting docs and current implementation.
+Jira, its dependencies/status/DoD, and external lease/heartbeat systems do not gate this path. Do przeglądu and Gotowe remain optional truthful Jira bookkeeping. Missing provider/device acceptance is BLOCKED / NOT RUN and remains visible; the owner authorized staging integration with those disclosed limitations, not a production release.
 
-A historical `USER_DECISION_REQUIRED` is not a blocker after a later resolution.
+## 2. Mandatory technical merge gate
 
-## 2. Dependency graph
+1. Exact approved HEAD equals live PR HEAD; approved base equals the actual `refs/heads/main`, not merely a cached PR base pointer.
+2. The PR branch includes current main. Update through a normal merge, resolve conflicts semantically and rerun validation after every change.
+3. The latest genuine `CI` workflow run for **each** push and pull_request is complete and all eight jobs succeed: configuration, backend, integration, infrastructure, openapi, web, fullstack, validate. A newer failure/pending run cannot be replaced by an older green; incomplete or ambiguous provenance fails closed.
+4. PR is open, non-Draft, same repository, targets main, mergeable, with no unresolved requested changes, review threads or blocking labels. Effective GitHub main rules must be active, strict, permit squash, directly require all eight GitHub Actions contexts and retain any actual approval requirement.
+5. Preserve meaningful tests and security controls. Missing/cancelled/skipped/failed checks are not PASS. Actionable High/Critical findings block integration. Production credentials/actions remain prohibited without separate protected approval.
+6. Requalify all facts immediately before normal squash merge using GitHub's expected HEAD comparison. Strict up-to-date branch protection rejects a racing main change. Never use an admin bypass or write directly to main.
 
-The orchestrator builds the graph from the current Jira snapshot rather than a static hard-coded ticket order.
+## 3. Concurrency, restart and conflicts
 
-Dependency evidence, in precedence order:
+All integration runs share `usi-main-integration`, cancel-in-progress false. Dispatch sequentially; GitHub maintains at most one pending run per concurrency group. Record each run, approved HEAD/base and merged SHA. A changed HEAD or base invalidates the dispatch and requires fresh qualification.
 
-1. native Jira dependency/block links,
-2. explicit `Dependencies` section in the ticket/parent contract,
-3. reviewed manual override maintained by the orchestrator configuration.
+Use an isolated clean worktree, inspect remote and local status before writes, preserve other workers' uncommitted work, use ordinary non-force pushes and compare exact refs. These protections replace the external lease/heartbeat merge dependency. Unknown worktree changes block editing that worktree. No branch cleanup is authorized: its existing fail-closed retention remains in place.
 
-Every dependency edge stores provenance: `native_link`, `description`, or `manual_override`.
+## 4. Bootstrap and validation
 
-A ticket is `READY` only when:
+The owner explicitly authorizes one normal protected squash of the policy PR after exact-HEAD push and PR CI both pass all eight jobs. The old trusted-main workflow cannot execute the new policy before that bootstrap. Do not manufacture its legacy attestation label or disable a protection. Verify normal GitHub protection at bootstrap, then exercise the new owner dry-run and protected merge path on #172 before proceeding through the remaining approved PRs.
 
-- its own Jira status is eligible for work,
-- every required dependency is Jira `Gotowe`,
-- no unresolved contract/security/production blocker exists,
-- no other active lease owns the ticket,
-- the ticket is not already represented by an active equivalent branch/PR.
+Unattended, unapproved auto-merging remains disabled. `USI_AUTO_MERGE_ENABLED` and `usi/merge-ready` are legacy, not authorization. The new workflow requires an owner dispatch with explicit `operation=merge`; `dry-run` cannot merge. Activation does not require a Jira handoff.
 
-The scheduler scans the whole DAG. It must not assume that epics are executed sequentially when independent work is ready.
+## 5. Deployment and completion
 
-Cycles are detected explicitly and block only the affected graph component until resolved.
+Retain exact-current-main successful push CI and all eight jobs before image build, and recheck before staging deployment. Do not weaken environment/SSH/VPN/image digest/migration/smoke protections. After each merge verify main, CI and deployment; repeat relevant real-browser acceptance and record PASS/PARTIAL/FAIL/BLOCKED/NOT RUN accurately. Production/PITR/secret rotation/DNS/provider cutover remain separately protected.
 
-## 3. Worker boundaries
-
-### Developer worker
-
-May:
-
-- create/update the Jira-scoped feature branch/worktree,
-- implement the smallest coherent ticket scope,
-- run tests and validation,
-- commit and push,
-- create/update a PR,
-- prepare a completion report.
-
-Must not:
-
-- merge its own PR,
-- mark Jira `Gotowe`,
-- alter frozen product semantics for convenience,
-- use production credentials, production DB/storage or provider production secrets,
-- perform production deployment/recovery/cutover.
-
-Where practical, the developer worker should not receive Jira mutation or GitHub merge credentials at all.
-
-### Decision worker
-
-Resolves ordinary implementation choices autonomously using the source hierarchy. It escalates only a real contract change or protected production/legal/commercial decision as defined by `AGENTS.md` and `decision-registry.yaml`.
-
-### Reviewer worker / automated quality gate
-
-For standard development PRs, owner decision USI-247 (2026-10-29) replaces the target requirement to assign an independent human reviewer with **complete exact-HEAD automated quality gates**. No reviewer is assigned solely to unblock the queue; no fictional `APPROVE` event is created.
-
-An independent reviewer may still be required by an *effective* GitHub ruleset, a protected security/production decision or an explicitly documented high-risk exception. If such a real approval is required and unavailable, keep the PR blocked and work on independent tickets. When a reviewer is actually used, its decision is bound to the exact reviewed HEAD and is one of `APPROVE`, `REQUEST_CHANGES` or `BLOCKED`. Neither a previous SHA approval nor a green status on another commit counts.
-
-### Integrator / orchestrator worker
-
-This worker is separate from the developer worker. It checks the entire active PR queue (including existing `Do przeglądu` PRs), confirms current branch ownership/lease, verifies every applicable check for the exact current SHA and merges only when the effective merge gate in §6 permits it. It records the merge SHA and only then updates Jira.
-
-**Activation order:** (1) land the explicit authorized operational-policy change; (2) verify and where necessary update GitHub ruleset/branch protection and automation permissions; (3) validate an end-to-end non-production test PR of the same merge path; (4) enable unattended merging. Until all steps are proven, this document is the *target* process, not evidence that an unattended merge worker exists.
-
-## 4. Jira lifecycle
-
-Normal lifecycle:
-
-`Do zrobienia -> W toku -> Do przeglądu -> Gotowe`
-
-Rules:
-
-- Move a ticket to `W toku` only when a worker actually starts it.
-- Move to `Do przeglądu` only after a pushed PR exists and required available local validation has passed. A PR may remain there while awaiting mandatory external/acceptance verification.
-- Move to `Gotowe` only after the exact checked change is merged to `main` **and** all applicable Definition of Done/mandatory verification is complete.
-- Neither a decision-freeze comment nor green CI in isolation makes a ticket `Gotowe`. Never report `BLOCKED` or `NOT RUN` as `PASS`.
-
-## 5. Branch and PR discipline
-
-- one coherent Jira ticket per feature branch/PR unless the ticket explicitly groups work,
-- branch name includes the real Jira key,
-- work starts from current `origin/main`,
-- unrelated redesign/refactor/dependency upgrades are excluded,
-- generated files are changed only by their generation pipeline,
-- no force-push/rebase as the default conflict strategy for active reviewed work.
-
-## 6. Merge gate
-
-**Target owner-approved mode (USI-247, 2026-10-29):** the integrator may squash-merge a standard development PR without manual reviewer assignment **only after** the authorized policy revision is effective, actual automation is verified and enabled, and all these conditions hold simultaneously:
-
-1. The current PR HEAD SHA is precisely the SHA whose CI and security results were checked. Recheck after any push, change of base, or stale CI.
-2. The complete required workflow is green at that SHA, **including configuration, backend, integration, infrastructure, OpenAPI, web, fullstack and validate jobs**; check runs are neither pending, skipped without justification, cancelled nor failed. The GitHub `validate` required status alone is not evidence the other required gates passed.
-3. Required automated tests are meaningful (including appropriate negative/regression cases); no failing test was weakened or converted to skip to obtain green CI.
-4. PR is mergeable, without conflicts or unresolved review/security findings, and all currently effective GitHub rulesets/branch protections are satisfied.
-5. Required Jira dependencies are still `Gotowe`, and no new higher-precedence Jira/product contract invalidates the work.
-6. No prohibited production operation, credential leak or Critical/High actionable security finding remains.
-7. All **mandatory** verification and ticket DoD conditions are satisfied. Missing tenant/device/sandbox or real-provider acceptance evidence is `BLOCKED` / `NOT RUN`, not `PASS`; if it is mandatory for this PR's integration, keep this PR blocked while advancing independent tickets.
-8. A required human approval under any still-effective policy, security exception or GitHub rule must actually exist on the exact HEAD. Do not self-approve, fabricate approval, or bypass protection.
-
-No ordinary human review is mandated by the **target** policy once formally activated, but any review already issued with `REQUEST_CHANGES`, blocked thread or security concern must be resolved, not ignored. An existing `APPROVE` on a different SHA confers no authority.
-
-If conditions are unmet, save the exact reason and checkpoint and move to another independent task. After merge, verify the actual commit in `main` and only then reconcile Jira. Do not confuse a successful workflow run with an actual merge.
-
-## 7. Conflict handling
-
-Default recovery for an out-of-date/conflicting branch:
-
-1. merge latest `main` into the feature branch,
-2. resolve conflicts semantically against the frozen contract,
-3. rerun required validation,
-4. push the new HEAD,
-5. require a full review of the new HEAD SHA.
-
-Do not preserve an old approval after the reviewed SHA changes.
-
-## 8. Failure and restart safety
-
-Orchestrator state is durable (SQLite or equivalent) and includes at least:
-
-- ticket/work item state, worker lease and heartbeat,
-- branch/worktree identity, PR number/head SHA,
-- exact-SHA CI/security results and any actual reviewed SHA/result,
-- separately labelled `PASS`, `FAIL`, `NOT RUN` and `BLOCKED` checks,
-- mandatory external/manual acceptance evidence and revisit conditions,
-- remote mutation/idempotency markers and merge SHA.
-
-After crash/restart reconcile GitHub/Jira/working-tree reality, checks and active leases before new mutations. Expired leases may be recovered only after verifying no running worker owns that worktree/ticket. A lease that cannot be verified is *not* evidence the worker stopped. Avoid duplicate PRs, tickets and comments.
-
-## 9. Concurrency and scaling
-
-Scale gradually based on throughput, conflict rate, CI quality and failed merge attempts:
-
-1. One developer plus independent integrator with manual, exact-SHA gate audit; no unattended merges during dry run.
-2. Verify the ruleset and automation identity/permissions; exercise one non-production test PR through the entire intended merge and Jira reconciliation flow.
-3. Enable CI-gated automatic merges only after the test proves all guards; then add parallel developers with durable exclusive leases and heartbeat.
-
-Two schedules may run concurrently; never share a ticket/branch/worktree without safe atomic ownership. An unverifiable active lease blocks *that* item only, not unrelated independent work.
-
-## 10. Production boundary
-
-Autonomous development/review/merge does **not** authorize production actions. Production deployment, PITR/destructive recovery, secret rotation, DNS/provider callback cutover and other high-risk actions require protected explicit human approval according to `OPERATIONS.md` and `SECURITY.md`.
-
-Codex/reviewer workers never receive production credentials.
-
-## 11. Provider technical freshness
-
-Compatible vendor SDK/API version, scopes and endpoint details may be verified from current official vendor documentation during implementation without Product Owner escalation, provided the frozen provider scope, workflow and security boundary are unchanged.
-
-## 12. Owner decision and deferred verification
-
-The owner explicitly prefers continued independent implementation where a dependency is unavailable and CI-gated automatic processing of existing and new PRs without assigning a manual reviewer (29 October 2026, USI-247). This is an operational change only: frozen product behavior, security, Jira dependencies, real test failures and production protections remain mandatory. The active branch ruleset and automation implementation, not the statement of intent, determine whether unattended merge is truly enabled.
-
-A blocked item records the missing verification, exact prerequisite to rerun it, and next independent ticket. Revisit deferred checks once the environment is available. Do not create false green acceptance or claim production readiness.
-
-## 13. Completion evidence
-
-For every completed ticket preserve:
-
-- Jira key,
-- feature branch and PR,
-- merged commit/SHA,
-- exact validated PR HEAD SHA and, if a real review was required, the reviewed SHA and result,
-- required test/CI results,
-- migration/API/event summary if applicable,
-- remaining non-blocking risks.
-
-This evidence is the basis for restart reconciliation and later audit.
+For each approved change record PR, validated source HEAD, base, CI links, workflow authorization/run, actual merge SHA, deployment revision and remaining limitations. Never equate a green workflow with an actual merge or a successful deployment with full live acceptance.
