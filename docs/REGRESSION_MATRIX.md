@@ -127,7 +127,7 @@ Owner integration push-event regression: `owner_integration.test.mjs` verifies A
 
 ## Maven container dependency cache — 2026-11-29
 
-Main CI 46250456373 attempts 1 and 2 failed building the API image before compilation: Maven Central returned HTTP 429 for spring-boot-starter-parent 4.1.2. Both source push/PR runs and other main jobs passed; Docker used a cold BuildKit Maven cache separate from the existing setup-java cache. No application test assertion failed in those image-build steps. A new regression first rejected the missing warmed-cache binding.
+Main CI 46250456373 attempts 1 and 2 failed building the API image before compilation: Maven Central returned HTTP 429 for spring-boot-starter-parent 4.1.2. Both source push/PR runs and the six other execution jobs on main passed; validate correctly failed with infrastructure. Docker used a cold BuildKit Maven cache separate from the existing setup-java cache. No application test assertion failed in those image-build steps. A new regression first rejected the missing warmed-cache binding.
 
 The infrastructure and trusted staging build now warm exact packaging dependencies with the committed wrapper and existing Maven cache, curate only repository artifacts into a fresh named Docker context, and compile the actual API source with Maven offline inside Docker. The wrapper distribution/checksum, versions, backend/integration tests, image scans, eight-job gates and deployment provenance checks remain unchanged. Local/default cold builds remain supported. No retry loop, alternate registry or new credential is introduced.
 
