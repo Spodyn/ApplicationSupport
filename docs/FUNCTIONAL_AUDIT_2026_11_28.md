@@ -2,7 +2,7 @@
 
 ## Zakres i pochodzenie dowodów
 
-Raport roboczy inicjatywy stabilizacyjnej. Inwentaryzacja obejmuje 37 istniejących identyfikatorów z `config/regression-features.json`. Link do testu oznacza powiązanie, a nie potwierdzenie wszystkich scenariuszy funkcji. Wyniki automatyczne, obserwacje stagingu i akceptację u dostawcy raportujemy osobno. Brak testu nie jest wynikiem PASS.
+Raport zakresu inicjatywy stabilizacyjnej; obserwacje stagingu z 28 listopada, końcowa weryfikacja CI z 29 listopada 2026. Inwentaryzacja obejmuje 37 istniejących identyfikatorów z `config/regression-features.json`. Link do testu oznacza powiązanie, a nie potwierdzenie wszystkich scenariuszy funkcji. Wyniki automatyczne, obserwacje stagingu i akceptację u dostawcy raportujemy osobno. Brak testu nie jest wynikiem PASS.
 
 Punkt wyjścia: `origin/main` = `1101c14749f88ebda7e0c395b451e80fccb01f64`, po scaleniu PR #165–#171. [CI main](https://github.com/Spodyn/ApplicationSupport/actions/runs/46153518193) ma osiem zakończonych sukcesem zadań; [wdrożenie staging](https://github.com/Spodyn/ApplicationSupport/actions/runs/46154407145) zakończyło się sukcesem dla tego SHA. To dowody GitHub, nie niezależny odczyt rewizji z publicznego runtime. Publiczny odczyt rewizji: NOT TESTED.
 
@@ -52,7 +52,7 @@ Oczekiwane zachowanie i istniejące pliki testów pozostają w maszynowym inwent
 | CHANNELS | FAIL | Nazwy kanałów poprawne, błędne etykiety mapowania w Settings. |
 | SLACK_IN | PARTIAL | Nowe odpowiedzi klienta i nowy root Slack dotarły do USI; nowy CASE-22 i liczniki zaktualizowały się bez refresh. Załączniki inbound i awarie live: NOT TESTED. |
 | SLACK_OUT | PARTIAL | Nowa testowa odpowiedź CASE-00000009 pojawiła się w rzeczywistym właściwym wątku Slack. Dotyczy tekstu; nowe załączniki i awarie NOT TESTED live. |
-| CASE | PARTIAL | Lista, szczegóły i powiązane źródła działają; nowa sprawa i terminalny successor jeszcze NOT TESTED. |
+| CASE | PARTIAL | Lista, szczegóły i powiązane źródła działają; nowy root Slack utworzył CASE-22 bez refresh. Terminalny successor: NOT TESTED live. |
 | CLAIM | PARTIAL | Nowy CASE-22: New/Unassigned → Claim → Open/Hubert, FRT zachowane; liczniki zaktualizowane bez refresh. Wyścig dwóch użytkowników: NOT TESTED live. |
 | REPLY | PARTIAL | CASE-9: trzy kolejne odpowiedzi bez refresh/reclaim, każda Sent w prawidłowym wątku Slack i restart follow-up. ASKED/Hubert zachowane. Customer reply → Open/NRT 30 min bez refresh. |
 | RESOLVE | PARTIAL | CASE-9 rozwiązana z ASKED, CASE-22 rozwiązana z OPEN; aktywny termin znika, terminalny composer zablokowany. Undo/race: NOT TESTED live. |
@@ -62,7 +62,7 @@ Oczekiwane zachowanie i istniejące pliki testów pozostają w maszynowym inwent
 | SCHEDULE | PARTIAL | Odczyt tygodnia i następnego otwarcia; zapis i granice nieprzeprowadzone live. |
 | NOTIFICATIONS | PARTIAL | Dzwonek zawiera trwałe przypomnienie follow-up CASE-20 z 28.11 00:04 oraz cztery przypomnienia wsparcia. CASE-20 pozostaje ASKED z właścicielem. Nowa dostawa realtime, read-all, izolacja i before/after statystyki: NOT TESTED live; kontrolowane testy są odrębne. |
 | READ | PARTIAL | Wskaźniki unread widoczne; pełna izolacja i seen/ack jeszcze nieweryfikowane live. |
-| ANALYTICS | PARTIAL | W polskim widoku 22–28 listopada: FRT 3, unikalne historyczne naruszenia 3, NRT 1, aktualnie zaległe odpowiedzi 1, follow-up 0. Definicje są rozdzielone. Niezależne przeliczenie live całego zbioru i porównania: NOT TESTED. |
+| ANALYTICS | FAIL | Potwierdzone polskie legendy i placeholder klienta w EN oraz atrapy eksportu (PR #177).  W polskim widoku 22–28 listopada: FRT 3, unikalne historyczne naruszenia 3, NRT 1, aktualnie zaległe odpowiedzi 1, follow-up 0. Definicje są rozdzielone. Niezależne przeliczenie live całego zbioru i porównania: NOT TESTED. |
 | HISTORY | PARTIAL | Dedykowana rozmowa i activity odczytane; pełna paginacja i wyszukiwanie jeszcze NOT TESTED. |
 | CASE_NOTES | PARTIAL | CASE-9 w ASKED: zapis nowej wewnętrznej notatki, brak zmiany publicznego preview, workflow i follow-up; notatka nie pojawiła się w otwartym wątku Slack. Izolacja innych kont: NOT TESTED live. |
 | REALTIME | PARTIAL | Statusy nowej wysyłki i mutacji zmieniają się bez refresh. Dwa różne konta, reconnect i bursta jeszcze NOT TESTED live. |
@@ -118,14 +118,14 @@ Stan wdrożenia tych poprawek: NOT DEPLOYED przez ten audyt. PR-y pozostają do 
 
 - Inwentaryzacja: 37 funkcji, 9 sekcji Settings, 111 definicji scenariuszy i 230 powiązań suite. Stan akceptacji live w inwentarzu: 27 PARTIAL, 4 FAIL, 1 BLOCKED i 5 NOT TESTED. FAIL dotyczy wersji wdrożonej; FIXED w PR nie oznacza wdrożenia.
 - Pięć potwierdzonych usterek funkcjonalnych ma poprawki: zegar po przekroczeniu SLA, etykiety mapowań, domyślna integracja powiadomień, dzień tygodnia SLA w EN i brak klienta w EN. Oddzielnie poprawiono trzy wykryte problemy infrastruktury testowej. Pozostałe ulepszenia to traceability, raportowanie/nightly i weryfikacja wdrożenia; nie liczymy ich jako dodatkowych funkcji produktu.
-- Nowe testy: 4 jednostkowe backend, 1 integracyjny backend, 15 frontend, 10 browser, 3 full-stack, 9 configuration/gate — razem 42. Wzmocnienia istniejącego scenariusza zegara i istniejących operatorów mutacji nie są liczone jako nowe testy.
-- Baseline → łączny oczekiwany zbiór po integracji: backend 342→346, integracja 353→354, Vitest 138→153, browser 57→67, full-stack 28→31, Python configuration 88→94. Liczby per PR i faktyczne wyniki łącznej lokalnej weryfikacji są odrębnymi dowodami; nie zastępują przyszłej bramki dokładnego scalonego `main`.
+- Nowe testy: 4 jednostkowe backend, 1 integracyjny backend, 16 frontend, 12 browser, 3 full-stack, 9 configuration/gate — razem 45 po uwzględnieniu PR #177 (dodatkowo 1 frontend i 2 browser). Wzmocnienia istniejącego scenariusza zegara i istniejących operatorów mutacji nie są liczone jako nowe testy.
+- Baseline → łączny oczekiwany zbiór po integracji: backend 342→346, integracja 353→354, Vitest 138→154, browser 57→69, full-stack 28→31, Python configuration 88→94. Liczby per PR i faktyczne wyniki łącznej lokalnej weryfikacji są odrębnymi dowodami; nie zastępują przyszłej bramki dokładnego scalonego `main`.
 - Scoped coverage: pięć dotychczasowych modułów miało 85% lines / 82,73% statements / 81,48% functions / 82,75% branches. Po dodaniu operational SLA do jawnego zakresu: 87,05% / 84,90% / 83,87% / 84,84%; SLA osobno 100% we wszystkich czterech wymiarach. Nie jest to pokrycie całej aplikacji. Progów nie obniżono.
 
 ## Pozostała akceptacja i kolejność integracji
 
-1. Niezależna integracja PR #172, #173, #176 i #175, następnie uzgodnienie rozszerzonego inwentarza #174. Dokumentacyjne konflikty należy połączyć semantycznie, zachowując wszystkie testy i ich identyfikatory. Każdy nowy HEAD wymaga własnych ośmiu zielonych kontroli; wynik lokalnej gałęzi łącznej nie daje prawa do merge.
-2. Po automatycznym wdrożeniu ponowić akceptację pięciu poprawek przez Brave i potwierdzić uruchomioną rewizję. Przed integracją pozostaje to NOT TESTED, bez deklaracji gotowości produkcyjnej.
+1. Niezależna integracja PR #172, #173, #176, #177 i #175, następnie uzgodnienie rozszerzonego inwentarza #174. Dokumentacyjne konflikty należy połączyć semantycznie, zachowując wszystkie testy i ich identyfikatory. Każdy nowy HEAD wymaga własnych ośmiu zielonych kontroli; wynik lokalnej gałęzi łącznej nie daje prawa do merge.
+2. Po automatycznym wdrożeniu ponowić akceptację poprawek SLA, Settings, lokalizacji i dostępności kontrolek przez Brave i potwierdzić uruchomioną rewizję. Przed integracją pozostaje to NOT TESTED, bez deklaracji gotowości produkcyjnej.
 3. Przywrócić działający odczyt sandboxu Teams, udostępnić odrębne dedykowane konto USI oraz autoryzowane przesyłanie plików przez rozszerzenie. Nie zmieniano sekretów, uprawnień ani wspólnych polityk.
 4. Operator może osobno przygotować dedykowane chronione konto auth smoke; ten audyt go nie tworzy. Uwierzytelniona akceptacja kolejnych wdrożeń bez tego konta pozostaje NOT RUN.
 5. Odczytane formularze wspólnej konfiguracji nie oznaczają pełnej live akceptacji zapisów, konfliktów, OOO i wszystkich granic kalendarza. Te ograniczenia pozostają w tabelach; istniejącego PR #145 nie duplikowano.
@@ -142,3 +142,13 @@ potwierdził `setInputFiles` na jeszcze wyłączonym polu przed zakończeniem
 refetch uprawnień po Claim. Dodano asercję gotowości pola przed wyborem pliku;
 wszystkie asercje uploadu i zapisu zachowano. Dziesięć powtórzeń scenariusza
 PASS. Wynik starszego czerwonego push nie zastępuje wymaganych bramek nowego HEAD.
+
+## Uzupełnienie końcowe — statystyki i wspólna walidacja
+
+[PR #177](https://github.com/Spodyn/ApplicationSupport/pull/177), `8a4c68e8fa8c418886a39549d51333bd2dccb42e`, poprawia legendy wykresów, placeholder braku klienta według stabilnego ID i mylącą dostępność CSV/XLSX. Rzeczywista nazwa klienta `Nie przypisano` pozostaje literalna. Eksport, drill-down i dodatkowe filtry nadal są NOT IMPLEMENTED; nie dodano nowego backendu eksportu. Live kliknięcia CSV i XLSX wyświetlały wyłącznie toast przyszłego endpointu. Dwa nowe scenariusze EN/PL odtworzyły błędy przed poprawką i przeszły po niej; jeden test projekcji zachowuje ID klientów. Lokalnie 139 Vitest, 59 browser, lint/typecheck/build PASS. [Szczegóły](https://github.com/Spodyn/ApplicationSupport/blob/8a4c68e8fa8c418886a39549d51333bd2dccb42e/docs/REGRESSION_VALIDATION.md#statistics-presentation-audit-2026-11-28) są w PR #177.
+
+Łączna lokalna gałąź kontrolna `487c2c5334c80bb8713a3290f951bfe49e0510dd` obejmuje wszystkie sześć PR. Nie została wysłana ani scalona do main. Semantycznie połączono dokumenty i inwentarz, zachowując nowe identyfikatory suite. Wyniki: backend 346/346 i integracja 354/354 (przed dodaniem wyłącznie frontendowej prezentacji statystyk), końcowe Vitest 154/154, browser 69/69, full-stack 31/31, inventory 37 funkcji/111 definicji/240 powiązań suite. Pokrycie jawnego zakresu sześciu modułów: lines 87,05%, statements 84,90%, functions 83,87%, branches 84,84%. Pierwszy równoległy lokalny przebieg coverage przekroczył istniejący limit czasu odczytu plików testu granicy architektury; izolowany przebieg z jednym workerem przeszedł bez zmiany limitu i asercji.
+
+Kod #174 na `c282f012fb32b40342d3e20ff9cbdee2bd3a1631` ma oba komplety 8/8 CI PASS: [push](https://github.com/Spodyn/ApplicationSupport/actions/runs/46186658920), [PR](https://github.com/Spodyn/ApplicationSupport/actions/runs/46186663062). [Extended na tym samym SHA](https://github.com/Spodyn/ApplicationSupport/actions/runs/46187379568) PASS: trzy świeże stosy po 28/28 oraz kontrola mutacji i trzy zabite kompilujące mutanty. Końcowe uzupełnienie dokumentacyjne wymaga własnych ośmiu kontroli; aktualny dokładny HEAD i wyniki są publikowane na PR. Nie zaliczamy poprzedniej zielonej rewizji jako dowodu późniejszego HEAD.
+
+Pierwszy PR CI #177 zakończył backend przed testami: pobranie pluginu Maven z Central zwróciło TLS `bad_record_mac / Tag mismatch`. Push tego samego HEAD przeszedł 8/8. Cały PR CI ponowiono, nie zmieniono TLS ani zależności i nie dodano retries testów. Wynik ponowienia jest osobno raportowany na PR. Nie jest to ukryte zaliczenie pierwszego nieudanego przebiegu.

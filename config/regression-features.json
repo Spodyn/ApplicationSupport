@@ -1398,8 +1398,8 @@
         "revision": "1101c14749f88ebda7e0c395b451e80fccb01f64",
         "evidence": "https://github.com/Spodyn/ApplicationSupport/actions/runs/46153518193",
         "scope": "Execution of mapped suites at baseline; suite identifiers do not assert coverage of every scenario below.",
-        "live": "PARTIAL",
-        "note": "Live distinct historical=3, NRT=1, overdue=1, follow-up=0 in selected cohort; independent live dataset unavailable."
+        "live": "FAIL",
+        "note": "Live metric definitions remain distinct; English legends/unassigned label and unavailable CSV/XLSX controls reproduced presentation defects, addressed separately in PR #177. Independent live dataset calculation and post-deployment acceptance remain NOT TESTED."
       }
     },
     {
