@@ -25,12 +25,16 @@ Use an isolated clean worktree, inspect remote and local status before writes, p
 
 ## 4. Bootstrap and validation
 
-The owner explicitly authorizes one normal protected squash of the policy PR after exact-HEAD push and PR CI both pass all eight jobs. The old trusted-main workflow cannot execute the new policy before that bootstrap. Do not manufacture its legacy attestation label or disable a protection. Verify normal GitHub protection at bootstrap, then exercise the new owner dry-run and protected merge path on #172 before proceeding through the remaining approved PRs.
+The owner explicitly authorizes normal protected squash of the policy PR and its push-event correction after exact-HEAD push and PR CI both pass all eight jobs. The old trusted-main workflow cannot execute the new policy before that bootstrap. Do not manufacture its legacy attestation label or disable a protection. Verify normal GitHub protection at bootstrap, then exercise the read-only owner qualification and owner-authenticated merge path before proceeding through the remaining approved PRs.
 
-Unattended, unapproved auto-merging remains disabled. `USI_AUTO_MERGE_ENABLED` and `usi/merge-ready` are legacy, not authorization. The new workflow requires an owner dispatch with explicit `operation=merge`; `dry-run` cannot merge. Activation does not require a Jira handoff.
+Unattended, unapproved auto-merging remains disabled. `USI_AUTO_MERGE_ENABLED` and `usi/merge-ready` are legacy, not authorization. The workflow accepts only `operation=dry-run`; the owner-authenticated CLI completes a protected merge using the successful qualification run. Activation does not require a Jira handoff.
 
 ## 5. Deployment and completion
 
 Retain exact-current-main successful push CI and all eight jobs before image build, and recheck before staging deployment. Do not weaken environment/SSH/VPN/image digest/migration/smoke protections. After each merge verify main, CI and deployment; repeat relevant real-browser acceptance and record PASS/PARTIAL/FAIL/BLOCKED/NOT RUN accurately. Production/PITR/secret rotation/DNS/provider cutover remain separately protected.
 
 For each approved change record PR, validated source HEAD, base, CI links, workflow authorization/run, actual merge SHA, deployment revision and remaining limitations. Never equate a green workflow with an actual merge or a successful deployment with full live acceptance.
+
+### Owner integration push-event safety (2026-11-29)
+
+The trusted-main workflow only qualifies (read-only token). Complete protected merges through the existing owner-authenticated `gh` session using `scripts/ci_merge.mjs --owner-cli` and its successful exact-revision qualification run. Actions-token merges are refused because GitHub suppresses their downstream push CI. The CLI rechecks all gates and owner identity, and uses an exclusive git-common-directory lock across local worktrees. No new secret, external lease or deployment bypass is introduced. [Procedure](CI_INTEGRATION.md).
