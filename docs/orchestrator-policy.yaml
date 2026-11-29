@@ -62,11 +62,7 @@ automation:
   qualification_token_permissions: read_only
   protected_merge_transport: owner_authenticated_gh_api
   local_git_common_directory_exclusive_lock: true
-  actions_token_merge_allowed: false_and_owner_cli
-  qualification_token_permissions: read_only
-  merge_transport: owner_authenticated_gh_cli
   actions_token_merge_allowed: false
-  shared_checkout_exclusive_lock_required: true
   approval_bound_to_pr_head_and_main: true
   external_jira_dod_and_lease_verification_required: false
   jira_handoff_required: false
