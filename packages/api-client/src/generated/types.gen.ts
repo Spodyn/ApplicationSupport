@@ -472,6 +472,29 @@ export type ApiStatisticsOverviewServiceTotals = {
   "averageResolutionSeconds"?: number
 }
 
+export type ApiTeamsConversationAdminControllerChannelModeRequest = {
+  "selection"?: "INHERIT" | "THREAD_BASED" | "CHANNEL_BASED"
+  "revision"?: number
+}
+
+export type ApiTeamsConversationAdminControllerDefaultInput = {
+  "mode"?: "THREAD_BASED" | "CHANNEL_BASED"
+  "revision"?: number
+}
+
+export type ApiTeamsConversationConfigurationServiceChannelSetting = {
+  "channelId": string
+  "selection": "INHERIT" | "THREAD_BASED" | "CHANNEL_BASED"
+  "effectiveMode": "THREAD_BASED" | "CHANNEL_BASED"
+}
+
+export type ApiTeamsConversationConfigurationServiceSetting = {
+  "integrationId": string
+  "defaultMode": "THREAD_BASED" | "CHANNEL_BASED"
+  "revision": number
+  "channels": Array<ApiTeamsConversationConfigurationServiceChannelSetting>
+}
+
 export type ApiUserAdministrationControllerResetRequest = {
   "email"?: string
 }

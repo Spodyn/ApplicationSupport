@@ -7,7 +7,7 @@ import type { AdministrationSettings } from "@/lib/domain/administration"
 const fixture = vi.hoisted(() => ({ data: null as AdministrationSettings | null, save: vi.fn() }))
 vi.mock("@/lib/services/queries", () => ({
   useAdministrationSettings: () => ({ data: fixture.data, isLoading: false, isError: false, isFetching: false, refetch: vi.fn() }),
-  useAdministrationSettingsActions: () => ({ saveSection: {isPending: false, mutateAsync: fixture.save} }),
+  useAdministrationSettingsActions: () => ({ saveSection: {isPending: false, mutateAsync: fixture.save}, setTeamsConversationMode: {isPending: false, mutateAsync: fixture.save} }),
   useProviderSetup: () => ({data: []}),
 }))
 
@@ -64,7 +64,7 @@ describe("Settings shows authoritative names and valid configuration choices", (
     fireEvent.click(screen.getByRole("tab", {name: language === "en" ? "Channels" : "Kanały"}))
     const panel = await screen.findByRole("tabpanel", {name: language === "en" ? "Channels" : "Kanały"})
     const mapped = within(panel).getByRole("row", {name: /^Microsoft Teams/})
-    expect(within(mapped).getByRole("combobox")).toHaveTextContent("Customer display name")
+    expect(within(mapped).getByRole("combobox", {name: `${language === "en" ? "Customer" : "Klient"}: mapped-channel`})).toHaveTextContent("Customer display name")
     const unmapped = within(panel).getByRole("row", {name: /^Slack/})
     expect(within(unmapped).getByRole("combobox")).toHaveTextContent(language === "en" ? "Unassigned" : "Nie przypisano")
     expect(panel).not.toHaveTextContent(/real-customer-id|__unmapped__/)

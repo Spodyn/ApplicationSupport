@@ -194,3 +194,42 @@ The 2026-11-29 short-Snooze override adds exact one-minute/five-minute/30-day bo
 ## Teams conversation modes — compatibility stage (2026-11-30)
 
 `PROVIDERS` / `CHANNELS`: `TeamsInboxIntegrationTests` covers roots, replies, inheritance, distinct-root concurrency, owner/FRT preservation and terminal cutoff/dedup. `TeamsConversationConfigurationIntegrationTests` covers atomic default fan-out, channel overrides, stale admin revisions, permission/context denials, pending delivery and retained historical failure. `TeamsConversationIsolationIntegrationTests` covers two channels/two integration identities, original-thread mutations in both modes, Ignore and a complete Spring restart. `TeamsChannelReopenIntegrationTests` prevents a second active Case through administrative undo. `TeamsConnectorClientTests` checks actual controlled HTTP root-post serialization, attachment nesting and separate conversation/activity mutation receipts. V59-to-V60 migration preserves historical rows and thread defaults. These tests run in existing backend/integration gates; live tenant acceptance is separate. [Rollout and limitations](TEAMS_CONVERSATION_MODES.md).
+
+## Teams conversation settings and outbound behavior
+
+`teams-conversation-mode.test.tsx` checks the mode and inherited setting as presented to an administrator, keyboard selection, and scoped writes. `application.spec.ts` verifies save, reload, effective mode and rejection of an ambiguous change in both supported languages. `ApiSurfaceIntegrationTests` checks the mode endpoints against the OpenAPI routes and verifies that unauthorized sessions cannot use them.
+
+`workflows.spec.ts` adopts an existing Case into Channel-based mode through Settings, sends two top-level posts through a controlled Bot Connector, observes a second browser session, injects customer roots and replies, verifies deduplication and retains the Case owner and FRT anchor. Resolve is followed by a distinct linked Case. The same suite runs provider-confirmed edit/delete for Slack, threaded Teams and channel Teams. Live provider acceptance is tracked separately in [the conversation mode contract](TEAMS_CONVERSATION_MODES.md).
+
+The scenario numbers match the owner’s maintenance request. This is a mapping to automated coverage. Real provider execution has its own acceptance record.
+
+| # | Scenario | Automated evidence |
+| --- | --- | --- |
+| 1 | First customer message creates a Case | `TeamsInboxIntegrationTests`, `workflows.spec.ts` |
+| 2 | Distinct channel roots stay in one active Case | `TeamsInboxIntegrationTests`, `workflows.spec.ts` |
+| 3 | Consecutive support answers | `workflows.spec.ts`, two Connector receipts |
+| 4 | Customer root post | `TeamsInboxIntegrationTests`, `workflows.spec.ts` |
+| 5 | Customer thread reply | `TeamsInboxIntegrationTests`, `workflows.spec.ts` |
+| 6 | Resolve then a linked next generation | `TeamsInboxIntegrationTests`, `workflows.spec.ts` |
+| 7 | Simultaneous intake | `TeamsInboxIntegrationTests`, eight concurrent roots |
+| 8 | Duplicate callback | `TeamsInboxIntegrationTests`, `workflows.spec.ts` |
+| 9 | Late message for a closed Case | `TeamsInboxIntegrationTests`, `TeamsConversationIsolationIntegrationTests` |
+| 10 | Backend restart mid-conversation | `TeamsConversationIsolationIntegrationTests`, reused PostgreSQL across Spring restarts |
+| 11 | Own bot echo and mutation callbacks | `TeamsActivityTests`, `TeamsInboxIntegrationTests` |
+| 12 | Separate channels | `TeamsConversationIsolationIntegrationTests` |
+| 13 | Separate integration IDs | `TeamsConversationIsolationIntegrationTests`, synthetic; live multi-installation outside the selected-team profile |
+| 14 | Integration default inheritance | `TeamsConversationConfigurationIntegrationTests`, `application.spec.ts` |
+| 15 | Channel override | `TeamsConversationConfigurationIntegrationTests`, `application.spec.ts` |
+| 16 | Save and reload | `application.spec.ts`, `workflows.spec.ts` |
+| 17 | Active Cases during mode change | `TeamsConversationConfigurationIntegrationTests`, `TeamsChannelReopenIntegrationTests` |
+| 18 | Thread-based compatibility | `PostgresFlywayLifecycleIntegrationTests`, `TeamsInboxIntegrationTests`, `workflows.spec.ts` |
+| 19 | SLA and owner | `TeamsInboxIntegrationTests`, `workflows.spec.ts`, shared response cycle tests |
+| 20 | Edit in both modes | `TeamsConversationIsolationIntegrationTests`, `workflows.spec.ts` |
+| 21 | Delete in both modes | `TeamsConversationIsolationIntegrationTests`, `workflows.spec.ts` |
+| 22 | Attachments in both modes | `TeamsInboxIntegrationTests`, `TeamsConnectorClientTests`, `TeamsOutboundAttachmentsTests` |
+| 23 | Manual and automatic resync in both modes | `HistoryRecoveryIntegrationTests` |
+| 24 | Missing provider permissions | `TeamsInboxIntegrationTests`, `TeamsConnectorClientTests`, `HistoryRecoveryIntegrationTests` |
+| 25 | Provider outage and resumed work | `TeamsConnectorClientTests`, `HistoryRecoveryIntegrationTests` |
+| 26 | Realtime for two browser sessions | `workflows.spec.ts` |
+| 27 | Data boundaries and denied access | `TeamsConversationIsolationIntegrationTests`, `TeamsTeamMembershipTests`, `ApiSurfaceIntegrationTests` |
+| 28 | Slack regression | Existing provider, recovery, mutation and full-stack Slack scenarios |

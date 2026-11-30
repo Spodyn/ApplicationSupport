@@ -42,6 +42,8 @@ public final class FullStackTestServer {
     private static PasswordEncoder fixtureEncoder;
     private static UUID fixtureIntegration;
     private static com.unifiedsupportinbox.channel.ChannelDiscovery fixtureDiscovery;
+    private static com.unifiedsupportinbox.messaging.InboundMessageCommandHandler fixtureInbound;
+    private static com.unifiedsupportinbox.InboundEventStore fixtureEvents;
     private static final List<String> PERMISSIONS = List.of("manage_users", "manage_integrations", "manage_sla", "manage_schedule",
             "manage_notifications", "view_global_statistics", "reassign_cases", "force_resolve", "view_audit");
 
@@ -83,15 +85,26 @@ public final class FullStackTestServer {
                 response = Map.of("email", email, "displayName", name, "userId", user, "channelId", channel,
                         "externalChannelId", externalChannel, "workspaceId", "TTESTFULL");
             } else if (path.equals("/teams-mutation-fixture") && exchange.getRequestMethod().equals("POST")) {
-                String marker=JSON.readTree(exchange.getRequestBody()).path("marker").asText();
+                var input=JSON.readTree(exchange.getRequestBody());String marker=input.path("marker").asText();boolean channelMode=input.path("channelMode").asBoolean(false);
                 String external="19:"+UUID.randomUUID(),root="root-"+UUID.randomUUID();
                 UUID customer=fixtureDatabase.queryForObject("INSERT INTO customers(name) VALUES (?) RETURNING id",UUID.class,marker);
                 UUID integration=fixtureDatabase.queryForObject("INSERT INTO integrations(provider,display_name,status,health,workspace_external_id,secret_ref) VALUES ('TEAMS',?,'ENABLED','HEALTHY',?,'test-only') RETURNING id",UUID.class,marker,com.unifiedsupportinbox.provider.teams.internal.ControlledTeamsMutations.TENANT);
                 UUID channel=fixtureDatabase.queryForObject("INSERT INTO channels(integration_id,external_channel_id,name,customer_id,grouping_strategy,metadata_json) VALUES (?,?,?,?,'TEAMS_ROOT_REPLIES','{\"teamsContextType\":\"standardChannel\"}'::jsonb) RETURNING id",UUID.class,integration,external,marker,customer);
+                if(channelMode)fixtureDatabase.update("UPDATE integrations SET config_json='{\"teamsConversationMode\":\"CHANNEL_BASED\"}'::jsonb WHERE id=?",integration);
                 fixtureDatabase.update("INSERT INTO teams_conversation_routes(integration_id,external_channel_id,thread_key,connector_conversation_id,service_url,bot_id,context_type) VALUES (?,?,?,?,'https://smba.trafficmanager.net/emea/',?,'standardChannel')",integration,external,root,external+";messageid="+root,"28:"+com.unifiedsupportinbox.provider.teams.internal.ControlledTeamsMutations.BOT);
-                UUID caseId=fixtureDatabase.queryForObject("INSERT INTO cases(customer_id,integration_id,channel_id,provider,external_conversation_id,external_thread_key) VALUES (?,?,?,'TEAMS',?,?) RETURNING id",UUID.class,customer,integration,channel,external,root);
-                fixtureDatabase.update("INSERT INTO messages(case_id,external_message_id,external_thread_key,kind,author_external_id,author_name,body,inbound,provider_created_at,correlation_id) VALUES (?,?,?,'CUSTOMER','fixture','Test customer',?,TRUE,now(),'teams-mutation-fixture')",caseId,root,root,marker);
-                response=Map.of("caseId",caseId,"channel",external,"conversation",external+";messageid="+root);
+                var initialEvent=fixtureEvents.persistAuthenticated("TEAMS",integration,"fixture:"+root,"{}","teams-mutation-fixture");
+                java.time.Instant initialAt=fixtureDatabase.queryForObject("SELECT CURRENT_TIMESTAMP",java.time.OffsetDateTime.class).toInstant();
+                UUID caseId=fixtureInbound.handle(new com.unifiedsupportinbox.messaging.InboundMessageCommandHandler.Command(initialEvent.id(),integration,channel,com.unifiedsupportinbox.integration.IntegrationProvider.TEAMS,"fixture:"+root,external,root,root,"fixture",marker,com.unifiedsupportinbox.messaging.InboundMessageCommandHandler.Mutation.CREATE,initialAt,"teams-mutation-fixture","Test customer")).caseId();
+                response=Map.of("caseId",caseId,"channel",external,"conversation",external+";messageid="+root,"channelId",channel,"integrationId",integration);
+            } else if (path.equals("/teams-mode-inbound") && exchange.getRequestMethod().equals("POST")) {
+                var input=JSON.readTree(exchange.getRequestBody());UUID fixture=UUID.fromString(input.path("caseId").asText());
+                var owned=fixtureDatabase.queryForMap("SELECT integration_id,channel_id,external_conversation_id FROM cases c WHERE c.id=? AND c.provider='TEAMS' AND EXISTS(SELECT 1 FROM messages m WHERE m.case_id=c.id AND m.correlation_id='teams-mutation-fixture')",fixture);
+                UUID integration=(UUID)owned.get("integration_id"),channel=(UUID)owned.get("channel_id");String external=(String)owned.get("external_conversation_id");
+                String id=input.path("messageId").asText(),thread=input.path("thread").asText(),body=input.path("body").asText();
+                var event=fixtureEvents.persistAuthenticated("TEAMS",integration,"mode:"+id,"{}","teams-mode-fixture");
+                java.time.Instant occurred=fixtureDatabase.queryForObject("SELECT CURRENT_TIMESTAMP+INTERVAL '1 second'",java.time.OffsetDateTime.class).toInstant();
+                var result=fixtureInbound.handle(new com.unifiedsupportinbox.messaging.InboundMessageCommandHandler.Command(event.id(),integration,channel,com.unifiedsupportinbox.integration.IntegrationProvider.TEAMS,"mode:"+id,external,id,thread,"fixture",body,com.unifiedsupportinbox.messaging.InboundMessageCommandHandler.Mutation.CREATE,occurred,"teams-mode-fixture"));
+                response=Map.of("caseId",result.caseId(),"messageId",result.messageId(),"created",result.created());
             } else if (path.equals("/teams-mutation-fixture") && exchange.getRequestMethod().equals("DELETE")) {
                 UUID caseId=UUID.fromString(JSON.readTree(exchange.getRequestBody()).path("caseId").asText());
                 var owned=fixtureDatabase.queryForMap("SELECT integration_id,channel_id,customer_id FROM cases c WHERE c.id=? AND c.provider='TEAMS' AND c.status='RESOLVED' AND EXISTS (SELECT 1 FROM messages m WHERE m.case_id=c.id AND m.correlation_id='teams-mutation-fixture')",caseId);
@@ -185,7 +198,7 @@ public final class FullStackTestServer {
                             'message.updated', 'case.read_position_changed', 'application.case_changed')
                         """, messageId);
                 response = Map.of("signals", signals);
-            } else if (path.equals("/observed")) response = Map.of("messages", DELIVERED, "files", SHARED_FILES,"mutations",MUTATED,"teamsMutations",teamsConnector.mutations(),"slackContent",SLACK_CONTENT,"teamsActivities",teamsConnector.activities());
+            } else if (path.equals("/observed")) response = Map.of("messages", DELIVERED, "files", SHARED_FILES,"mutations",MUTATED,"teamsMutations",teamsConnector.mutations(),"slackContent",SLACK_CONTENT,"teamsActivities",teamsConnector.activities(),"teamsPosts",teamsConnector.posts());
             else if (path.equals("/files.getUploadURLExternal")) {
                 String form = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                 if (!"application/x-www-form-urlencoded".equals(exchange.getRequestHeaders().getFirst("Content-Type"))
@@ -353,6 +366,8 @@ public final class FullStackTestServer {
                     """, UUID.class, integration);
             fixtureDatabase = jdbc;
             fixtureDiscovery = context.getBean(com.unifiedsupportinbox.channel.ChannelDiscovery.class);
+            fixtureInbound = context.getBean(com.unifiedsupportinbox.messaging.InboundMessageCommandHandler.class);
+            fixtureEvents = context.getBean(com.unifiedsupportinbox.InboundEventStore.class);
             fixtureEncoder = context.getBean(PasswordEncoder.class);
             fixtureIntegration = integration;
             var s3 = context.getBean(S3Client.class);
