@@ -88,6 +88,7 @@ export interface InboxCase {
   snoozedForCurrentUserUntil?: string
   snoozedForCurrentUserAt?: string
   currentUserRestrictedByIgnore: boolean
+  currentUserHasActiveIgnoreVote?: boolean
   lastMessagePreview: string
   createdAt: string
   updatedAt: string

@@ -150,6 +150,7 @@ export function mapCaseDetail(detail: CaseDetail): InboxCase {
       availableActions: detail.availableActions,
     }),
     snoozedForCurrentUserAt: detail.personalState.snoozedAt ?? undefined,
+    currentUserHasActiveIgnoreVote: detail.currentUserHasActiveIgnoreVote ?? false,
     relatedCase: detail.relatedCase.reference
       ? { id: detail.relatedCase.id ?? undefined, reference: detail.relatedCase.reference, subject: detail.relatedCase.reference }
       : undefined,

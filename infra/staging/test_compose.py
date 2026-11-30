@@ -9,6 +9,16 @@ import tempfile
 import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
+UBUNTU_TEST_HELPER = "eclipse-temurin:25-jre-noble@sha256:3c6d7b40c2e78d4a8f4fe00af8165c706b34faf672dc21ff0924e583559ec6c2"
+INITIALIZE_TEST_STATE = r"""
+sed -E -i \
+  -e 's#^URIs: http://(archive|security)\.ubuntu\.com/ubuntu/?$#URIs: https://azure.archive.ubuntu.com/ubuntu/#' \
+  -e 's#^URIs: http://ports\.ubuntu\.com/#URIs: https://ports.ubuntu.com/#' \
+  /etc/apt/sources.list.d/ubuntu.sources
+apt-get -o APT::Update::Error-Mode=any update -qq
+apt-get install -y --no-install-recommends python3 openssl age >/dev/null
+python3 /source/init_state.py --directory /state --admin-email admin@example.test
+"""
 
 
 def run(*args, **kwargs):
@@ -33,8 +43,8 @@ def main():
         # Root helper is restricted to this random disposable directory. On
         # Windows this also supplies the Linux openssl/age tools, without WSL paths.
         run("docker", "run", "--rm", "--mount", f"type=bind,source={state},target=/state", "--mount",
-            f"type=bind,source={ROOT / 'infra/staging'},target=/source,readonly", "ubuntu:24.04", "bash", "-ec",
-            "apt-get update -qq; apt-get install -y python3 openssl age >/dev/null; python3 /source/init_state.py --directory /state --admin-email admin@example.test", env=env)
+            f"type=bind,source={ROOT / 'infra/staging'},target=/source,readonly", UBUNTU_TEST_HELPER, "bash", "-ec",
+            INITIALIZE_TEST_STATE, env=env)
         https_port = port()
         values = {
             "USI_STATE_DIRECTORY": state.as_posix(), "USI_PUBLIC_HOST": f"localhost:{https_port}",

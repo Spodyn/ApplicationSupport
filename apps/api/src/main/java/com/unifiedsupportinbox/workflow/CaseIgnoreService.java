@@ -76,9 +76,6 @@ class CaseIgnoreService {
                 """, (rs, row) -> new Snapshot(rs.getString("status"), rs.getLong("version")), caseId)
                 .stream().findFirst()
                 .orElseThrow(() -> ApiProblemException.notFound("Case was not found."));
-        if (!"NEW".equals(before.status()) && !"PARTIALLY_IGNORED".equals(before.status())) {
-            throw ApiProblemException.conflict("Ignore is not available for this Case.");
-        }
         Boolean activeVote = jdbc.queryForObject("""
                 SELECT EXISTS (
                     SELECT 1 FROM case_ignore_votes
@@ -86,7 +83,12 @@ class CaseIgnoreService {
                 )
                 """, Boolean.class, caseId, userId);
         if (Boolean.TRUE.equals(activeVote)) {
-            throw ApiProblemException.conflict("The current user already has an active Ignore vote for this Case.");
+            Integer score = jdbc.queryForObject("SELECT COALESCE(SUM(weight), 0)::int FROM case_ignore_votes WHERE case_id = ? AND active",
+                    Integer.class, caseId);
+            return response(caseId, before.status(), Math.min(2, score == null ? 0 : score), before.version());
+        }
+        if (!"NEW".equals(before.status()) && !"PARTIALLY_IGNORED".equals(before.status())) {
+            throw ApiProblemException.conflict("Ignore is not available for this Case.");
         }
         Integer points = jdbc.queryForObject("""
                 SELECT COALESCE(SUM(weight), 0)::int
@@ -129,6 +131,10 @@ class CaseIgnoreService {
         outbox.append("case.updated", "case", caseId,
                 payload(caseId, status, score, version), correlationId);
 
+        return response(caseId, status, score, version);
+    }
+
+    private IdempotencyResponse response(UUID caseId, String status, int score, long version) {
         ObjectNode response = json.createObjectNode();
         response.put("caseId", caseId.toString());
         response.put("status", status);

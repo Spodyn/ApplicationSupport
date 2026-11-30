@@ -34,10 +34,10 @@
     "local:health": "node scripts/dev.mjs health",
     "local:check": "node scripts/dev.mjs check",
     "check": "pnpm test:dev-tools && pnpm test:gates && pnpm test:inventory && pnpm test:config && pnpm config:validate && pnpm security:secrets && pnpm openapi:check && pnpm --filter @usi/web check",
-    "test:gates": "node --test scripts/tests/ci_gate.test.mjs scripts/tests/ci_workflow.test.mjs scripts/tests/ci_merge.test.mjs scripts/tests/delete_merged_branch.test.mjs scripts/tests/prune_merged_branches.test.mjs",
+    "test:gates": "node --test scripts/tests/ci_gate.test.mjs scripts/tests/ci_workflow.test.mjs scripts/tests/ci_merge.test.mjs scripts/tests/delete_merged_branch.test.mjs scripts/tests/prune_merged_branches.test.mjs scripts/tests/fullstack_suite.test.mjs",
     "test:inventory": "node scripts/testing/check-inventory.mjs",
     "test:coverage": "pnpm --filter @usi/web exec vitest run --coverage",
-    "test:fullstack": "pnpm --dir apps/web exec playwright test --config playwright.fullstack.config.ts",
+    "test:fullstack": "node scripts/testing/fullstack-suite.mjs",
     "test:mutation": "node scripts/testing/python.mjs scripts/testing/mutation_smoke.py"
   },
   "packageManager": "pnpm@11.18.0+sha512.33d83c77da82f49fba836925c6f1b841181ec3132b670639bd012f7075f5c7cf634c5f870147c19aae7478fac01df09d8892e880454896edd23ee9b33757563c"
