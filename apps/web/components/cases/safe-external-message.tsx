@@ -8,10 +8,10 @@ export function SafeExternalMessage({ content, slack }: { content: string; slack
     <>
       {parseExternalMessage(content, slack).map((part, index) => {
         if (part.type === "code") {
-          return <code key={index} className="rounded bg-black/20 px-1 font-mono text-[0.9em]">{part.value}</code>
+          return <code key={index} className="rounded bg-[var(--usi-pa)] px-1 font-mono text-[0.9em]">{part.value}</code>
         }
         if (part.type === "link") {
-          return <a key={index} href={part.href} target="_blank" rel="noreferrer noopener" className="underline underline-offset-2">{part.label}</a>
+          return <a key={index} href={part.href} target="_blank" rel="noreferrer noopener" className="text-link underline underline-offset-2">{part.label}</a>
         }
         return <Fragment key={index}>{part.value}</Fragment>
       })}

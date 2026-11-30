@@ -1,7 +1,7 @@
 "use client"
 
 import { useRef, useState } from "react"
-import { Copy, MoreHorizontal, Pencil, Trash2 } from "lucide-react"
+import { Check, Copy, MoreHorizontal, Pencil, Trash2 } from "lucide-react"
 import type { InboxMessage } from "@/lib/domain/inbox"
 import { useInboxMessageMutations } from "@/lib/services/queries"
 import { useT } from "@/lib/i18n/provider"
@@ -67,9 +67,12 @@ export function MessageMutationControls({ message, caseId }: { message: InboxMes
     catch { setError(new Error(t("Nie udało się skopiować tekstu. Zaznacz go i skopiuj ręcznie."))) }
   }
   return <>
-    <div className="absolute right-1 top-0 z-10 opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 [@media(hover:none)]:opacity-100 max-md:opacity-100">
+    <div className="usi-mact">
+      <button type="button" disabled={!message.body} onClick={() => void copy()} aria-label={t("Skopiuj tekst wiadomości")} title={t("Kopiuj tekst")}>
+        {copied ? <Check aria-hidden="true" className="size-3.5" /> : <Copy aria-hidden="true" className="size-3.5" />}
+      </button>
       <DropdownMenu>
-        <DropdownMenuTrigger render={<Button size="icon-sm" variant="ghost" className="text-[#c9ced8] hover:bg-white/10 hover:text-white" aria-label={t("Akcje wiadomości")} />}><MoreHorizontal /></DropdownMenuTrigger>
+        <DropdownMenuTrigger render={<button type="button" aria-label={t("Akcje wiadomości")} />}><MoreHorizontal aria-hidden="true" className="size-[15px]" /></DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem disabled={!message.body} onClick={() => void copy()}><Copy />{t("Kopiuj tekst")}</DropdownMenuItem>
           {view?.isAuthor && !message.deleted && <>
@@ -83,20 +86,20 @@ export function MessageMutationControls({ message, caseId }: { message: InboxMes
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
-    {editor && !message.deleted && <div className="mt-2 space-y-2 rounded-md border border-violet-400/30 p-2" data-message-editor>
+    {editor && !message.deleted && <div className="mt-2 space-y-2 rounded-md border border-softbd p-2" data-message-editor>
       <textarea aria-label={t("Nowa treść wiadomości")} value={editor.body} maxLength={40000} disabled={active || pending}
         onChange={(event) => { setEditor({ ...editor, body: event.target.value }); submission.current = null }}
-        className="min-h-24 w-full resize-y rounded border border-white/20 bg-[#08111f] p-2 text-sm text-white outline-none focus:border-violet-400" />
+        className="usi-textarea min-h-24 min-w-[min(28rem,60vw)] resize-y" />
       <div className="flex gap-2">
         <Button size="sm" disabled={!editor.body.trim() || active || pending || !view?.canEdit} onClick={() => void send("edit")}>{t("Zapisz zmiany")}</Button>
-        <Button size="sm" variant="ghost" className="text-[#c9ced8] hover:bg-white/10 hover:text-white" disabled={active || pending} onClick={() => { setEditor(null); submission.current = null; setError(null) }}>{t("Anuluj")}</Button>
+        <Button size="sm" variant="ghost" disabled={active || pending} onClick={() => { setEditor(null); submission.current = null; setError(null) }}>{t("Anuluj")}</Button>
       </div>
     </div>}
-    {(active || pending || editor?.operation) && !message.deleted && view?.state !== "failed" && <p role="status" className="mt-1 text-xs text-[#c9ced8]">{view?.state === "uncertain"
+    {(active || pending || editor?.operation) && !message.deleted && view?.state !== "failed" && <p role="status" className="mt-1 text-xs text-muted-foreground">{view?.state === "uncertain"
       ? t("Wynik u dostawcy jest nieznany. Dalsze zmiany są zablokowane do potwierdzenia.") : t("Oczekiwanie na potwierdzenie dostawcy…")}</p>}
-    {view?.state === "failed" && !message.deleted && <div role="alert" className="mt-1 text-xs text-red-300">
+    {view?.state === "failed" && !message.deleted && <div role="alert" className="mt-1 text-xs text-destructive">
       <p>{failureReason(view.errorCode)}</p>
-      {view.isAuthor && view.canRetry && view.operationId && <Button size="sm" variant="ghost" className="text-red-200" disabled={pending} onClick={() => {
+      {view.isAuthor && view.canRetry && view.operationId && <Button size="sm" variant="destructive" disabled={pending} onClick={() => {
         setError(null)
         actions.retry.mutate({ messageId: message.id, operationId: view.operationId!, key: crypto.randomUUID() }, {
           onError: (failure) => setError(failure),
@@ -104,7 +107,7 @@ export function MessageMutationControls({ message, caseId }: { message: InboxMes
         })
       }}>{t("Ponów zmianę wiadomości")}</Button>}
     </div>}
-    {error && <p role="alert" className="mt-1 text-xs text-red-300">{userError(error)}</p>}
+    {error && <p role="alert" className="mt-1 text-xs text-destructive">{userError(error)}</p>}
     {copied && <span role="status" className="sr-only">{t("Tekst skopiowany")}</span>}
     <Dialog open={confirmDelete} onOpenChange={(open) => { if (!pending) setConfirmDelete(open) }}>
       <DialogContent>

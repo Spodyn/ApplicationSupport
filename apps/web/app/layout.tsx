@@ -1,7 +1,8 @@
 import type { Metadata, Viewport } from 'next'
 import { Inter, JetBrains_Mono } from 'next/font/google'
 import { DEFAULT_LANGUAGE, translate } from '@/lib/i18n/catalog'
-import { headers } from 'next/headers'
+import { cookies, headers } from 'next/headers'
+import { LOOK_COOKIE, parseLook } from '@/lib/domain/appearance'
 import { Providers } from '@/components/providers'
 import { AppShell } from '@/components/layout/app-shell'
 import './globals.css'
@@ -63,12 +64,10 @@ export async function generateMetadata(): Promise<Metadata> {
   }
 }
 
+// Light or dark follows the account preference through CSS `color-scheme`, so the
+// operating system must not force browser chrome to either one.
 export const viewport: Viewport = {
-  colorScheme: 'light dark',
-  themeColor: [
-    { media: '(prefers-color-scheme: light)', color: 'white' },
-    { media: '(prefers-color-scheme: dark)', color: 'black' },
-  ],
+  colorScheme: 'dark light',
 }
 
 export default async function RootLayout({
@@ -78,11 +77,13 @@ export default async function RootLayout({
 }>) {
   const initialLanguage = DEFAULT_LANGUAGE
   const nonce = (await headers()).get('x-nonce') ?? undefined
+  const initialLook = parseLook((await cookies()).get(LOOK_COOKIE)?.value)
+  const staging = process.env.USI_DEPLOYMENT_PROFILE === 'staging'
   return (
-    <html lang={initialLanguage} suppressHydrationWarning className="bg-background">
+    <html lang={initialLanguage} data-look={initialLook} data-env={staging ? 'staging' : undefined} suppressHydrationWarning className="bg-background">
       <body className={`${inter.variable} ${jetbrainsMono.variable} font-sans antialiased`}>
-        {process.env.USI_DEPLOYMENT_PROFILE === 'staging' && <div role="status" className="fixed bottom-2 right-2 z-[100] rounded bg-amber-300 px-2 py-1 text-xs font-semibold text-black">STAGING</div>}
-        <Providers nonce={nonce} initialLanguage={initialLanguage}>
+        {staging && <div role="status" className="usi-env-badge">STAGING</div>}
+        <Providers nonce={nonce} initialLanguage={initialLanguage} initialLook={initialLook}>
           <AppShell>{children}</AppShell>
         </Providers>
       </body>

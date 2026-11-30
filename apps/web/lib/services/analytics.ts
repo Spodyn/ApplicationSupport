@@ -118,6 +118,8 @@ function matchesDimensions(record: AnalyticsRecord, filters: AnalyticsFilters, o
   if (filters.priority && record.priority !== filters.priority) return false
   if (filters.tag && !record.tags.includes(filters.tag)) return false
   if (filters.team && record.team !== filters.team) return false
+  if (filters.resolutionReason && record.resolutionReason !== filters.resolutionReason) return false
+  if (filters.deadlineState && record.operationalDeadlineState !== filters.deadlineState) return false
   return true
 }
 

@@ -65,12 +65,11 @@ export function DataTable<T>({
     <div className={cn("overflow-hidden rounded-lg border bg-card", className)}>
       <Table>
         <TableHeader>
-          <TableRow className="bg-muted/40 hover:bg-muted/40">
+          <TableRow className="hover:bg-transparent">
             {columns.map((column) => (
               <TableHead
                 key={column.id}
                 className={cn(
-                  "text-xs font-medium tracking-wide text-muted-foreground uppercase",
                   column.align && alignClass[column.align],
                   column.headClassName,
                 )}

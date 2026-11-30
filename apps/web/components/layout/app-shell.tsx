@@ -2,7 +2,7 @@
 
 import { useT } from "@/lib/i18n/provider"
 import { InboxDraftProvider } from "@/components/cases/inbox-drafts"
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { usePathname, useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
@@ -15,7 +15,8 @@ import { API_AUTHENTICATION_REQUIRED_EVENT } from "@/lib/services/api/http-trans
 import { AuthenticationRequiredError } from "@/lib/services/current-user"
 import { useCurrentUser } from "@/lib/services/queries"
 
-import { LanguageScope, LanguageSelector } from "@/lib/i18n/provider"
+import { LanguageScope } from "@/lib/i18n/provider"
+import { AccountAppearanceProvider } from "@/components/appearance/account-appearance"
 
 interface AppShellProps {
   children: ReactNode
@@ -25,7 +26,7 @@ export function AppShell({ children }: AppShellProps) {
   const pathname = usePathname()
 
   if (pathname === "/login" || pathname === "/activate") {
-    return <LanguageScope accountId={null}><div className="absolute right-4 top-3 z-10"><LanguageSelector /></div>{children}</LanguageScope>
+    return <LanguageScope accountId={null}>{children}</LanguageScope>
   }
 
   return <AuthenticatedAppShell>{children}</AuthenticatedAppShell>
@@ -36,6 +37,11 @@ function AuthenticatedAppShell({ children }: AppShellProps) {
   const router = useRouter()
   const currentUser = useCurrentUser()
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const [unassignedCases, setUnassignedCases] = useState<number | undefined>(undefined)
+  const shellValue = useMemo(() => ({
+    openMobileNav: () => setMobileNavOpen(true),
+    reportUnassignedCases: setUnassignedCases,
+  }), [])
 
   useEffect(() => {
     if (currentUser.error instanceof AuthenticationRequiredError) {
@@ -49,12 +55,14 @@ function AuthenticatedAppShell({ children }: AppShellProps) {
     return () => window.removeEventListener(API_AUTHENTICATION_REQUIRED_EVENT, handleAuthenticationRequired)
   }, [router])
 
+  const checkingSession = (
+    <main className="grid min-h-svh place-items-center bg-background">
+      <p role="status" className="text-sm text-muted-foreground">{t("Sprawdzanie sesji…")}</p>
+    </main>
+  )
+
   if (currentUser.isPending || currentUser.error instanceof AuthenticationRequiredError) {
-    return (
-      <main className="grid min-h-svh place-items-center bg-background">
-        <p className="text-sm text-muted-foreground">{t("Sprawdzanie sesji…")}</p>
-      </main>
-    )
+    return checkingSession
   }
 
   if (currentUser.isError) {
@@ -71,14 +79,15 @@ function AuthenticatedAppShell({ children }: AppShellProps) {
 
   return (
     <LanguageScope accountId={currentUser.data.id}>
+    <AccountAppearanceProvider key={currentUser.data.id} accountId={currentUser.data.id} fallback={checkingSession}>
     <InboxDraftProvider key={currentUser.data.id}>
     <RealtimeProvider accountId={currentUser.data.id}>
-      <ShellProvider value={{ openMobileNav: () => setMobileNavOpen(true) }}>
+      <ShellProvider value={shellValue}>
         <div className="flex h-svh w-full overflow-hidden bg-background">
           <a href="#main-content" className="sr-only z-[100] rounded-md bg-background px-3 py-2 text-sm font-medium focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:ring-2 focus:ring-ring">
             {t("Przejdź do treści")} </a>
           <div className="hidden lg:flex">
-            <AppRail />
+            <AppRail unassignedCases={unassignedCases} />
           </div>
 
           <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
@@ -98,6 +107,7 @@ function AuthenticatedAppShell({ children }: AppShellProps) {
       </ShellProvider>
     </RealtimeProvider>
     </InboxDraftProvider>
+    </AccountAppearanceProvider>
     </LanguageScope>
   )
 }

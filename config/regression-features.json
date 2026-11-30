@@ -1480,7 +1480,7 @@
       "feature": "Statistics/admin views",
       "status": "PARTIALLY_IMPLEMENTED",
       "risk": "MEDIUM",
-      "expected": "Self/admin boundaries; organization reporting dates; shared first-response outcomes across chart and filtered cohorts; separate historical, active support and follow-up counts; bounded cold query plan with unchanged FRT/NRT/follow-up facts and owner visibility",
+      "expected": "Self/admin boundaries; organization reporting dates; shared first-response outcomes across chart and filtered cohorts; separate historical, active support and follow-up counts; bounded cold query plan with unchanged FRT/NRT/follow-up facts and owner visibility; CSV/XLSX export of the filtered dashboard with formula-safe cells; closure-type and deadline-state filters",
       "tests": [
         "apps/web/tests/unit/analytics-workflow.test.ts",
         "apps/api/src/test/java/com/unifiedsupportinbox/AnalyticsContractDocumentationTests.java",
@@ -1488,7 +1488,8 @@
         "apps/api/src/test/java/com/unifiedsupportinbox/analytics/StatisticsOverviewServiceTests.java",
         "apps/web/tests/fullstack/workflows.spec.ts",
         "apps/api/src/test/java/com/unifiedsupportinbox/analytics/AnalyticsRecordsIntegrationTests.java",
-        "apps/web/tests/e2e/application.spec.ts"
+        "apps/web/tests/e2e/application.spec.ts",
+        "apps/web/tests/unit/analytics-export.test.ts"
       ],
       "gap": "Live and browser audit covers localized chart legends, stable unassigned-customer identity and honest unavailable exports; export and drill-down workflows remain unimplemented; historical per-user features in unmerged PRs are not claimed implemented",
       "sources": [
@@ -1559,6 +1560,13 @@
           "kind": "suite",
           "layer": "browser",
           "ci": "web"
+        },
+        {
+          "source": "apps/web/tests/unit/analytics-export.test.ts",
+          "identifier": "apps/web/tests/unit/analytics-export.test.ts",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
         }
       ],
       "verification": {
@@ -2289,7 +2297,9 @@
         "apps/web/tests/unit/browser-security.test.ts",
         "apps/web/tests/unit/external-message.test.ts",
         "apps/web/tests/unit/http-transport.test.ts",
-        "apps/web/tests/fullstack/workflows.spec.ts"
+        "apps/web/tests/fullstack/workflows.spec.ts",
+        "apps/web/tests/e2e/redesign.spec.ts",
+        "apps/web/tests/unit/design-tokens.test.ts"
       ],
       "gap": "API-intercepted UI tests remain separate from real-stack E2E",
       "sources": [
@@ -2353,6 +2363,20 @@
           "layer": "fullstack",
           "ci": "fullstack",
           "scope": "Shared suite reference; feature-specific scenario coverage remains to be reviewed.",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/e2e/redesign.spec.ts",
+          "identifier": "apps/web/tests/e2e/redesign.spec.ts",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/design-tokens.test.ts",
+          "identifier": "apps/web/tests/unit/design-tokens.test.ts",
+          "layer": "frontend",
+          "ci": "web",
           "kind": "suite"
         }
       ],
@@ -2935,10 +2959,11 @@
       "feature": "Private one-to-one direct messages",
       "status": "IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "Canonical participant pair; same-deployment recipient search, durable history and idempotency; participant-only REST and realtime; per-user unread and reconnect",
+      "expected": "Canonical participant pair; same-deployment recipient search, durable history and idempotency; participant-only REST and realtime; per-user unread and reconnect; participant-only latest-message preview in the conversation list",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/messaging/internal/DirectMessageIntegrationTests.java",
-        "apps/web/tests/fullstack/workflows.spec.ts"
+        "apps/web/tests/fullstack/workflows.spec.ts",
+        "apps/web/tests/e2e/redesign.spec.ts"
       ],
       "gap": "Single deployment and text-only scope.",
       "sources": [
@@ -2973,6 +2998,13 @@
           "identifier": "apps/web/tests/fullstack/workflows.spec.ts",
           "layer": "fullstack",
           "ci": "fullstack",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/e2e/redesign.spec.ts",
+          "identifier": "apps/web/tests/e2e/redesign.spec.ts",
+          "layer": "browser",
+          "ci": "web",
           "kind": "suite"
         }
       ],
@@ -3566,6 +3598,100 @@
         "scope": "Historical pre-audit CI reference. Current mapped suites may have been added after this revision; their execution is verified by subsequent exact-HEAD CI recorded on the relevant PR. This baseline is not proof of all scenarios or live acceptance.",
         "live": "PARTIAL",
         "note": "Own Slack text send/edit/copy/delete verified in USI and provider UI; Teams live confirmation remains pending."
+      }
+    },
+    {
+      "id": "APPEARANCE",
+      "status": "IMPLEMENTED",
+      "expected": "Violet Aura and Azure Precision, each light and dark, from the handoff tokens; per-account server persistence for every authenticated role; default Violet Aura dark; no cross-account inheritance; applied before the workspace renders and synchronized across sessions.",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/AppearancePreferencesIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/PostgresFlywayLifecycleIntegrationTests.java",
+        "apps/web/tests/unit/appearance.test.tsx",
+        "apps/web/tests/unit/design-tokens.test.ts",
+        "apps/web/tests/unit/realtime-query-invalidation.test.ts",
+        "apps/web/tests/e2e/redesign.spec.ts",
+        "apps/web/tests/fullstack/workflows.spec.ts"
+      ],
+      "gap": "Live deployed acceptance pending. The sign-in screen can show only the last local appearance because the account is unknown before authentication.",
+      "sources": [
+        "docs/APPEARANCE.md",
+        "apps/web/components/appearance",
+        "apps/web/app/design-tokens.css",
+        "apps/api/src/main/java/com/unifiedsupportinbox/identity/internal/AppearancePreferencesController.java"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "APPEARANCE-POSITIVE",
+          "expected": "Four combinations match their tokens and persist across reload, sign-out and another browser"
+        },
+        "negative": {
+          "id": "APPEARANCE-NEGATIVE",
+          "expected": "Invalid, forged or unauthenticated writes change nothing; no account inherits another's choice; no admin access is granted"
+        },
+        "boundary": {
+          "id": "APPEARANCE-BOUNDARY",
+          "expected": "Legacy light/dark choice migration, failed save, unreadable preference, reduced motion and narrow viewports"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/AppearancePreferencesIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/AppearancePreferencesIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/PostgresFlywayLifecycleIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/PostgresFlywayLifecycleIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/appearance.test.tsx",
+          "identifier": "apps/web/tests/unit/appearance.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/design-tokens.test.ts",
+          "identifier": "apps/web/tests/unit/design-tokens.test.ts",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/realtime-query-invalidation.test.ts",
+          "identifier": "apps/web/tests/unit/realtime-query-invalidation.test.ts",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/e2e/redesign.spec.ts",
+          "identifier": "apps/web/tests/e2e/redesign.spec.ts",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/fullstack/workflows.spec.ts",
+          "identifier": "apps/web/tests/fullstack/workflows.spec.ts",
+          "layer": "fullstack",
+          "ci": "fullstack",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "4ef1b97fc1e243ea1a50873a144f635f6b84307b",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "No deployed acceptance is claimed."
       }
     }
   ],

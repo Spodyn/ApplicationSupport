@@ -10,8 +10,8 @@ export function pwaManifest(language: Language): MetadataRoute.Manifest {
     start_url: "/cases",
     scope: "/",
     display: "standalone",
-    background_color: "#f8fafc",
-    theme_color: "#2563a8",
+    background_color: "#0B1020",
+    theme_color: "#080C18",
     lang: language,
     categories: ["business", "productivity"],
     icons: [

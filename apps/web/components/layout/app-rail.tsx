@@ -3,10 +3,10 @@
 import { useT } from "@/lib/i18n/provider"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { cn } from "@/lib/utils"
 import { visibleNavItems } from "@/lib/navigation"
-import { useCurrentUser } from "@/lib/services/queries"
+import { useCurrentUser, useRailCounts } from "@/lib/services/queries"
 import { UserMenu } from "@/components/layout/user-menu"
+import { BrandMark } from "@/components/layout/brand-mark"
 
 /**
  * Wąska, główna listwa nawigacyjna aplikacji (po lewej stronie).
@@ -14,57 +14,59 @@ import { UserMenu } from "@/components/layout/user-menu"
  */
 export function AppRail({
   onNavigate,
+  unassignedCases,
 }: {
   onNavigate?: () => void
+  /** Count reported by the inbox when it is on screen; otherwise it is fetched. */
+  unassignedCases?: number
 }) {
   const t = useT()
   const pathname = usePathname()
   const currentUser = useCurrentUser()
+  const onInbox = pathname === "/cases" || pathname.startsWith("/cases/")
+  const counts = useRailCounts(currentUser.data?.id, { cases: !onInbox })
+  const badges: Record<string, { count: number | undefined; label: string; muted?: boolean }> = {
+    "/cases": { count: onInbox ? unassignedCases : counts.unassignedCases, label: "Nieprzypisane sprawy: {{count}}" },
+    "/direct-messages": { count: counts.unreadDirectMessages, label: "Nieprzeczytane: {{count}}", muted: true },
+  }
 
   return (
-    <nav
-      aria-label={t("Nawigacja główna")}
-      className="app-rail flex w-[88px] shrink-0 flex-col items-center border-r border-white/[0.09] bg-[#08111f] py-[14px] text-[#aeb8c7]"
-    >
-      <Link
-        href="/cases"
-        onClick={onNavigate}
-        className="relative mb-[25px] grid size-[47px] place-items-center"
-        aria-label="Unified Support Inbox"
-      >
-        <span className="absolute size-[35px] rounded-[5px] bg-[linear-gradient(145deg,#7043f5,#4015a9)] shadow-[0_0_20px_rgba(91,33,232,0.26)] [clip-path:polygon(50%_0,93%_25%,93%_75%,50%_100%,7%_75%,7%_25%)]" />
-        <span className="absolute size-[22px] bg-[#0c1522] [clip-path:polygon(50%_0,93%_25%,93%_75%,50%_100%,7%_75%,7%_25%)]" />
-        <span className="absolute size-[10px] rounded-[3px] bg-[#d7ccff] shadow-[0_0_7px_rgba(221,214,254,0.7)]" />
+    <nav aria-label={t("Nawigacja główna")} className="usi-rail-nav">
+      <Link href="/cases" onClick={onNavigate} className="mb-3.5 flex" aria-label="Unified Support Inbox">
+        <BrandMark />
       </Link>
 
-      <ul className="flex w-full flex-col items-center gap-[12px] px-[13px]">
+      <ul className="flex min-h-0 w-full flex-col items-center gap-2 overflow-y-auto">
         {visibleNavItems(currentUser.data).map((item) => {
           const active = pathname === item.href || pathname.startsWith(`${item.href}/`)
+          const badge = badges[item.href]
           return (
-            <li key={item.href} className="w-full">
+            <li key={item.href} className="flex">
               <Link
                 href={item.href}
                 onClick={onNavigate}
                 aria-current={active ? "page" : undefined}
-                className={cn(
-                  "group flex h-[61px] items-center justify-center rounded-[8px] text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500",
-                  active
-                    ? "bg-[#28124f] text-[#f0eaff] shadow-[inset_0_1px_0_rgba(255,255,255,0.02)]"
-                    : "text-[#aeb8c7] hover:bg-white/[0.045] hover:text-white",
-                )}
+                aria-describedby={badge?.count ? `rail-badge-${item.href.slice(1)}` : undefined}
+                className="usi-rail"
                 title={t(item.label)}
               >
-                <item.icon className="size-[25px] shrink-0" strokeWidth={1.65} />
-                <span className="sr-only">
-                  {t(item.label)}
-                </span>
+                <item.icon className="size-[22px] shrink-0" strokeWidth={1.65} aria-hidden="true" />
+                <span className="sr-only">{t(item.label)}</span>
+                {Boolean(badge?.count) && (
+                  <span aria-hidden="true" data-rail-badge={item.href} className={badge.muted ? "usi-bdg usi-bdg-mu" : "usi-bdg"}>
+                    {badge.count! > 99 ? "99+" : badge.count}
+                  </span>
+                )}
               </Link>
+              {Boolean(badge?.count) && (
+                <span id={`rail-badge-${item.href.slice(1)}`} hidden>{t(badge.label, { count: badge.count })}</span>
+              )}
             </li>
           )
         })}
       </ul>
 
-      <div className="mb-3 mt-auto">
+      <div className="mt-auto flex pt-2">
         <UserMenu variant="rail" onNavigate={onNavigate} />
       </div>
     </nav>

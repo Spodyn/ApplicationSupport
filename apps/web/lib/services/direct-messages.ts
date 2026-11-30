@@ -5,6 +5,8 @@ export type DirectConversation = {
   recipientActive: boolean
   updatedAt: string
   unreadCount: number
+  /** Latest message, truncated by the server for the conversation list. */
+  lastMessage?: DirectMessage
 }
 export type DirectMessage = { id: string; senderId: string; body: string; createdAt: string }
 export type DirectPage<T> = { items: T[]; nextCursor?: string }

@@ -1,12 +1,14 @@
 "use client"
 
-import { ArrowLeft, MessageCircle, Search } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { ArrowLeft, PanelLeft, Plus, Search, Send } from "lucide-react"
+import { Fragment, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { PageHeader } from "@/components/layout/page-header"
+import { useShell } from "@/components/layout/shell-context"
+import { InitialsAvatar } from "@/components/design-system/initials-avatar"
 import { formatDateTime } from "@/lib/format"
+import { locale } from "@/lib/i18n/catalog"
 import { userError } from "@/lib/i18n/errors"
 import { useT } from "@/lib/i18n/provider"
 import type { DirectConversation } from "@/lib/services/direct-messages"
@@ -16,12 +18,31 @@ import {
 } from "@/lib/services/queries"
 import { cn } from "@/lib/utils"
 
-function Initials({ name }: { name: string }) {
-  return (
-    <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full bg-violet-500/20 text-xs font-semibold text-violet-300">
-      {name.trim().split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0]).join("").toUpperCase()}
-    </span>
-  )
+function startOfDay(value: Date) {
+  return new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime()
+}
+
+/** Whole days between a message and now in the viewer's calendar. */
+function daysAgo(value: string, now = new Date()) {
+  return Math.round((startOfDay(now) - startOfDay(new Date(value))) / 86_400_000)
+}
+
+function dayLabel(value: string, t: ReturnType<typeof useT>) {
+  const days = daysAgo(value)
+  if (days === 0) return t("Dziś")
+  if (days === 1) return t("Wczoraj")
+  return new Intl.DateTimeFormat(locale(), { day: "numeric", month: "long", year: "numeric" }).format(new Date(value))
+}
+
+function clockLabel(value: string) {
+  return new Intl.DateTimeFormat(locale(), { hour: "2-digit", minute: "2-digit" }).format(new Date(value))
+}
+
+function listTimeLabel(value: string, t: ReturnType<typeof useT>) {
+  const days = daysAgo(value)
+  if (days <= 0) return clockLabel(value)
+  if (days === 1) return t("Wczoraj")
+  return new Intl.DateTimeFormat(locale(), days < 7 ? { weekday: "short" } : { day: "2-digit", month: "2-digit" }).format(new Date(value))
 }
 
 function useSearch(value: string) {
@@ -41,6 +62,7 @@ export function DirectMessagesPage({ initialConversation }: { initialConversatio
 
 function Workspace({ accountId, initialConversation }: { accountId: string; initialConversation: string }) {
   const t = useT()
+  const shell = useShell()
   const [selected, setSelected] = useState(initialConversation)
   const [searchInput, setSearchInput] = useState("")
   const [newMessage, setNewMessage] = useState(false)
@@ -58,40 +80,61 @@ function Workspace({ accountId, initialConversation }: { accountId: string; init
 
   return (
     <>
-      <PageHeader title={t("Wiadomości prywatne")} actions={
-        <Button size="sm" variant="outline" onClick={() => setNewMessage(true)}>
-          <MessageCircle />{t("Nowa wiadomość")}
-        </Button>
-      } />
-      <main className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-hidden bg-[#08111f] text-[#edf0f4] lg:grid-cols-[minmax(17rem,23rem)_minmax(0,1fr)]">
+      <main className="flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background">
         <section aria-label={t("Rozmowy prywatne")} className={cn(
-          "min-h-0 min-w-0 flex-col border-r border-white/10 bg-[#0b1422]",
-          selected ? "hidden lg:flex" : "flex",
+          "min-h-0 min-w-0 flex-col border-r border-border bg-panel lg:w-[403px] lg:shrink-0",
+          selected ? "hidden lg:flex" : "flex w-full",
         )}>
-          <div className="relative m-4 shrink-0">
-            <Search aria-hidden="true" className="absolute left-3 top-2.5 size-4 text-[#9ba6b6]" />
-            <Input aria-label={t("Szukaj rozmów")} placeholder={t("Szukaj rozmów...")} maxLength={100}
-              value={searchInput} onChange={(event) => setSearchInput(event.target.value)}
-              className="border-white/10 bg-[#111b29] pl-9 text-[#edf0f4] placeholder:text-[#9ba6b6]" />
-          </div>
-          <div className="cases-scrollbar min-h-0 flex-1 space-y-1 overflow-y-auto px-3 pb-3">
-            {conversations.isPending && <p className="px-2 text-sm text-[#aeb8c8]">{t("Wczytywanie…")}</p>}
-            {conversations.isError && <p className="px-2 text-sm text-red-200" role="alert">{userError(conversations.error)}</p>}
-            {conversations.isSuccess && rows.size === 0 && <p className="px-2 text-sm text-[#aeb8c8]">{t("Brak rozmów prywatnych.")}</p>}
-            {[...rows.values()].map((item) => (
-              <Button key={item.id} variant="ghost" aria-pressed={selected === item.id} onClick={() => select(item.id)}
-                className="h-auto w-full justify-start gap-3 rounded-lg border border-transparent px-3 py-3 text-left text-[#edf0f4] hover:bg-white/5 aria-pressed:border-violet-500/30 aria-pressed:bg-violet-500/15">
-                <Initials name={item.recipient.displayName} />
-                <span className="min-w-0 flex-1 truncate">{item.recipient.displayName}</span>
-                {item.unreadCount > 0 && (
-                  <span className="rounded-full bg-violet-600 px-2 text-xs text-white" aria-label={t("Nieprzeczytane: {{count}}", { count: item.unreadCount })}>
-                    {item.unreadCount}
-                  </span>
-                )}
+          <div className="flex shrink-0 flex-col gap-3 px-3.5 pb-3 pt-[18px]">
+            <div className="flex items-start gap-2.5">
+              <Button variant="ghost" size="icon-sm" className="lg:hidden" onClick={() => shell?.openMobileNav()} aria-label={t("Przełącz panel boczny")}>
+                <PanelLeft />
               </Button>
-            ))}
+              <div className="min-w-0 flex-1">
+                <h1 className="usi-h1">{t("Wiadomości prywatne")}</h1>
+                <p className="mt-0.5 text-[12.5px] text-muted-foreground">{t("Prywatne rozmowy z członkami zespołu")}</p>
+              </div>
+              <Button size="sm" onClick={() => setNewMessage(true)}>
+                <Plus aria-hidden="true" />{t("Nowa wiadomość")}
+              </Button>
+            </div>
+            <label className="usi-inp h-[38px]">
+              <Search aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.8} />
+              <input aria-label={t("Szukaj rozmów")} placeholder={t("Szukaj rozmów...")} maxLength={100}
+                value={searchInput} onChange={(event) => setSearchInput(event.target.value)} />
+            </label>
+          </div>
+          <h2 className="usi-lbl px-[18px] pb-2 pt-1">{t("Rozmowy prywatne")}</h2>
+          <div className="usi-scroll flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-3">
+            {conversations.isPending && <p role="status" className="px-2.5 text-[13px] text-muted-foreground">{t("Wczytywanie…")}</p>}
+            {conversations.isError && <p className="px-2.5 text-[13px] text-destructive" role="alert">{userError(conversations.error)}</p>}
+            {conversations.isSuccess && rows.size === 0 && <p className="px-2.5 text-[13px] text-muted-foreground">{t("Brak rozmów prywatnych.")}</p>}
+            {[...rows.values()].map((item) => {
+              const latest = item.lastMessage
+              return (
+                <button key={item.id} type="button" aria-pressed={selected === item.id} onClick={() => select(item.id)} className="usi-ci shrink-0">
+                  <InitialsAvatar name={item.recipient.displayName} seed={item.recipient.id} tone="color" size={36} />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex justify-between gap-2">
+                      <span className="truncate text-[13.5px] font-semibold">{item.recipient.displayName}</span>
+                      {latest && <time dateTime={latest.createdAt} title={formatDateTime(latest.createdAt)} className="usi-tm shrink-0 text-[11.5px] text-muted-foreground">{listTimeLabel(latest.createdAt, t)}</time>}
+                    </span>
+                    <span className="flex min-h-[19px] items-center gap-2">
+                      <span className={cn("min-w-0 flex-1 truncate text-[12.5px]", item.unreadCount > 0 ? "font-semibold text-foreground" : "text-muted-foreground")}>
+                        {latest ? (latest.senderId === accountId ? t("Ty: {{message}}", { message: latest.body }) : latest.body) : ""}
+                      </span>
+                      {item.unreadCount > 0 && (
+                        <span className="h-[19px] min-w-[19px] shrink-0 rounded-[10px] bg-primary px-[5px] text-center text-[10.5px] font-semibold leading-[19px] text-primary-foreground" aria-label={t("Nieprzeczytane: {{count}}", { count: item.unreadCount })}>
+                          {item.unreadCount}
+                        </span>
+                      )}
+                    </span>
+                  </span>
+                </button>
+              )
+            })}
             {conversations.hasNextPage && (
-              <Button size="sm" variant="ghost" disabled={conversations.isFetchingNextPage} onClick={() => void conversations.fetchNextPage()}>
+              <Button size="sm" variant="ghost" className="self-center !text-link" disabled={conversations.isFetchingNextPage} onClick={() => void conversations.fetchNextPage()}>
                 {t("Wczytaj więcej")}
               </Button>
             )}
@@ -100,9 +143,9 @@ function Workspace({ accountId, initialConversation }: { accountId: string; init
         {selected && conversation.data ? (
           <ConversationPane key={selected} accountId={accountId} conversation={conversation.data} back={() => select("")} />
         ) : (
-          <div className={cn("min-w-0 place-content-center gap-3 p-4 text-center text-sm text-[#aeb8c8]",
+          <div className={cn("min-w-0 flex-1 place-content-center gap-3 p-4 text-center text-[13px] text-muted-foreground",
             selected ? "grid" : "hidden lg:grid")}>
-            {selected && <Button variant="outline" className="mx-auto text-foreground lg:hidden" onClick={() => select("")}><ArrowLeft />{t("Wróć do listy")}</Button>}
+            {selected && <Button variant="outline" className="mx-auto lg:hidden" onClick={() => select("")}><ArrowLeft />{t("Wróć do listy")}</Button>}
             {selected && conversation.isError ? <p role="alert">{userError(conversation.error)}</p>
               : <p>{selected ? t("Wczytywanie…") : t("Wybierz lub rozpocznij rozmowę prywatną.")}</p>}
           </div>
@@ -137,7 +180,7 @@ function RecipientDialog({ accountId, onClose, onStart }: { accountId: string; o
           {rows.map((recipient) => (
             <Button key={recipient.id} variant="ghost" disabled={start.isPending} className="h-auto w-full justify-start gap-3 px-2 py-2"
               onClick={() => start.mutate(recipient.id, { onSuccess: (conversation) => onStart(conversation.id) })}>
-              <Initials name={recipient.displayName} /><span className="min-w-0 truncate">{recipient.displayName}</span>
+              <InitialsAvatar name={recipient.displayName} seed={recipient.id} tone="color" size={32} /><span className="min-w-0 truncate">{recipient.displayName}</span>
             </Button>
           ))}
           {recipients.hasNextPage && (
@@ -194,39 +237,52 @@ function ConversationPane({ accountId, conversation, back }: { accountId: string
     }
   }
 
+  const ordered = [...rows.values()].reverse()
+
   return (
-    <section aria-label={t("Rozmowa {{value0}}", { value0: recipient.displayName })} className="flex min-h-0 min-w-0 flex-col">
-      <header className="flex min-w-0 shrink-0 items-center gap-3 border-b border-white/10 px-4 py-3">
+    <section aria-label={t("Rozmowa {{value0}}", { value0: recipient.displayName })} className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <header className="flex min-h-[68px] min-w-0 shrink-0 items-center gap-3 border-b border-border px-4 sm:px-6">
         <Button aria-label={t("Wróć do listy")} variant="ghost" size="icon-sm" className="lg:hidden" onClick={back}><ArrowLeft /></Button>
-        <Initials name={recipient.displayName} />
-        <h2 className="min-w-0 truncate font-semibold">{recipient.displayName}</h2>
+        <InitialsAvatar name={recipient.displayName} seed={recipient.id} tone="color" size={38} />
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-[15.5px] font-semibold">{recipient.displayName}</h2>
+          <p className="truncate text-[12.5px] text-muted-foreground">{recipientActive ? t("Aktywne konto") : t("Ten użytkownik jest obecnie niedostępny.")}</p>
+        </div>
       </header>
-      <div ref={scroll} className="cases-scrollbar min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto px-4 py-4 sm:px-6">
-        {history.isPending && <p className="text-sm text-[#aeb8c8]">{t("Wczytywanie wiadomości…")}</p>}
-        {history.isError && <p className="text-sm text-red-200" role="alert">{userError(history.error)}</p>}
-        {history.isSuccess && rows.size === 0 && <p className="text-sm text-[#aeb8c8]">{t("Brak wiadomości.")}</p>}
-        {history.hasNextPage && (
-          <Button size="sm" variant="ghost" disabled={history.isFetchingNextPage} onClick={() => void history.fetchNextPage()}>
-            {t("Wczytaj starsze wiadomości")}
-          </Button>
-        )}
-        {[...rows.values()].reverse().map((message) => (
-          <div key={message.id} className={cn("flex min-w-0", message.senderId === accountId && "justify-end")}>
-            <div className={cn("min-w-0 max-w-[min(36rem,100%)] rounded-xl px-4 py-2 [overflow-wrap:anywhere]",
-              message.senderId === accountId ? "bg-violet-950/70" : "bg-[#142032]")}>
-              <p className="whitespace-pre-wrap text-sm">{message.body}</p>
-              <time dateTime={message.createdAt} className="text-xs text-[#bdc7d7]">{formatDateTime(message.createdAt)}</time>
-            </div>
-          </div>
-        ))}
+      <div ref={scroll} className="usi-scroll min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex w-full max-w-[980px] flex-col gap-[9px] px-4 py-5 sm:px-8">
+          {history.isPending && <p role="status" className="text-[13px] text-muted-foreground">{t("Wczytywanie wiadomości…")}</p>}
+          {history.isError && <p className="text-[13px] text-destructive" role="alert">{userError(history.error)}</p>}
+          {history.isSuccess && rows.size === 0 && <p className="text-center text-[13px] text-muted-foreground">{t("Brak wiadomości.")}</p>}
+          {history.hasNextPage && (
+            <Button size="sm" variant="ghost" className="self-center !text-link" disabled={history.isFetchingNextPage} onClick={() => void history.fetchNextPage()}>
+              {t("Wczytaj starsze wiadomości")}
+            </Button>
+          )}
+          {ordered.map((message, index) => {
+            const newDay = index === 0 || daysAgo(ordered[index - 1].createdAt) !== daysAgo(message.createdAt)
+            return (
+              <Fragment key={message.id}>
+                {newDay && (
+                  <div className="my-1 flex items-center gap-2.5 text-xs text-muted-foreground">
+                    <span aria-hidden="true" className="h-px flex-1 bg-border" />{dayLabel(message.createdAt, t)}<span aria-hidden="true" className="h-px flex-1 bg-border" />
+                  </div>
+                )}
+                <div data-direct-message data-side={message.senderId === accountId ? "out" : "in"} className="usi-dm">
+                  <p className="whitespace-pre-wrap">{message.body}</p>
+                  <time dateTime={message.createdAt} title={formatDateTime(message.createdAt)}>{clockLabel(message.createdAt)}</time>
+                </div>
+              </Fragment>
+            )
+          })}
+        </div>
       </div>
-      <form onSubmit={(event) => { event.preventDefault(); void submit() }} className="grid min-w-0 shrink-0 gap-2 border-t border-white/10 px-4 py-3">
-        {!recipientActive && <p className="text-sm text-[#aeb8c8]">{t("Ten użytkownik jest obecnie niedostępny.")}</p>}
-        {send.isError && <p className="text-sm text-red-200" role="alert">{userError(send.error)}</p>}
-        <div className="flex min-w-0 items-end gap-2">
+      <form onSubmit={(event) => { event.preventDefault(); void submit() }} className="mx-auto grid w-full min-w-0 max-w-[980px] shrink-0 gap-1.5 px-4 pb-5 sm:px-8">
+        {send.isError && <p className="text-[13px] text-destructive" role="alert">{userError(send.error)}</p>}
+        <div className="flex min-w-0 items-end gap-2 rounded-[calc(var(--usi-r)+2px)] border border-line2 bg-[var(--usi-inp)] py-2 pl-3.5 pr-2 focus-within:border-primary">
           <textarea aria-label={t("Treść wiadomości prywatnej")} placeholder={t("Napisz wiadomość…")} value={draft}
-            maxLength={4000} rows={2} readOnly={send.isPending} disabled={!recipientActive}
-            className="min-w-0 flex-1 resize-none rounded-lg border border-white/15 bg-[#111b29] px-3 py-2 text-sm text-[#edf0f4] placeholder:text-[#aeb8c8] disabled:opacity-50"
+            maxLength={4000} rows={1} readOnly={send.isPending} disabled={!recipientActive}
+            className="field-sizing-content max-h-40 min-h-[38px] min-w-0 flex-1 resize-none bg-transparent py-[9px] text-sm leading-snug text-foreground !outline-none placeholder:text-muted-foreground disabled:opacity-50"
             onChange={(event) => { if (!sending.current) { setDraft(event.target.value); key.current = null } }}
             onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
             onKeyDown={(event) => {
@@ -234,10 +290,12 @@ function ConversationPane({ accountId, conversation, back }: { accountId: string
               event.preventDefault()
               if (!event.repeat) void submit()
             }} />
-          <Button type="submit" disabled={!recipientActive || send.isPending || !draft.trim()}>
+          <Button type="submit" className="h-[38px]" disabled={!recipientActive || send.isPending || !draft.trim()}>
+            {!send.isPending && <Send aria-hidden="true" className="size-3.5" />}
             {send.isPending ? t("Wysyłanie…") : t("Wyślij")}
           </Button>
         </div>
+        <p className="text-[11.5px] text-muted-foreground">{t("Enter wysyła · Shift+Enter dodaje nowy wiersz")}</p>
       </form>
     </section>
   )

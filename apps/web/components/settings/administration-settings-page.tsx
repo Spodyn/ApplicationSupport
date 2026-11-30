@@ -32,8 +32,6 @@ import {
   TriangleAlert,
   Unplug,
 } from "lucide-react"
-import { PageHeader } from "@/components/layout/page-header"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -56,7 +54,6 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   Table,
   TableBody,
@@ -69,7 +66,9 @@ import { ConfirmDialog } from "@/components/design-system/confirm-dialog"
 import { ErrorState } from "@/components/design-system/data-states"
 import { SettingsPageSkeleton } from "@/components/design-system/page-skeletons"
 import { notify } from "@/components/design-system/notify"
-import { PlatformIcon } from "@/components/design-system/platform-badge"
+import { PlatformMark } from "@/components/design-system/platform-mark"
+import { SettingsLayout, type SettingsGroup } from "./settings-layout"
+import { SettingsSection } from "./settings-section"
 import {
   allAdministrationPermissions,
   administrationPermissionLabels,
@@ -99,91 +98,62 @@ import {
 } from "@/lib/services/queries"
 import type { AdministrationSectionInput } from "@/lib/services/queries"
 
-const tabItems = [
-  { value: "general", label: "Ogólne", icon: Settings2 },
-  { value: "sla", label: "SLA", icon: Timer },
-  { value: "schedule", label: "Godziny pracy", icon: CalendarClock },
-  { value: "out-of-office", label: "Poza biurem", icon: MoonStar },
-  { value: "integrations", label: "Integracje", icon: PlugZap },
-  { value: "customers", label: "Klienci", icon: Building2 },
-  { value: "channels", label: "Kanały", icon: Radio },
-  { value: "notifications", label: "Powiadomienia", icon: BellRing },
-  { value: "permissions", label: "Uprawnienia", icon: ShieldCheck },
-] as const
-
-export function AdministrationSettingsPage({ initialTab = "general" }: { initialTab?: "general" | "integrations" }) {
+export function AdministrationSettingsPage({ initialTab = "general" }: { initialTab?: string }) {
   const t = useT()
   const settingsQuery = useAdministrationSettings()
   const actions = useAdministrationSettingsActions()
-  const unavailableIntegrations =
-    settingsQuery.data?.integrations.filter((item) => item.status !== "enabled") ?? []
+  const data = settingsQuery.data
+  const unavailableIntegrations = data?.integrations.filter((item) => item.status !== "enabled") ?? []
+  const section = (render: (data: AdministrationSettings) => ReactNode) =>
+    settingsQuery.isLoading ? <SettingsPageSkeleton />
+      : settingsQuery.isError || !data ? <div className="usi-card"><ErrorState onRetry={() => void settingsQuery.refetch()} /></div>
+      : render(data)
+
+  const groups: SettingsGroup[] = [
+    {
+      label: "Obszar roboczy",
+      entries: [
+        { value: "general", label: "Ogólne", icon: Settings2, content: section((data) => <GeneralPanel data={data.general} actions={actions} />) },
+        { value: "schedule", label: "Godziny pracy", icon: CalendarClock, content: section((data) => <SchedulePanel data={data.schedule} actions={actions} />) },
+        { value: "out-of-office", label: "Poza biurem", icon: MoonStar, content: section((data) => <OutOfOfficePanel data={data.outOfOffice} actions={actions} />) },
+        { value: "notifications", label: "Powiadomienia", icon: BellRing, content: section((data) => <NotificationsPanel data={data.notifications} deliveries={data.notificationDeliveries ?? []} integrations={data.integrations} actions={actions} />) },
+      ],
+    },
+    {
+      label: "Poziomy usług",
+      entries: [{ value: "sla", label: "SLA", icon: Timer, content: section((data) => <SlaPanel data={data.sla} actions={actions} />) }],
+    },
+    {
+      label: "Połączenia",
+      entries: [
+        { value: "integrations", label: "Integracje", icon: PlugZap, attention: unavailableIntegrations.length ? t("Nie wszystkie integracje są włączone") : undefined, content: section((data) => <IntegrationsPanel data={data.integrations} customers={data.customers} actions={actions} />) },
+        { value: "channels", label: "Kanały", icon: Radio, content: section((data) => <ChannelsPanel data={data.channels} customers={data.customers} actions={actions} />) },
+        { value: "customers", label: "Klienci", icon: Building2, content: section((data) => <CustomersPanel data={data.customers} actions={actions} />) },
+      ],
+    },
+    {
+      label: "Dostęp",
+      entries: [{ value: "permissions", label: "Uprawnienia", icon: ShieldCheck, content: section((data) => <PermissionsPanel data={data.rolePermissions} actions={actions} />) }],
+    },
+  ]
 
   return (
-    <>
-      <PageHeader
-        title={t("Ustawienia")}
-        description={t("Zasady pracy skrzynki, integracje i uprawnienia zespołu")}
-        actions={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void settingsQuery.refetch()}
-            disabled={settingsQuery.isFetching}
-          >
-            <RefreshCw className={settingsQuery.isFetching ? "animate-spin" : undefined} />
-            <span className="hidden sm:inline">{t("Odśwież")}</span>
-          </Button>
-        }
-      />
+    <SettingsLayout initialTab={initialTab} subtitle={t("Zasady pracy skrzynki, integracje i uprawnienia zespołu")} groups={groups}
+      headerAction={
+        <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={t("Odśwież")} title={t("Odśwież")}
+          onClick={() => void settingsQuery.refetch()} disabled={settingsQuery.isFetching}>
+          <RefreshCw className={settingsQuery.isFetching ? "animate-spin" : undefined} />
+        </Button>
+      } />
+  )
+}
 
-      <main className="min-h-0 flex-1 overflow-y-auto bg-muted/20">
-        <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-4 p-4 md:p-6">
-          <Alert className="bg-info/5 text-info">
-            <Info />
-            <AlertTitle>{t("Konfiguracja chroniona")}</AlertTitle>
-            <AlertDescription>
-              {t("Dane integracji, klientów i kanałów są zapisywane w backendzie. Sekrety Slack pozostają wyłącznie w zewnętrznym katalogu sekretów.")} </AlertDescription>
-          </Alert>
-
-          {unavailableIntegrations.length > 0 && (
-            <Alert className="border-warning/30 bg-warning/10 text-warning-foreground">
-              <Unplug />
-              <AlertTitle>{t("Nie wszystkie integracje są włączone")}</AlertTitle>
-              <AlertDescription>
-                {unavailableIntegrations.map((item) => channelLabels[item.platform]).join(", ")} {t("— sprawdź status w zakładce Integracje. Odbiór nowych wiadomości z tych źródeł może być ograniczony.")} </AlertDescription>
-            </Alert>
-          )}
-
-          {settingsQuery.isLoading ? (
-            <SettingsPageSkeleton />
-          ) : settingsQuery.isError || !settingsQuery.data ? (
-            <div className="rounded-lg border bg-card"><ErrorState onRetry={() => void settingsQuery.refetch()} /></div>
-          ) : (
-            <Tabs defaultValue={initialTab} className="min-w-0 gap-4">
-              <div className="overflow-x-auto rounded-lg border bg-card px-2">
-                <TabsList variant="line" className="h-11 min-w-max">
-                  {tabItems.map(({ value, label, icon: Icon }) => (
-                    <TabsTrigger key={value} value={value} className="px-3">
-                      <Icon /> {t(label)}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-              </div>
-
-              <TabsContent value="general"><GeneralPanel data={settingsQuery.data.general} actions={actions} /></TabsContent>
-              <TabsContent value="sla"><SlaPanel data={settingsQuery.data.sla} actions={actions} /></TabsContent>
-              <TabsContent value="schedule"><SchedulePanel data={settingsQuery.data.schedule} actions={actions} /></TabsContent>
-              <TabsContent value="out-of-office"><OutOfOfficePanel data={settingsQuery.data.outOfOffice} actions={actions} /></TabsContent>
-              <TabsContent value="integrations"><IntegrationsPanel data={settingsQuery.data.integrations} customers={settingsQuery.data.customers} actions={actions} /></TabsContent>
-              <TabsContent value="customers"><CustomersPanel data={settingsQuery.data.customers} actions={actions} /></TabsContent>
-              <TabsContent value="channels"><ChannelsPanel data={settingsQuery.data.channels} customers={settingsQuery.data.customers} actions={actions} /></TabsContent>
-              <TabsContent value="notifications"><NotificationsPanel data={settingsQuery.data.notifications} deliveries={settingsQuery.data.notificationDeliveries ?? []} integrations={settingsQuery.data.integrations} actions={actions} /></TabsContent>
-              <TabsContent value="permissions"><PermissionsPanel data={settingsQuery.data.rolePermissions} actions={actions} /></TabsContent>
-            </Tabs>
-          )}
-        </div>
-      </main>
-    </>
+function Notice({ tone, icon: Icon, title, children }: { tone: "info" | "warn"; icon: typeof Info; title: string; children: ReactNode }) {
+  return (
+    <div role="note" className={tone === "info" ? "usi-alert usi-a-info" : "usi-alert usi-a-warn"}>
+      <Icon aria-hidden="true" className="size-4" />
+      <div className="min-w-0"><b>{title}</b>{children}</div>
+    </div>
   )
 }
 
@@ -238,13 +208,13 @@ function SlaPanel({ data, actions }: { data: SlaSettings; actions: SettingsActio
         <SaveButton pending={actions.saveSection.isPending} onClick={() => saveSection(actions, "sla", form, t("Zapisano politykę SLA"))} />
       </SettingsCard>
 
-      <Card className="h-fit border-primary/20 bg-primary/[0.03]">
+      <Card className="h-fit border-softbd bg-soft/40">
         <CardHeader><CardTitle className="flex items-center gap-2"><Clock3 className="size-4 text-primary" /> {t("Przykład na żywo")}</CardTitle><CardDescription>{t("Poniedziałek, 16:30. Przykładowy kalendarz: dni robocze 08:00–17:00.")}</CardDescription></CardHeader>
         <CardContent className="grid gap-4">
           <TimelineItem label={t("Otrzymano")} value={example.received} />
           <TimelineItem label={t("Ostrzeżenie")} value={example.warning} accent="warning" />
           <TimelineItem label={t("Termin SLA")} value={example.deadline} accent="destructive" />
-          <p className="rounded-lg bg-muted/60 p-3 text-xs text-muted-foreground">
+          <p className="rounded-md bg-muted p-3 text-xs text-muted-foreground">
             {t("FRT i NRT korzystają z kalendarza zapisanego przy sprawie.")}
           </p>
         </CardContent>
@@ -275,9 +245,9 @@ function SchedulePanel({ data, actions }: { data: WorkScheduleSettings; actions:
         <Button variant="outline" size="sm" onClick={() => setForm((current) => ({ ...current,
           days: current.days.map((day) => ({ ...day, enabled: true, start: "00:00", end: "24:00", breakEnabled: false })),
         }))}>{t("Ustaw wszystkie dni na Cały dzień (24/7)")}</Button>
-        <div className="overflow-x-auto rounded-lg border">
+        <div className="overflow-x-auto rounded-[var(--usi-r)] border border-border">
           <Table>
-            <TableHeader><TableRow className="bg-muted/40"><TableHead>{t("Dzień")}</TableHead><TableHead>{t("Tryb dnia")}</TableHead><TableHead>{t("Godziny")}</TableHead><TableHead>{t("Przerwa")}</TableHead><TableHead>{t("Godziny przerwy")}</TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow className="hover:bg-transparent"><TableHead>{t("Dzień")}</TableHead><TableHead>{t("Tryb dnia")}</TableHead><TableHead>{t("Godziny")}</TableHead><TableHead>{t("Przerwa")}</TableHead><TableHead>{t("Godziny przerwy")}</TableHead></TableRow></TableHeader>
             <TableBody>
               {form.days.map((day, index) => (
                 <TableRow key={day.key}>
@@ -345,7 +315,7 @@ function OutOfOfficePanel({ data, actions }: { data: OutOfOfficeSettings; action
       <SettingsCard title={t("Poza biurem")} description={t("Automatyczna odpowiedź wysyłana poza harmonogramem pracy.")}>
         <SettingSwitch label={t("Włącz automatyczną odpowiedź")} description={t("Dotyczy wszystkich włączonych kanałów.")} checked={form.enabled} onChange={(checked) => setForm({ ...form, enabled: checked })} />
         <Field label={t("Szablon wiadomości")} hint={t("Kliknij zmienną, aby dodać ją na końcu treści.")}>
-          <textarea value={form.template} onChange={(event) => setForm({ ...form, template: event.target.value })} rows={7} className="w-full resize-y rounded-lg border border-input bg-transparent px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30" />
+          <textarea value={form.template} onChange={(event) => setForm({ ...form, template: event.target.value })} rows={7} className="usi-textarea resize-y" />
         </Field>
         <div className="flex flex-wrap gap-2">
           {placeholders.map((placeholder) => <Button key={placeholder} variant="secondary" size="xs" onClick={() => setForm({ ...form, template: `${form.template}${form.template.endsWith(" ") ? "" : " "}{{${placeholder}}}` })}>{`{{${placeholder}}}`}</Button>)}
@@ -353,7 +323,7 @@ function OutOfOfficePanel({ data, actions }: { data: OutOfOfficeSettings; action
         <SettingSwitch label={t("Wyślij raz na okres zamknięcia")} description={t("Klient nie otrzyma wielu identycznych wiadomości przed kolejnym otwarciem.")} checked={form.sendOncePerClosure} onChange={(checked) => setForm({ ...form, sendOncePerClosure: checked })} />
         <SaveButton pending={actions.saveSection.isPending} onClick={() => saveSection(actions, "outOfOffice", form, t("Zapisano ustawienia nieobecności"))} />
       </SettingsCard>
-      <Card className="h-fit"><CardHeader><CardTitle className="flex items-center gap-2"><MessageSquareText className="size-4 text-primary" /> {t("Podgląd")}</CardTitle><CardDescription>{t("Przykładowa wiadomość dla klienta.")}</CardDescription></CardHeader><CardContent><div className="rounded-2xl rounded-bl-sm bg-muted p-4 text-sm leading-relaxed">{preview}</div><p className="mt-3 text-xs text-muted-foreground">{t("Zmienne zostaną uzupełnione na podstawie klienta i aktywnego harmonogramu.")}</p></CardContent></Card>
+      <Card className="h-fit"><CardHeader><CardTitle className="flex items-center gap-2"><MessageSquareText className="size-4 text-primary" /> {t("Podgląd")}</CardTitle><CardDescription>{t("Przykładowa wiadomość dla klienta.")}</CardDescription></CardHeader><CardContent><div className="rounded-[4px_var(--usi-r)_var(--usi-r)_var(--usi-r)] border border-border bg-[var(--usi-them)] p-3.5 text-sm leading-relaxed">{preview}</div><p className="mt-3 text-xs text-muted-foreground">{t("Zmienne zostaną uzupełnione na podstawie klienta i aktywnego harmonogramu.")}</p></CardContent></Card>
     </div>
   )
 }
@@ -426,84 +396,78 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
     }
   }
 
+  const unavailable = data.filter((item) => item.status !== "enabled")
+
   return (
-    <div className="grid gap-4">
-      <Alert className="border-warning/30 bg-warning/10 text-warning-foreground">
-        <TriangleAlert />
-        <AlertTitle>{t("Zakres Microsoft Teams")}</AlertTitle>
-        <AlertDescription>
-          {t("Ta instancja obsługuje standardowe kanały jednego wybranego zespołu Teams. Kanały prywatne i udostępnione nie są obsługiwane.")} </AlertDescription>
-      </Alert>
-
-      <div className="flex justify-end gap-2">
+    <SettingsSection title={t("Integracje")} description={t("Konfiguruj połączenia i ignorowane kanały Slack, Teams i Telegram.")} actions={
+      <div className="flex flex-wrap gap-2.5">
         <Button size="sm" onClick={() => openConfiguration()}><Plus /> {t("Dodaj Slack")}</Button>
-        <Button size="sm" disabled={data.some((i) => i.platform === "teams")} onClick={() => openConfiguration(undefined, "teams")}><Plus /> {t("Dodaj Teams")}</Button>
+        <Button size="sm" variant="outline" disabled={data.some((i) => i.platform === "teams")} onClick={() => openConfiguration(undefined, "teams")}><Plus /> {t("Dodaj Teams")}</Button>
       </div>
+    }>
+      <Notice tone="info" icon={Info} title={t("Konfiguracja chroniona")}>
+        {t("Dane integracji, klientów i kanałów są zapisywane w backendzie. Sekrety Slack pozostają wyłącznie w zewnętrznym katalogu sekretów.")}
+      </Notice>
+      {unavailable.length > 0 && (
+        <Notice tone="warn" icon={Unplug} title={t("Nie wszystkie integracje są włączone")}>
+          {unavailable.map((item) => channelLabels[item.platform]).join(", ")} {t("— sprawdź status w zakładce Integracje. Odbiór nowych wiadomości z tych źródeł może być ograniczony.")}
+        </Notice>
+      )}
+      <Notice tone="warn" icon={TriangleAlert} title={t("Zakres Microsoft Teams")}>
+        {t("Ta instancja obsługuje standardowe kanały jednego wybranego zespołu Teams. Kanały prywatne i udostępnione nie są obsługiwane.")}
+      </Notice>
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid items-stretch gap-3.5 xl:grid-cols-3 md:grid-cols-2">
         {data.map((integration) => (
-          <Card key={integration.id} className="min-w-0">
-            <CardHeader>
-              <div className="flex items-start gap-3">
-                <PlatformIcon channel={integration.platform} className="size-10" />
-                <div className="min-w-0 flex-1">
-                  <CardTitle>{channelLabels[integration.platform]}</CardTitle>
-                  <CardDescription className="truncate">{integration.workspace || t("Nie skonfigurowano")}</CardDescription>
-                </div>
-                <Badge
-                  variant="secondary"
-                  className={
-                    integration.status === "enabled"
-                      ? "bg-success/10 text-success"
-                      : integration.status === "configuring"
-                        ? "bg-warning/15 text-warning-foreground"
-                        : "text-muted-foreground"
-                  }
-                >
-                  {integration.status === "enabled" ? <CheckCircle2 /> : integration.status === "configuring" ? <TriangleAlert /> : <Unplug />}
-                  {t(integrationStatusLabels[integration.status])}
-                </Badge>
+          <Card key={integration.id} data-integration={integration.platform} className="min-w-0 gap-3 p-4">
+            <div className="flex items-start gap-3">
+              <PlatformMark channel={integration.platform} size="lg" />
+              <div className="min-w-0 flex-1">
+                <h3 className="text-[15px] font-semibold">{channelLabels[integration.platform]}</h3>
+                <p className="usi-mono-p truncate text-[12.5px] text-muted-foreground">{integration.workspace || t("Nie skonfigurowano")}</p>
               </div>
-            </CardHeader>
-            <CardContent className="grid gap-4">
-              <dl className="grid gap-3 text-xs">
-                <div className="flex items-start justify-between gap-3"><dt className="text-muted-foreground">{t("Obszar roboczy / dzierżawa")}</dt><dd className="max-w-48 truncate text-right font-mono">{integration.workspace || "—"}</dd></div>
-                <div className="flex items-start justify-between gap-3"><dt className="text-muted-foreground">{t("Ostatnie zdarzenie")}</dt><dd className="text-right">{integration.lastEventAt ? formatDateTime(integration.lastEventAt) : t("Brak")}</dd></div>
-                <div className="flex items-center justify-between gap-3">
-                  <dt className="text-muted-foreground">{t("Health check")}</dt>
-                  <dd className="flex items-center gap-1.5">
-                    {integration.health === "healthy"
-                      ? <CheckCircle2 className="size-3.5 text-success" />
-                      : integration.health === "degraded"
-                        ? <TriangleAlert className="size-3.5 text-warning-foreground" />
-                        : integration.health === "unknown"
-                          ? <Info className="size-3.5 text-muted-foreground" />
-                          : <Unplug className="size-3.5 text-destructive" />}
-                    {t(integrationHealthLabels[integration.health])}
-                  </dd>
-                </div>
-              </dl>
-              {(integration.platform === "slack" || integration.platform === "teams") && <ProviderConnectionStatus integration={integration} runtime={runtime.data?.find((r) => r.platform === integration.platform)} pending={actions.setAutomaticDiscovery.isPending} setAutomatic={(automatic) => {
-                void actions.setAutomaticDiscovery.mutateAsync({ id: integration.id, automatic }).catch((error) => notify.error(t("Nie udało się zapisać wykrywania kanałów."), getErrorMessage(error)))
-              }} />}
-              {integration.platform === "teams" && <TeamsConversationModeControl id={integration.id} integration selection={integration.conversationMode ?? "THREAD_BASED"} effective={integration.conversationMode ?? "THREAD_BASED"} pending={actions.setTeamsConversationMode.isPending} onChange={(mode) => {
-                void actions.setTeamsConversationMode.mutateAsync({ integrationId: integration.id, mode, revision: integration.conversationRevision ?? 0 }).catch((error) => notify.error(t("Nie udało się zapisać trybu konwersacji."), getErrorMessage(error)))
-              }} />}
-              {(integration.platform === "slack" || integration.platform === "teams") && <IntegrationResyncPanel id={integration.id} disabled={integration.status !== "enabled"} />}
-              <div className="flex flex-wrap gap-2 border-t pt-3">
-                <Button variant="outline" size="sm" onClick={() => openConfiguration(integration)}><Settings2 /> {t("Konfiguruj")}</Button>
-                <Button variant="outline" size="sm" disabled={integration.status === "disabled" || !integration.hasSecretReference || actions.testIntegration.isPending} onClick={() => void test(integration)}><PlugZap /> {t("Testuj")}</Button>
-                {(integration.platform === "slack" || integration.platform === "teams") && <Button variant="outline" size="sm" disabled={integration.status === "disabled" || actions.discoverChannels.isPending} onClick={() => void discover(integration)}><RefreshCw /> {t("Pobierz kanały")}</Button>}
-                {integration.platform === "teams" && <Button variant="outline" size="sm" disabled={integration.status === "disabled" || actions.retryTeamsAttachments.isPending} onClick={() => {
-                  void actions.retryTeamsAttachments.mutateAsync(integration.id)
-                    .then((count) => notify.success(t("Zaplanowano ponowienie transferu plików Teams."), t("Liczba zadań: {{count}}", { count })))
-                    .catch((error) => notify.error(t("Nie udało się ponowić załączników Teams."), getErrorMessage(error)))
-                }}><RefreshCw /> {t("Ponów załączniki Teams")}</Button>}
-                {integration.status === "configuring" && integration.health === "healthy" && <Button size="sm" onClick={() => void completeConfiguration(integration)}><CheckCircle2 /> {t("Włącz")}</Button>}
-                {integration.status === "disabled" && <Button size="sm" disabled={!integration.hasSecretReference || actions.setIntegrationStatus.isPending} onClick={() => void completeConfiguration(integration)}><CheckCircle2 /> {t("Włącz")}</Button>}
-                {integration.status !== "disabled" && <Button variant="destructive" size="sm" onClick={() => setDisabledIntegration(integration)}><Unplug /> {t("Wyłącz")}</Button>}
+              <span data-integration-status={integration.status} className={`usi-chip ${integration.status === "enabled" ? "usi-c-ok" : integration.status === "configuring" ? "usi-c-rk" : "usi-c-pa"}`}>
+                {integration.status === "enabled" ? <CheckCircle2 aria-hidden="true" className="size-[13px]" /> : integration.status === "configuring" ? <TriangleAlert aria-hidden="true" className="size-[13px]" /> : <Unplug aria-hidden="true" className="size-[13px]" />}
+                {t(integrationStatusLabels[integration.status])}
+              </span>
+            </div>
+            <dl>
+              <div className="usi-dl"><dt>{t("Obszar roboczy / dzierżawa")}</dt><dd className="usi-mono truncate text-xs">{integration.workspace || "—"}</dd></div>
+              <div className="usi-dl"><dt>{t("Ostatnie zdarzenie")}</dt><dd className="usi-mono-p">{integration.lastEventAt ? formatDateTime(integration.lastEventAt) : t("Brak")}</dd></div>
+              <div className="usi-dl">
+                <dt>{t("Health check")}</dt>
+                <dd className={`flex items-center gap-1.5 ${integration.health === "healthy" ? "text-[var(--usi-okt)]" : integration.health === "degraded" ? "text-[var(--usi-rkt)]" : integration.health === "unknown" ? "text-muted-foreground" : "text-[var(--usi-brt)]"}`}>
+                  {integration.health === "healthy"
+                    ? <CheckCircle2 aria-hidden="true" className="size-3.5" />
+                    : integration.health === "degraded"
+                      ? <TriangleAlert aria-hidden="true" className="size-3.5" />
+                      : integration.health === "unknown"
+                        ? <Info aria-hidden="true" className="size-3.5" />
+                        : <Unplug aria-hidden="true" className="size-3.5" />}
+                  {t(integrationHealthLabels[integration.health])}
+                </dd>
               </div>
-            </CardContent>
+            </dl>
+            {(integration.platform === "slack" || integration.platform === "teams") && <ProviderConnectionStatus integration={integration} runtime={runtime.data?.find((r) => r.platform === integration.platform)} pending={actions.setAutomaticDiscovery.isPending} setAutomatic={(automatic) => {
+              void actions.setAutomaticDiscovery.mutateAsync({ id: integration.id, automatic }).catch((error) => notify.error(t("Nie udało się zapisać wykrywania kanałów."), getErrorMessage(error)))
+            }} />}
+            {integration.platform === "teams" && <div className="usi-sub-card"><TeamsConversationModeControl id={integration.id} integration selection={integration.conversationMode ?? "THREAD_BASED"} effective={integration.conversationMode ?? "THREAD_BASED"} pending={actions.setTeamsConversationMode.isPending} onChange={(mode) => {
+              void actions.setTeamsConversationMode.mutateAsync({ integrationId: integration.id, mode, revision: integration.conversationRevision ?? 0 }).catch((error) => notify.error(t("Nie udało się zapisać trybu konwersacji."), getErrorMessage(error)))
+            }} /></div>}
+            {(integration.platform === "slack" || integration.platform === "teams") && <IntegrationResyncPanel id={integration.id} disabled={integration.status !== "enabled"} />}
+            <div className="mt-auto flex flex-wrap gap-1.5 border-t border-border pt-3">
+              <Button variant="outline" size="sm" onClick={() => openConfiguration(integration)}><Settings2 /> {t("Konfiguruj")}</Button>
+              <Button variant="outline" size="sm" disabled={integration.status === "disabled" || !integration.hasSecretReference || actions.testIntegration.isPending} onClick={() => void test(integration)}><PlugZap /> {t("Testuj")}</Button>
+              {(integration.platform === "slack" || integration.platform === "teams") && <Button variant="outline" size="sm" disabled={integration.status === "disabled" || actions.discoverChannels.isPending} onClick={() => void discover(integration)}><RefreshCw /> {t("Pobierz kanały")}</Button>}
+              {integration.platform === "teams" && <Button variant="outline" size="sm" disabled={integration.status === "disabled" || actions.retryTeamsAttachments.isPending} onClick={() => {
+                void actions.retryTeamsAttachments.mutateAsync(integration.id)
+                  .then((count) => notify.success(t("Zaplanowano ponowienie transferu plików Teams."), t("Liczba zadań: {{count}}", { count })))
+                  .catch((error) => notify.error(t("Nie udało się ponowić załączników Teams."), getErrorMessage(error)))
+              }}><RefreshCw /> {t("Ponów załączniki Teams")}</Button>}
+              {integration.status === "configuring" && integration.health === "healthy" && <Button size="sm" onClick={() => void completeConfiguration(integration)}><CheckCircle2 /> {t("Włącz")}</Button>}
+              {integration.status === "disabled" && <Button size="sm" disabled={!integration.hasSecretReference || actions.setIntegrationStatus.isPending} onClick={() => void completeConfiguration(integration)}><CheckCircle2 /> {t("Włącz")}</Button>}
+              {integration.status !== "disabled" && <Button variant="destructive" size="sm" onClick={() => setDisabledIntegration(integration)}><Unplug /> {t("Wyłącz")}</Button>}
+            </div>
           </Card>
         ))}
       </div>
@@ -517,7 +481,7 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
             {configured?.platform === "teams" ? <>
               <Field label={t("Link do zespołu Teams lub Team ID")} hint={t("W Teams wybierz zespół → Więcej opcji → Pobierz link do zespołu. Z linku odczytamy groupId.")}><Input value={teamInput} onChange={(event) => setTeamInput(event.target.value)} /></Field>
               <Field label={t("Domyślny klient")}><Select value={defaultCustomer} onValueChange={(value) => setDefaultCustomer(String(value))}><SelectTrigger className="w-full" aria-label={t("Domyślny klient")}><SelectValue placeholder={t("Wybierz klienta")} /></SelectTrigger><SelectContent>{customers.filter((c) => c.active).map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent></Select></Field>
-              {!customers.some((c) => c.active) && <p className="text-xs text-orange-500">{t("Najpierw dodaj klienta w Settings → Customers.")}</p>}
+              {!customers.some((c) => c.active) && <p className="text-xs text-[var(--usi-orange)]">{t("Najpierw dodaj klienta w Settings → Customers.")}</p>}
               <p className="text-xs text-muted-foreground">{t("Nowe kanały standardowe otrzymają tego klienta. Indywidualne ustawienia istniejących kanałów zostaną zachowane.")}</p>
             </> : <>
               <Field label={t("Slack Workspace ID")} hint={t("Identyfikator team_id zwracany przez Slack, np. T012ABCDEF.")}><Input value={workspaceId} onChange={(event) => setWorkspaceId(event.target.value)} placeholder="T012ABCDEF" /></Field>
@@ -528,7 +492,7 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
               <p className="text-xs text-muted-foreground">{t("Zaproś bota do kanału w Slacku")}</p>
             </>}
             <div className="flex items-center justify-between gap-2"><Label htmlFor="new-connection-discovery">{t("Automatycznie wykrywaj kanały")}</Label><Switch id="new-connection-discovery" checked={automaticDiscovery} onCheckedChange={setAutomaticDiscovery} /></div>
-            {runtime.data?.find((r) => r.platform === configured?.platform)?.botConfigured === false && <Alert><Info /><AlertDescription>{t("Brakuje konfiguracji bota na VPS. Możesz zapisać połączenie i dokończyć konfigurację serwera przed testem i włączeniem integracji.")}</AlertDescription></Alert>}
+            {runtime.data?.find((r) => r.platform === configured?.platform)?.botConfigured === false && <p role="note" className="usi-alert usi-a-warn"><Info aria-hidden="true" className="size-4" />{t("Brakuje konfiguracji bota na VPS. Możesz zapisać połączenie i dokończyć konfigurację serwera przed testem i włączeniem integracji.")}</p>}
           </div>
           <DialogFooter>
             <DialogClose render={<Button variant="outline" />}>{t("Anuluj")}</DialogClose>
@@ -560,7 +524,7 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
           }).catch((error) => notify.error(t("Nie udało się wyłączyć integracji"), getErrorMessage(error)))
         }}
       />
-    </div>
+    </SettingsSection>
   )
 }
 
@@ -579,9 +543,9 @@ function CustomersPanel({ data, actions }: { data: ManagedCustomer[]; actions: S
 
   return (
     <SettingsCard title={t("Klienci")} description={t("Klienci przypisywani do monitorowanych kanałów i spraw.")} actions={<Button size="sm" onClick={() => open()}><Plus /> {t("Dodaj klienta")}</Button>}>
-      <div className="overflow-hidden rounded-lg border">
+      <div className="overflow-x-auto rounded-[var(--usi-r)] border border-border">
         <Table>
-          <TableHeader><TableRow className="bg-muted/40"><TableHead>{t("Nazwa")}</TableHead><TableHead>{t("Identyfikator zewnętrzny")}</TableHead><TableHead>{t("Status")}</TableHead><TableHead><span className="sr-only">{t("Akcje")}</span></TableHead></TableRow></TableHeader>
+          <TableHeader><TableRow className="hover:bg-transparent"><TableHead>{t("Nazwa")}</TableHead><TableHead>{t("Identyfikator zewnętrzny")}</TableHead><TableHead>{t("Status")}</TableHead><TableHead><span className="sr-only">{t("Akcje")}</span></TableHead></TableRow></TableHeader>
           <TableBody>{data.map((customer) => <TableRow key={customer.id}><TableCell className="font-medium">{customer.name}</TableCell><TableCell className="font-mono text-xs">{customer.externalRef ?? "—"}</TableCell><TableCell><EnabledState enabled={customer.active} /></TableCell><TableCell className="text-right"><Button variant="ghost" size="icon-sm" aria-label={t("Edytuj {{name}}", { name: customer.name })} onClick={() => open(customer)}><Pencil /></Button>{customer.active && <Button variant="ghost" size="icon-sm" aria-label={t("Dezaktywuj {{name}}", { name: customer.name })} onClick={() => setDeactivated(customer)}><Unplug /></Button>}</TableCell></TableRow>)}</TableBody>
         </Table>
       </div>
@@ -606,21 +570,19 @@ function ChannelsPanel({ data, customers, actions }: { data: ManagedChannel[]; c
 
   return (
     <SettingsCard title={t("Kanały")} description={t("Przypisz dostępne kanały do klientów i określ regułę monitorowania.")}>
-      <Alert>
-        <Info />
-        <AlertTitle>{t("Wiadomości bez case’a i SLA")}</AlertTitle>
-        <AlertDescription>{t("Kanały ignorowane nie tworzą nowych spraw. Wiadomości Slack bez przypisanego klienta trafiają do skrzynki jako „Nie przypisano”.")}</AlertDescription>
-      </Alert>
-      <div className="overflow-hidden rounded-lg border">
+      <Notice tone="info" icon={Info} title={t("Wiadomości bez case’a i SLA")}>
+        {t("Kanały ignorowane nie tworzą nowych spraw. Wiadomości Slack bez przypisanego klienta trafiają do skrzynki jako „Nie przypisano”.")}
+      </Notice>
+      <div className="overflow-x-auto rounded-[var(--usi-r)] border border-border">
         <Table>
-          <TableHeader><TableRow className="bg-muted/40"><TableHead>{t("Platforma")}</TableHead><TableHead>{t("Kanał")}</TableHead><TableHead>{t("Klient")}</TableHead><TableHead>{t("Stan")}</TableHead><TableHead>{t("Grupowanie")}</TableHead><TableHead>{t("Ostatnia wiadomość")}</TableHead></TableRow></TableHeader>
+          <TableHeader><TableRow className="hover:bg-transparent"><TableHead>{t("Platforma")}</TableHead><TableHead>{t("Kanał")}</TableHead><TableHead>{t("Klient")}</TableHead><TableHead>{t("Stan")}</TableHead><TableHead>{t("Grupowanie")}</TableHead><TableHead>{t("Ostatnia wiadomość")}</TableHead></TableRow></TableHeader>
           <TableBody>
             {data.map((channel) => (
               <TableRow key={channel.id}>
-                <TableCell><div className="flex items-center gap-2"><PlatformIcon channel={channel.platform} /> <span className="text-xs">{channelLabels[channel.platform]}</span></div></TableCell>
+                <TableCell><div className="flex items-center gap-2"><PlatformMark channel={channel.platform} /> <span className="text-xs">{channelLabels[channel.platform]}</span></div></TableCell>
                 <TableCell className="font-medium">{channel.channelName} · {channel.active ? t("Aktywny") : t("Nieaktywny")}</TableCell>
                 <TableCell><Select value={channel.customerId ?? "__unmapped__"} onValueChange={(value) => void configure(channel, value === "__unmapped__" ? undefined : String(value), channel.ignored)}><SelectTrigger className="w-52" aria-label={`${t("Klient")}: ${channel.channelName}`}><SelectValue>{channel.customerId ? (customers.find((customer) => customer.id === channel.customerId)?.name || channel.customer || t("Klient")) : t("Nie przypisano")}</SelectValue></SelectTrigger><SelectContent><SelectItem value="__unmapped__">{t("Nie przypisano")}</SelectItem>{customers.filter((customer) => customer.active).map((customer) => <SelectItem key={customer.id} value={customer.id}>{customer.name}</SelectItem>)}</SelectContent></Select></TableCell>
-                <TableCell><div className="flex items-center gap-2"><Switch checked={!channel.ignored} onCheckedChange={(checked) => void configure(channel, channel.customerId, !checked)} aria-label={`${channel.channelName}: monitoring`} /><span className={`text-xs ${channel.ignored || !channel.customerId && channel.platform !== "slack" ? "text-warning-foreground" : "text-success"}`}>{!channel.active ? t("Nieaktywny") : channel.ignored ? t("Ignorowany") : !channel.customerId && channel.platform !== "slack" ? t("Nieprzypisany") : t("Monitorowany")}</span></div></TableCell>
+                <TableCell><div className="flex items-center gap-2"><Switch checked={!channel.ignored} onCheckedChange={(checked) => void configure(channel, channel.customerId, !checked)} aria-label={`${channel.channelName}: monitoring`} /><span className={`text-xs ${channel.ignored || !channel.customerId && channel.platform !== "slack" ? "text-[var(--usi-rkt)]" : "text-[var(--usi-okt)]"}`}>{!channel.active ? t("Nieaktywny") : channel.ignored ? t("Ignorowany") : !channel.customerId && channel.platform !== "slack" ? t("Nieprzypisany") : t("Monitorowany")}</span></div></TableCell>
                 <TableCell className="text-xs">{channel.platform === "teams" && channel.effectiveConversationMode !== undefined ? <TeamsConversationModeControl id={channel.id} selection={channel.conversationSelection ?? "INHERIT"} effective={channel.effectiveConversationMode ?? "THREAD_BASED"} pending={actions.setTeamsConversationMode.isPending} onChange={(mode) => {
                   void actions.setTeamsConversationMode.mutateAsync({ channelId: channel.id, mode, revision: channel.conversationRevision ?? 0 }).catch((error) => notify.error(t("Nie udało się zapisać trybu konwersacji."), getErrorMessage(error)))
                 }} /> : channel.platform === "telegram" ? <Select value={channel.groupingStrategy} onValueChange={(value) => { if (channel.customerId) void actions.configureChannel.mutateAsync({ id: channel.id, customerId: channel.customerId, ignored: channel.ignored, groupingStrategy: value as ChannelGroupingStrategy }).catch((error) => notify.error(t("Nie udało się zapisać grupowania"), getErrorMessage(error))) }}><SelectTrigger aria-label={t("{{value0}}: grupowanie", { value0: channel.channelName })}><SelectValue /></SelectTrigger><SelectContent><SelectItem value="TELEGRAM_TOPIC">{t("Temat forum")}</SelectItem><SelectItem value="TELEGRAM_CHAT_ACTIVE_CASE">{t("Aktywny case na czat")}</SelectItem></SelectContent></Select> : channel.groupingStrategy === "SLACK_ROOT_THREAD" ? t("Root + wątek") : channel.groupingStrategy}</TableCell>
@@ -692,14 +654,14 @@ function NotificationsPanel({ data, deliveries, integrations, actions }: { data:
 
   return (
     <SettingsCard title={t("Cele powiadomień")} description={t("Alerty operacyjne wysyłane do wybranych kanałów.")} actions={<Button size="sm" onClick={openCreate}><Plus /> {t("Dodaj cel")}</Button>}>
-      <div className="overflow-hidden rounded-lg border">
+      <div className="overflow-x-auto rounded-[var(--usi-r)] border border-border">
         <Table>
-          <TableHeader><TableRow className="bg-muted/40"><TableHead>{t("Nazwa")}</TableHead><TableHead>{t("Dostawca")}</TableHead><TableHead>{t("Integracja")}</TableHead><TableHead>{t("Kanał")}</TableHead><TableHead className="min-w-80">{t("Typy")}</TableHead><TableHead>{t("Włączone")}</TableHead><TableHead><span className="sr-only">{t("Akcje")}</span></TableHead></TableRow></TableHeader>
+          <TableHeader><TableRow className="hover:bg-transparent"><TableHead>{t("Nazwa")}</TableHead><TableHead>{t("Dostawca")}</TableHead><TableHead>{t("Integracja")}</TableHead><TableHead>{t("Kanał")}</TableHead><TableHead className="min-w-80">{t("Typy")}</TableHead><TableHead>{t("Włączone")}</TableHead><TableHead><span className="sr-only">{t("Akcje")}</span></TableHead></TableRow></TableHeader>
           <TableBody>
             {data.map((item) => (
               <TableRow key={item.id}>
                 <TableCell className="font-medium">{item.name}</TableCell>
-                <TableCell><div className="flex items-center gap-2"><PlatformIcon channel={item.provider} /> {channelLabels[item.provider]}</div></TableCell>
+                <TableCell><div className="flex items-center gap-2"><PlatformMark channel={item.provider} /> {channelLabels[item.provider]}</div></TableCell>
                 <TableCell className="font-mono text-xs">{integrations.find((integration) => integration.id === item.integrationId)?.workspace ?? "—"}</TableCell>
                 <TableCell>{item.channelName}</TableCell>
                 <TableCell><div className="flex max-w-96 flex-wrap gap-1">{item.types.map((type) => <Badge key={type} variant="secondary">{t(notificationTypeLabels[type])}</Badge>)}</div></TableCell>
@@ -736,9 +698,9 @@ function NotificationsPanel({ data, deliveries, integrations, actions }: { data:
 
       <div className="mt-6 grid gap-2">
         <div><h3 className="text-sm font-semibold">{t("Ostatnie dostawy")}</h3><p className="text-xs text-muted-foreground">{t("Statusy, próby i bezpieczne kody błędów; treści wiadomości oraz sekrety nie są wyświetlane.")}</p></div>
-        <div className="overflow-x-auto rounded-lg border">
+        <div className="overflow-x-auto rounded-[var(--usi-r)] border border-border">
           <Table>
-            <TableHeader><TableRow className="bg-muted/40"><TableHead>{t("Zdarzenie")}</TableHead><TableHead>{t("Cel")}</TableHead><TableHead>{t("Status")}</TableHead><TableHead>{t("Próby")}</TableHead><TableHead>{t("Utworzono")}</TableHead><TableHead>{t("Błąd")}</TableHead><TableHead><span className="sr-only">{t("Akcja")}</span></TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow className="hover:bg-transparent"><TableHead>{t("Zdarzenie")}</TableHead><TableHead>{t("Cel")}</TableHead><TableHead>{t("Status")}</TableHead><TableHead>{t("Próby")}</TableHead><TableHead>{t("Utworzono")}</TableHead><TableHead>{t("Błąd")}</TableHead><TableHead><span className="sr-only">{t("Akcja")}</span></TableHead></TableRow></TableHeader>
             <TableBody>{deliveries.map((delivery) => <TableRow key={delivery.id}>
               <TableCell className="font-mono text-xs">{delivery.eventType}</TableCell>
               <TableCell>{delivery.targetRef}</TableCell>
@@ -768,9 +730,9 @@ function PermissionsPanel({ data, actions }: { data: RolePermissions[]; actions:
 
   return (
     <SettingsCard title={t("Uprawnienia ról")} description={t("Granularny zakres funkcji administracyjnych. Rola Użytkownik nie otrzymuje uprawnień administracyjnych.")}>
-      <div className="overflow-hidden rounded-lg border">
+      <div className="overflow-x-auto rounded-[var(--usi-r)] border border-border">
         <Table>
-          <TableHeader><TableRow className="bg-muted/40"><TableHead>{t("Uprawnienie")}</TableHead><TableHead className="w-32 text-center">{t("Użytkownik")}</TableHead><TableHead className="w-32 text-center">{t("Administrator")}</TableHead></TableRow></TableHeader>
+          <TableHeader><TableRow className="hover:bg-transparent"><TableHead>{t("Uprawnienie")}</TableHead><TableHead className="w-32 text-center">{t("Użytkownik")}</TableHead><TableHead className="w-32 text-center">{t("Administrator")}</TableHead></TableRow></TableHeader>
           <TableBody>
             {allAdministrationPermissions.map((permission) => (
               <TableRow key={permission}>
@@ -781,7 +743,7 @@ function PermissionsPanel({ data, actions }: { data: RolePermissions[]; actions:
           </TableBody>
         </Table>
       </div>
-      <Alert><ShieldCheck /><AlertTitle>{t("Zasada najmniejszych uprawnień")}</AlertTitle><AlertDescription>{t("Zmiany dotyczą nowych sesji. Administrator nie może odebrać sam sobie prawa do zarządzania użytkownikami w docelowym systemie.")}</AlertDescription></Alert>
+      <Notice tone="info" icon={ShieldCheck} title={t("Zasada najmniejszych uprawnień")}>{t("Zmiany dotyczą nowych sesji. Administrator nie może odebrać sam sobie prawa do zarządzania użytkownikami w docelowym systemie.")}</Notice>
       <SaveButton pending={actions.saveSection.isPending} onClick={() => saveSection(actions, "rolePermissions", form, t("Zapisano uprawnienia ról"))} />
     </SettingsCard>
   )
@@ -801,18 +763,14 @@ const permissionDescriptions: Record<AdministrationPermission, string> = {
 
 function SettingsCard({ title, description, actions, children }: { title: string; description: string; actions?: ReactNode; children: ReactNode }) {
   return (
-    <Card>
-      <CardHeader className="flex-row items-start justify-between gap-4">
-        <div><CardTitle>{title}</CardTitle><CardDescription>{description}</CardDescription></div>
-        {actions}
-      </CardHeader>
-      <CardContent className="grid gap-4">{children}</CardContent>
-    </Card>
+    <SettingsSection title={title} description={description} actions={actions}>
+      <div data-slot="card" className="usi-card grid min-w-0 gap-4 p-4">{children}</div>
+    </SettingsSection>
   )
 }
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
-  return <label className="grid gap-1.5 text-sm"><span className="font-medium">{label}</span>{children}{hint && <span className="text-xs text-muted-foreground">{hint}</span>}</label>
+  return <label className="grid gap-1.5 text-[13px]"><span className="font-medium">{label}</span>{children}{hint && <span className="text-xs text-muted-foreground">{hint}</span>}</label>
 }
 
 function SettingSwitch({ label, description, checked, onChange }: { label: string; description: string; checked: boolean; onChange: (checked: boolean) => void }) {
@@ -821,7 +779,7 @@ function SettingSwitch({ label, description, checked, onChange }: { label: strin
 
 function EnabledState({ enabled }: { enabled: boolean }) {
   const t = useT()
-  return <span className={`inline-flex items-center gap-1 text-xs ${enabled ? "text-success" : "text-muted-foreground"}`}>{enabled ? <CheckCircle2 className="size-3.5" /> : <Unplug className="size-3.5" />}{enabled ? t("Włączone") : t("Wyłączone")}</span>
+  return <span className={`inline-flex items-center gap-1 text-xs ${enabled ? "text-[var(--usi-okt)]" : "text-muted-foreground"}`}>{enabled ? <CheckCircle2 className="size-3.5" /> : <Unplug className="size-3.5" />}{enabled ? t("Włączone") : t("Wyłączone")}</span>
 }
 
 function SaveButton({ pending, onClick }: { pending: boolean; onClick: () => void }) {
@@ -830,7 +788,7 @@ function SaveButton({ pending, onClick }: { pending: boolean; onClick: () => voi
 }
 
 function TimelineItem({ label, value, accent }: { label: string; value: string; accent?: "warning" | "destructive" }) {
-  return <div className="flex items-center gap-3"><span className={`size-2.5 rounded-full ${accent === "warning" ? "bg-warning" : accent === "destructive" ? "bg-destructive" : "bg-primary"}`} /><div className="min-w-0 flex-1"><p className="text-xs text-muted-foreground">{label}</p><p className="font-medium">{value}</p></div></div>
+  return <div className="flex items-center gap-3"><span className={`size-2.5 rounded-full ${accent === "warning" ? "bg-[var(--usi-rkl)]" : accent === "destructive" ? "bg-[var(--usi-brl)]" : "bg-primary"}`} /><div className="min-w-0 flex-1"><p className="text-xs text-muted-foreground">{label}</p><p className="font-medium">{value}</p></div></div>
 }
 
 async function saveSection<K extends keyof AdministrationSettings>(actions: SettingsActions, key: K, value: AdministrationSettings[K], successMessage: string) {

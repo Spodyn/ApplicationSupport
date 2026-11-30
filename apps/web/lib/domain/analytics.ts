@@ -26,6 +26,8 @@ export interface AnalyticsFilters {
   priority?: string
   tag?: string
   team?: string
+  resolutionReason?: AnalyticsResolutionReason
+  deadlineState?: AnalyticsDeadlineState
   comparePrevious?: boolean
 }
 

@@ -43,6 +43,8 @@ Keep this boundary. `apps/web/app` and `apps/web/components` must not import dir
 Next.js-specific managed agent instructions live at `apps/web/AGENTS.md`, the Next.js project root. Read that file and the relevant bundled Next.js guide before changing frontend code or configuration.
 
 ## Visual contract
+Since the owner-approved redesign of 2026-11-30, the baseline is the design handoff described in [docs/APPEARANCE.md](docs/APPEARANCE.md): two looks (Violet Aura, Azure Precision), each light and dark, built from `apps/web/design/tokens.json` and the shared `apps/web/app/design-system.css`. New UI must work in all four.
+
 Treat the current UI as the accepted visual baseline unless the Jira ticket explicitly changes it.
 
 Do not casually redesign layout, navigation, colors, typography, spacing/density, visible labels or component library. When replacing mock behavior with production behavior, preserve the established interaction model and add only states required by the ticket/contract.

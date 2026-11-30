@@ -22,10 +22,12 @@ export function formatPercent(value: number): string {
   return new Intl.NumberFormat(locale(), { style: "percent", maximumFractionDigits: 1 }).format(value > 1 ? value / 100 : value)
 }
 export function formatDuration(minutes: number): string {
-  const minute = new Intl.NumberFormat(locale(), { style: "unit", unit: "minute", unitDisplay: "short" })
+  // English uses the compact "min / hr" units rather than British plurals.
+  const units = locale() === "en-GB" ? "en" : locale()
+  const minute = new Intl.NumberFormat(units, { style: "unit", unit: "minute", unitDisplay: "short" })
   if (minutes < 60) return minute.format(Math.round(minutes))
   const hours = Math.floor(minutes / 60)
   const rest = Math.round(minutes % 60)
-  const hour = new Intl.NumberFormat(locale(), { style: "unit", unit: "hour", unitDisplay: "short" }).format(hours)
+  const hour = new Intl.NumberFormat(units, { style: "unit", unit: "hour", unitDisplay: "short" }).format(hours)
   return rest ? `${hour} ${minute.format(rest)}` : hour
 }

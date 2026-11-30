@@ -12,7 +12,6 @@ export interface NavItem {
   href: string
   icon: LucideIcon
   description: string
-  adminOnly?: boolean
   requiredPermission?: string
 }
 
@@ -48,14 +47,11 @@ export const navItems: NavItem[] = [
     label: "Ustawienia",
     href: "/settings",
     icon: Settings,
+    // Every account owns its Personalization; administrative sections stay restricted.
     description: "Ustawienia aplikacji",
-    adminOnly: true,
   },
 ]
 
 export function visibleNavItems(user: { role: string; effectivePermissions: string[] } | undefined) {
-  return navItems.filter((item) => {
-    if (item.adminOnly && user?.role !== "admin") return false
-    return !item.requiredPermission || user?.effectivePermissions.includes(item.requiredPermission)
-  })
+  return navItems.filter((item) => !item.requiredPermission || user?.effectivePermissions.includes(item.requiredPermission))
 }

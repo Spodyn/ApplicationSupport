@@ -16,7 +16,7 @@ export function MessageAttachments({ attachments, canManageIntegrations }: {
   canManageIntegrations: boolean
 }) {
   if (!attachments?.length) return null
-  return <ul className="mt-3 flex min-w-0 flex-wrap gap-2">
+  return <ul className="mt-2.5 flex min-w-0 flex-wrap items-end gap-1.5">
     {attachments.map((attachment) => <MessageAttachment key={attachment.id} file={attachment} admin={canManageIntegrations} />)}
   </ul>
 }
@@ -39,12 +39,12 @@ function MessageAttachment({ file, admin }: { file: InboxAttachment; admin: bool
   const text = <span className="min-w-0 [overflow-wrap:anywhere]">
     {file.fileName} · {status ? t(status) : sizeAndType}
   </span>
-  const card = "inline-flex min-w-0 max-w-full items-center gap-2 rounded-md border border-white/10 bg-black/10 px-2.5 py-1.5 text-xs"
+  const card = "usi-file"
 
   return <li data-case-attachment={file.id} data-file-type={extension} className="min-w-0 max-w-full">
     {file.downloadUrl && file.previewUrl && !failedPreview && (
       <Dialog>
-        <DialogTrigger render={<button type="button" className="mb-2 block max-w-full rounded-md text-left focus-visible:ring-2 focus-visible:ring-violet-300" aria-label={t("Otwórz podgląd {{name}}", { name: file.fileName })} />}>
+        <DialogTrigger render={<button type="button" className="mb-1.5 block max-w-[300px] overflow-hidden rounded-md border border-line2 bg-background text-left" aria-label={t("Otwórz podgląd {{name}}", { name: file.fileName })} />}>
           <AttachmentImage src={file.previewUrl} name={file.fileName} onError={() => setFailedPreview(true)} />
         </DialogTrigger>
         <DialogContent className="max-h-[90dvh] overflow-auto sm:max-w-[min(920px,calc(100%-2rem))]">
@@ -57,12 +57,12 @@ function MessageAttachment({ file, admin }: { file: InboxAttachment; admin: bool
       </Dialog>
     )}
     {file.downloadUrl
-      ? <a href={file.downloadUrl} download className={card + " text-violet-200 hover:bg-white/5"}>
-          <Icon className="size-4 shrink-0" aria-hidden="true" />{text}<Download className="size-4 shrink-0" aria-hidden="true" />
+      ? <a href={file.downloadUrl} download className={card + " hover:bg-surface2"}>
+          <Icon className="size-[15px] shrink-0" aria-hidden="true" />{text}<Download className="size-[15px] shrink-0" aria-hidden="true" />
         </a>
-      : <div className={card + " text-[#cbd3df]"}><Icon className="size-4 shrink-0" aria-hidden="true" />{text}</div>}
+      : <div className={card + " !text-ink2"}><Icon className="size-[15px] shrink-0" aria-hidden="true" />{text}</div>}
     {admin && file.requiredSlackScope && (
-      <p className="mt-1 text-xs text-amber-200">{t("Brakujące uprawnienie Slacka: {{scope}}", { scope: file.requiredSlackScope })}</p>
+      <p className="mt-1 text-xs text-[var(--usi-rkt)]">{t("Brakujące uprawnienie Slacka: {{scope}}", { scope: file.requiredSlackScope })}</p>
     )}
   </li>
 }

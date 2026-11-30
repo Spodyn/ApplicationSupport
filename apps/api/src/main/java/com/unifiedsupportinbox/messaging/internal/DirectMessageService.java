@@ -36,9 +36,14 @@ class DirectMessageService {
             SELECT c.id, c.updated_at, u.id AS peer_id, u.display_name, (%s) AS peer_active,
                    (SELECT count(*) FROM direct_messages m
                     WHERE m.conversation_id = c.id AND m.sender_id = u.id
-                      AND m.position > (%s)) AS unread
+                      AND m.position > (%s)) AS unread,
+                   latest.id AS latest_id, latest.sender_id AS latest_sender, latest.preview AS latest_body,
+                   latest.created_at AS latest_created
             FROM direct_conversations c
             JOIN users u ON u.id = CASE WHEN c.low_user_id = :actor THEN c.high_user_id ELSE c.low_user_id END
+            LEFT JOIN LATERAL (SELECT m.id, m.sender_id, left(m.body, 160) AS preview, m.created_at
+                    FROM direct_messages m WHERE m.conversation_id = c.id
+                    ORDER BY m.position DESC LIMIT 1) latest ON TRUE
             WHERE %s
             """.formatted(ACTIVE, READ_POSITION, MEMBERSHIP);
 
@@ -231,8 +236,10 @@ class DirectMessageService {
     }
 
     private static Conversation conversation(ResultSet rs) throws SQLException {
+        var latest = rs.getObject("latest_id") == null ? null : new Preview(id(rs, "latest_id"),
+                id(rs, "latest_sender"), rs.getString("latest_body"), instant(rs, "latest_created"));
         return new Conversation(id(rs, "id"), new Recipient(id(rs, "peer_id"), rs.getString("display_name")),
-                rs.getBoolean("peer_active"), instant(rs, "updated_at"), rs.getLong("unread"));
+                rs.getBoolean("peer_active"), instant(rs, "updated_at"), rs.getLong("unread"), latest);
     }
 
     private static UUID id(ResultSet rs, String name) throws SQLException {
@@ -244,7 +251,9 @@ class DirectMessageService {
     }
 
     record Recipient(UUID id, String displayName) { }
-    record Conversation(UUID id, Recipient recipient, boolean recipientActive, Instant updatedAt, long unreadCount) { }
+    record Conversation(UUID id, Recipient recipient, boolean recipientActive, Instant updatedAt, long unreadCount,
+            Preview lastMessage) { }
+    record Preview(UUID id, UUID senderId, String body, Instant createdAt) { }
     record Message(UUID id, UUID senderId, String body, Instant createdAt) { }
     record Sent(UUID messageId, Instant createdAt) { }
     private record HistoryRow(Message message, long position) { }

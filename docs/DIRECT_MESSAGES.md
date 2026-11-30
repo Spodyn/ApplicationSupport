@@ -1,6 +1,6 @@
 # Direct Messages
 
-Active users can find Direct Messages in the sidebar on desktop and in the navigation drawer on mobile. Search existing conversations by display name or choose New Message to search active teammates. Enter sends a text message and Shift+Enter inserts a line break. The list shows unread counts. Opening a conversation in a visible tab advances that user's read position.
+Active users can find Direct Messages in the sidebar on desktop and in the navigation drawer on mobile. Search existing conversations by display name or choose New Message to search active teammates. Enter sends a text message and Shift+Enter inserts a line break. The list shows unread counts and, for each conversation, the newest message (first 160 characters), its time and whether you sent it. Opening a conversation in a visible tab advances that user's read position.
 
 Each deployment keeps internal text in its own PostgreSQL database. Migration V42 creates dedicated conversation, message and per-user write-budget tables. A unique constraint on the ordered participant pair prevents duplicate conversations. Deactivation preserves historical messages for the active participant. User references prevent an accidental hard delete that would leave messages without authors. DM content does not enter Case, provider-delivery, application audit or realtime event records.
 

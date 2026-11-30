@@ -14,7 +14,7 @@ export function MobileNavigation({ onNavigate }: { onNavigate: () => void }) {
   const currentUser = useCurrentUser()
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-card">
+    <div className="flex h-full min-h-0 flex-col bg-panel">
       <div className="flex items-center justify-between gap-3 border-b px-4 py-3">
         <UserMenu variant="mobile" onNavigate={onNavigate} />
         <p className="text-xs font-medium text-muted-foreground">Support Inbox</p>
@@ -32,10 +32,10 @@ export function MobileNavigation({ onNavigate }: { onNavigate: () => void }) {
                   aria-current={active ? "page" : undefined}
                   className={cn(
                     "flex items-center gap-3 rounded-lg px-3 py-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    active ? "bg-accent text-accent-foreground" : "hover:bg-muted",
+                    active ? "bg-soft text-softink" : "hover:bg-muted",
                   )}
                 >
-                  <span className={cn("flex size-9 items-center justify-center rounded-lg", active ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}>
+                  <span className={cn("flex size-9 items-center justify-center rounded-lg", active ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground")}>
                     <item.icon className="size-4.5" />
                   </span>
                   <span className="min-w-0">

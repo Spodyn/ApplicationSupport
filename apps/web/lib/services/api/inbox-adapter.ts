@@ -88,6 +88,7 @@ function commonCase(input: {
       remainingBusinessSeconds: input.responseSla?.remainingBusinessSeconds ?? undefined,
       operational: deadline ? {
         id: deadline.id, kind: deadline.kind, state: deadline.state, dueAt: Date.parse(deadline.dueAt),
+        startedAt: deadline.startedAt ? Date.parse(deadline.startedAt) : undefined,
         warningAt: deadline.warningAt === null ? null : Date.parse(deadline.warningAt),
         observedAt: Date.parse(deadline.observedAt), receivedAt: performance.now(),
         clockValidUntil: Date.parse(deadline.clockValidUntil), remainingMillis: deadline.remainingMillis,
