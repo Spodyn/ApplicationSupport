@@ -8,7 +8,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.util.Map;
 import java.util.UUID;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -22,20 +22,19 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/admin/integrations/{integrationId}/telegram-account")
-@ConditionalOnProperty(name = "usi.providers.telegram.account.enabled", havingValue = "true")
 class TdlibAccountController {
-    private final TdlibAccount account;
+    private final ObjectProvider<TdlibAccount> accounts;
     private final AuditEventStore audit;
 
-    TdlibAccountController(TdlibAccount account, AuditEventStore audit) {
-        this.account = account;
+    TdlibAccountController(ObjectProvider<TdlibAccount> accounts, AuditEventStore audit) {
+        this.accounts = accounts;
         this.audit = audit;
     }
 
     @GetMapping
     ResponseEntity<TdlibAccount.View> view(Authentication actor, @PathVariable UUID integrationId) {
         requireAdministrator(actor);
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(account.view(integrationId));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(account().view(integrationId));
     }
 
     @PostMapping("/authorize")
@@ -43,7 +42,7 @@ class TdlibAccountController {
             @Valid @RequestBody AuthorizationRequest input) {
         requireAdministrator(actor);
         try {
-            account.authorize(integrationId, input.action(), input.value());
+            account().authorize(integrationId, input.action(), input.value());
             appendAudit(actor, integrationId, "TELEGRAM_AUTHORIZATION_ADVANCED");
             return view(actor, integrationId);
         } catch (TdlibProcess.Unavailable unavailable) {
@@ -55,7 +54,7 @@ class TdlibAccountController {
     ResponseEntity<TdlibAccount.View> discover(Authentication actor, @PathVariable UUID integrationId) {
         requireAdministrator(actor);
         try {
-            account.discover(integrationId);
+            account().discover(integrationId);
             appendAudit(actor, integrationId, "TELEGRAM_DISCOVERY_REQUESTED");
             return view(actor, integrationId);
         } catch (TdlibProcess.Unavailable unavailable) {
@@ -68,7 +67,7 @@ class TdlibAccountController {
             @Valid @RequestBody AutomaticDiscoveryRequest input) {
         requireAdministrator(actor);
         try {
-            account.automaticDiscovery(integrationId, input.enabled());
+            account().automaticDiscovery(integrationId, input.enabled());
             appendAudit(actor, integrationId, "TELEGRAM_AUTOMATIC_DISCOVERY_CONFIGURED");
             return view(actor, integrationId);
         } catch (TdlibProcess.Unavailable unavailable) {
@@ -80,12 +79,18 @@ class TdlibAccountController {
     ResponseEntity<TdlibAccount.View> disconnect(Authentication actor, @PathVariable UUID integrationId) {
         requireAdministrator(actor);
         try {
-            account.disconnect(integrationId);
+            account().disconnect(integrationId);
             appendAudit(actor, integrationId, "TELEGRAM_SESSION_REVOCATION_REQUESTED");
             return view(actor, integrationId);
         } catch (TdlibProcess.Unavailable unavailable) {
             throw ApiProblemException.conflict("Telegram account is unavailable.");
         }
+    }
+
+    private TdlibAccount account() {
+        var account = accounts.getIfAvailable();
+        if (account == null) throw ApiProblemException.conflict("Telegram account integration is disabled.");
+        return account;
     }
 
     private void appendAudit(Authentication actor, UUID integrationId, String event) {
