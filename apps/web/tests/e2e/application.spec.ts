@@ -96,6 +96,21 @@ for (const theme of ["light", "dark"]) {
 }
 
 for (const english of [true, false]) {
+  test(`active Ignore vote is acknowledged and cannot be cast twice in ${english ? "English" : "Polish"}`, async ({page}) => {
+    await preparePage(page, true, {english, activeIgnoreVote: true})
+    let votes = 0
+    await page.route(`**/api/v1/cases/${caseId}/ignore`, async route => { votes++; await route.abort() })
+    await page.goto(`/cases?caseId=${caseId}`)
+    const button = page.getByRole("button", {name: english ? "Vote recorded 1/2" : "Głos oddany 1/2", exact: true})
+    await expect(button).toBeDisabled()
+    await page.reload()
+    await expect(button).toBeDisabled()
+    await expect(page.getByRole("button", {name: english ? "Claim" : "Przejmij", exact: true})).toBeDisabled()
+    expect(votes).toBe(0)
+  })
+}
+
+for (const english of [true, false]) {
   test(`statistics localizes chart legends and only the unassigned identity in ${english ? "English" : "Polish"}`, async ({ page }) => {
     await preparePage(page, true, { english })
     const generatedAt = new Date().toISOString()
@@ -345,6 +360,65 @@ test("a unified provider filter clears a selected conversation from another plat
   expect(fixture.requests.some(url => url.searchParams.get("provider") === "TEAMS")).toBe(true)
 })
 
+for (const english of [true, false]) {
+  test(`short Snooze presets and custom validation preserve intent through failure in ${english ? "English" : "Polish"}`, async ({ page }) => {
+    await preparePage(page, true, { english, snooze: true })
+    const requests: Array<{body: unknown; key: string | undefined}> = []
+    await page.route(`**/api/v1/cases/${caseId}/snooze`, async route => {
+      requests.push({body: route.request().postDataJSON(), key: route.request().headers()["idempotency-key"]})
+      return route.fulfill({status: requests.length === 1 ? 503 : 200, json: requests.length === 1
+        ? {code: "PROVIDER_FAILURE", title: "Unavailable", status: 503}
+        : {caseId, snoozedUntil: new Date(Date.now() + 60_000).toISOString()}})
+    })
+    await page.goto("/cases")
+    await page.getByRole("button", {name: english ? "Snooze" : "Odłóż", exact: true}).click()
+    const dialog = page.getByRole("dialog")
+    for (const label of english ? ["1 minute", "5 minutes", "15 minutes", "30 minutes", "1 hour", "Tomorrow", "Next week", "Custom date and time"]
+      : ["1 minuta", "5 minut", "15 minut", "30 minut", "1 godzina", "Jutro", "W przyszłym tygodniu", "Własna data i godzina"]) {
+      await expect(dialog.getByRole("button", {name: label, exact: true})).toBeVisible()
+    }
+    await dialog.getByRole("button", {name: english ? "Custom date and time" : "Własna data i godzina"}).click()
+    await dialog.getByLabel(english ? "Snooze end date and time" : "Data i godzina zakończenia odłożenia").fill("2020-01-01T12:00")
+    const confirm = dialog.getByRole("button", {name: english ? "Confirm" : "Zatwierdź", exact: true})
+    await confirm.click()
+    await expect(dialog.getByRole("alert")).toContainText(english ? "Snooze must last from 1 minute to 30 days." : "Odłożenie musi trwać od 1 minuty do 30 dni.")
+    expect(requests).toHaveLength(0)
+    await dialog.getByRole("button", {name: english ? "1 minute" : "1 minuta", exact: true}).click()
+    await confirm.click()
+    await expect(dialog.getByRole("alert")).toBeVisible()
+    expect(requests[0].body).toEqual({durationMinutes: 1})
+    await confirm.click()
+    await expect(dialog).toHaveCount(0)
+    expect(requests).toHaveLength(2)
+    expect(requests[1]).toEqual(requests[0])
+    expect(requests[0].key).toBeTruthy()
+  })
+}
+
+test.describe("Snooze uses the viewer's civil calendar", () => {
+  test.use({timezoneId: "Europe/Warsaw"})
+  for (const [time, nextDay, elapsedHours] of [["2026-03-28T11:34:56Z", "2026-03-29T12:34:56", 23], ["2026-10-24T10:34:56Z", "2026-10-25T12:34:56", 25]] as const) {
+    test(`Tomorrow preserves wall time across ${elapsedHours}-hour DST day`, async ({page}) => {
+      await preparePage(page, true, {english: true, snooze: true})
+      await page.clock.setFixedTime(new Date(time))
+      await page.goto("/cases")
+      await page.getByRole("button", {name: "Snooze", exact: true}).click()
+      const dialog = page.getByRole("dialog")
+      await dialog.getByRole("button", {name: "Tomorrow", exact: true}).click()
+      const input = dialog.getByLabel("Snooze end date and time")
+      await expect(input).toHaveValue(nextDay)
+      expect(await input.evaluate(element => new Date((element as HTMLInputElement).value).getTime() - Date.now())).toBe(elapsedHours * 3_600_000)
+      await dialog.getByRole("button", {name: "Next week", exact: true}).click()
+      expect(await input.inputValue()).toMatch(/T12:34:56$/)
+      if (elapsedHours === 23) {
+        await input.fill("2026-03-29T02:30")
+        await dialog.getByRole("button", {name: "Confirm", exact: true}).click()
+        await expect(dialog.getByRole("alert")).toContainText("Snooze must last from 1 minute to 30 days.")
+      }
+    })
+  }
+})
+
 test("failed preference writes restore the saved mode and display a localized error", async ({ page }) => {
   await preparePlatformInbox(page)
   await page.route("**/api/v1/users/me/inbox-preferences", (route) => route.request().method() === "PUT"
@@ -359,6 +433,8 @@ async function preparePage(page: Page, initiallyAuthenticated = true, options: {
   incomingBody?: string; customerName?: string; sendGate?: Promise<void>; english?: boolean; fileName?: string;
   caseActions?: boolean; recoverySource?: "manual" | "automatic"; operationalDeadline?: CaseOperationalDeadline;
   provider?: "SLACK" | "TEAMS" | "TELEGRAM"; channelName?: string; customerId?: string;
+  snooze?: boolean;
+  activeIgnoreVote?: boolean;
 } = {}) {
   const incomingMessage = { ...inboundMessage, recoverySource: options.recoverySource, body: options.incomingBody ?? inboundMessage.body }
   const attachmentName = options.fileName ?? "evidence.txt"
@@ -486,7 +562,8 @@ async function preparePage(page: Page, initiallyAuthenticated = true, options: {
         channel: { id: "channel", name: listItem.channelName, externalChannelId: "C0C6N61M4HZ", groupingStrategy: "SLACK_ROOT_THREAD" },
         integration: { id: "integration", provider: listItem.provider, displayName: "TestApp", workspaceExternalId: "team", workspaceName: "TestApp" },
         relatedCase: { id: null, reference: null }, personalState: { lastReadMessageId: read ? inboundMessageId : null, lastReadAt: null, snoozedUntil: null },
-        sla: null, ignoreScore: 0, availableActions: claimed ? ["REPLY", "MARK_READ", ...(options.caseActions ? ["RESOLVE", "REASSIGN"] : [])] : ["CLAIM", "MARK_READ"],
+        sla: null, ignoreScore: options.activeIgnoreVote ? 1 : 0, currentUserHasActiveIgnoreVote: options.activeIgnoreVote ?? false,
+        availableActions: options.activeIgnoreVote ? ["MARK_READ", "SNOOZE"] : [...(claimed ? ["REPLY", "MARK_READ", ...(options.caseActions ? ["RESOLVE", "REASSIGN"] : [])] : ["CLAIM", "MARK_READ"]), ...(options.snooze ? ["SNOOZE"] : [])],
         claimedAt: null, waitingUntil: null, resolvedAt: null, ignoredAt: null, resolutionCategory: null,
         createdAt: listItem.createdAt, updatedAt: listItem.updatedAt, lastActivityAt: listItem.lastActivityAt,
         version: claimed ? 2 : 1, operationalDeadline: options.operationalDeadline,
@@ -907,6 +984,48 @@ for (const english of [true, false]) {
     await override.click();await page.getByRole("option",{name:english?"Channel-based":"Cały kanał",exact:true}).click()
     await expect(page.getByText(english?"The channel has multiple active Cases. Resolve them before changing conversation mode.":"Kanał ma kilka aktywnych zgłoszeń. Rozwiąż je przed zmianą trybu konwersacji.",{exact:true})).toBeVisible()
     await expect(override).toContainText(english?"Inherit integration settings":"Dziedzicz ustawienia integracji")
+  })
+}
+
+for (const english of [true, false]) {
+  test(`business hours preserves All day, Closed and Custom across save and reload in ${english ? "English" : "Polish"}`, async ({page}) => {
+    await preparePage(page, true, {english})
+    await prepareSettingsApi(page)
+    let schedule = {id: "schedule", timezone: "Europe/Warsaw", active: true,
+      intervals: [1, 2, 3, 4, 5].map(dayOfWeek => ({dayOfWeek, start: "09:00", end: "17:00"})),
+      exceptions: [], updatedBy: authenticatedSession.id, updatedAt: "2026-11-29T00:00:00Z"}
+    await page.route("**/api/v1/admin/business-hours{,/exceptions}", async route => {
+      if (route.request().method() === "PUT" && !route.request().url().endsWith("/exceptions")) {
+        schedule = {...schedule, ...route.request().postDataJSON()}
+      }
+      await route.fulfill({json: schedule})
+    })
+    await page.goto("/settings")
+    await page.getByRole("tab", {name: english ? "Business hours" : "Godziny pracy"}).click()
+    const monday = page.getByRole("combobox", {name: english ? "Monday: day mode" : "Poniedziałek: tryb dnia"})
+    await expect(monday).toContainText(english ? "Custom working hours" : "Własne godziny pracy")
+    await page.getByRole("button", {name: english ? "Set all days to All day (24/7)" : "Ustaw wszystkie dni na Cały dzień (24/7)"}).click()
+    await page.getByRole("button", {name: english ? "Save changes" : "Zapisz zmiany", exact: true}).click()
+    await expect.poll(() => schedule.intervals).toEqual([1, 2, 3, 4, 5, 6, 7].map(dayOfWeek => ({dayOfWeek, start: "00:00", end: "24:00"})))
+    await page.reload()
+    await page.getByRole("tab", {name: english ? "Business hours" : "Godziny pracy"}).click()
+    await expect(monday).toContainText(english ? "All day" : "Cały dzień")
+    await monday.click()
+    await page.getByRole("option", {name: english ? "Closed" : "Zamknięte", exact: true}).click()
+    const tuesday = page.getByRole("combobox", {name: english ? "Tuesday: day mode" : "Wtorek: tryb dnia"})
+    await tuesday.click()
+    await page.getByRole("option", {name: english ? "Custom working hours" : "Własne godziny pracy"}).click()
+    await page.getByRole("switch", {name: english ? "Tuesday: break" : "Wtorek: przerwa"}).click()
+    await page.getByRole("button", {name: english ? "Save changes" : "Zapisz zmiany", exact: true}).click()
+    await expect.poll(() => schedule.intervals.filter(interval => interval.dayOfWeek === 2)).toEqual([
+      {dayOfWeek: 2, start: "09:00", end: "12:00"}, {dayOfWeek: 2, start: "13:00", end: "17:00"},
+    ])
+    expect(schedule.intervals.some(interval => interval.dayOfWeek === 1)).toBe(false)
+    await page.reload()
+    await page.getByRole("tab", {name: english ? "Business hours" : "Godziny pracy"}).click()
+    await expect(monday).toContainText(english ? "Closed" : "Zamknięte")
+    await expect(tuesday).toContainText(english ? "Custom working hours" : "Własne godziny pracy")
+    await expect(page.getByRole("combobox", {name: english ? "Sunday: day mode" : "Niedziela: tryb dnia"})).toContainText(english ? "All day" : "Cały dzień")
   })
 }
 
@@ -1675,6 +1794,34 @@ test("selection limit is explicit and never silently truncates loaded rows or ch
   await expect(toolbar).toContainText("Zaznaczono: 1000")
   await expect(page.locator('input[type="checkbox"]:checked')).toHaveCount(1000)
 })
+
+for (const english of [true, false]) {
+  for (const [code, expected] of [
+    ["TEAMS_HISTORY_BOT_ROUTE_MISSING", english ? /authenticated bot route.*public callback.*run resync again/ : /uwierzytelnionej trasy bota.*publiczny callback.*resync ponownie/],
+    ["TEAMS_BOT_NOT_INSTALLED", english ? /removed from the selected Teams team.*Reinstall.*RSC/ : /usunięty z wybranego zespołu Teams.*Zainstaluj ponownie.*RSC/],
+    ["TEAMS_TEAM_NOT_SELECTED", english ? /selected Teams team.*refresh the channel list/ : /wybranego zespołu Teams.*odśwież listę kanałów/],
+  ] as const) {
+    test(`Teams resync explains ${code} and the repair action in ${english ? "English" : "Polish"}`, async ({page}) => {
+      await preparePage(page, true, {english})
+      await prepareSettingsApi(page, {provider: "TEAMS"})
+      const writes: string[] = []
+      await page.route("**/api/v1/admin/integrations/*/resync", async route => {
+        if (route.request().method() !== "GET") writes.push(route.request().method())
+        await route.fulfill({json: {settings: {enabled: true, automatic: false, intervalMinutes: 30, lookbackMinutes: 60},
+          runs: [{id: "run", source: "manual", until: "2026-11-19T12:00:00Z", channels: [{channelId: "channel", channelName: "support-test",
+            status: "INCOMPLETE", added: 0, scanned: 1, pending: 0, errorCode: code}]}]}})
+      })
+      for (let view = 0; view < 2; view++) {
+        if (view === 0) await page.goto("/settings")
+        else await page.reload()
+        await page.getByRole("tab", {name: english ? "Integrations" : "Integracje", exact: true}).click()
+        const panel = page.getByRole("region", {name: english ? "Message recovery (resync)" : "Odzyskiwanie wiadomości (resync)", exact: true})
+        await expect(panel.getByText(expected)).toContainText(code)
+      }
+      expect(writes).toEqual([])
+    })
+  }
+}
 
 for (const provider of ["SLACK", "TEAMS"] as const) {
   test(`${provider} resync settings, manual ranges and partial channel result`, async ({ page }) => {

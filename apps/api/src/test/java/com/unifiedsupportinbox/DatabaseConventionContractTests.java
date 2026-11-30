@@ -14,10 +14,19 @@ import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 class DatabaseConventionContractTests {
 
     private static final Pattern BARE_TIMESTAMP = Pattern.compile(
-            "(?i)(?<![a-z0-9_])timestamp(?![a-z0-9_])");
+            "(?i)(?<![a-z0-9_'])timestamp(?![a-z0-9_'])");
 
     private final PathMatchingResourcePatternResolver resources =
             new PathMatchingResourcePatternResolver();
+
+    @Test
+    void jsonTimestampKeysAreNotColumnDeclarationsAndBareTimestampTypesStillFail() {
+        assertThat(BARE_TIMESTAMP.matcher("SELECT payload_json->>'timestamp', activity_at::timestamptz").find()).isFalse();
+        for (String declaration : List.of("created_at timestamp", "created_at TIMESTAMP(6)",
+                "created_at timestamp without time zone", "CAST(value AS timestamp)", "value::pg_catalog.timestamp")) {
+            assertThat(BARE_TIMESTAMP.matcher(declaration).find()).as(declaration).isTrue();
+        }
+    }
 
     @Test
     void realFlywayMigrationsNeverDeclareTimestampWithoutTimeZone() throws IOException {

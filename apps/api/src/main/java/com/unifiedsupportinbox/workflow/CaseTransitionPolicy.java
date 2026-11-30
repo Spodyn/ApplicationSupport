@@ -104,7 +104,7 @@ public final class CaseTransitionPolicy {
             }
             case UNASSIGN -> decision(CaseStatus.NEW, null, null, Effect.AUDIT, Effect.UPDATE_SLA);
             case SNOOZE -> {
-                requireDuration(input.duration(), Duration.ofMinutes(5), Duration.ofDays(30));
+                requireDuration(input.duration(), Duration.ofMinutes(1), Duration.ofDays(30));
                 yield decision(state, Effect.MARK_ACTOR_READ, Effect.SCHEDULE_PERSONAL_REMINDER);
             }
             case MARK_READ -> decision(state, Effect.MARK_ACTOR_READ);

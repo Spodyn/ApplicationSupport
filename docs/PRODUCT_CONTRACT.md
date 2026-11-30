@@ -111,7 +111,8 @@ Snooze:
 
 - Per-user, never a Case status.
 - Any active USER/ADMIN who can view a nonterminal Case may snooze it; ownership is not required.
-- Range: 5 minutes to 30 days, using presets or a custom future time.
+- Range: 1 minute to 30 days, using presets or a custom future time.
+- Owner override, 2026-11-29: the minimum is one minute. Presets 1/5/15/30 minutes and one hour use elapsed time from server acceptance; Tomorrow/Next week preserve the viewer's local calendar time across DST. A custom time is an absolute instant and is validated at acceptance.
 - Snooze marks the Case read for that user, does not alter owner/status, and does not pause SLA.
 - Due time or manual cancel ends it. The viewer sees their own Snooze deadlines and recorded end events in Case history.
 - New customer message wakes the user immediately.
@@ -199,6 +200,9 @@ Rules:
 - One IANA organization timezone per deployment. Bootstrap default is UTC; production configuration must explicitly choose the intended timezone.
 - Default weekly schedule is Monday-Friday 09:00-17:00 in organization timezone. OOO is OFF by default.
 - Multiple disjoint intervals per day are supported.
+- Closed days have no intervals. All day uses `00:00–24:00`, with an exclusive
+  next-local-midnight end; the final minute is included. Seven All day days
+  configure 24/7. Optional breaks and date exceptions retain their precedence.
 - Overnight hours are represented as two ranges across adjacent days.
 - A date-specific exception entirely overrides the weekly schedule for that date.
 - Active weekly configuration must contain at least one opening interval. If corrupted configuration yields no future opening, return/report `NO_FUTURE_OPENING`; never invent a date.

@@ -22,7 +22,7 @@ class CaseSnoozeService {
 
     static final String SNOOZED_OUTBOX_TYPE = "case.snoozed";
     static final String CANCELLED_OUTBOX_TYPE = "case.snooze_cancelled";
-    private static final Duration MIN_DURATION = Duration.ofMinutes(5);
+    private static final Duration MIN_DURATION = Duration.ofMinutes(1);
     private static final Duration MAX_DURATION = Duration.ofDays(30);
     private static final String AGGREGATE_TYPE = "case";
 
@@ -59,22 +59,36 @@ class CaseSnoozeService {
             Instant until,
             String idempotencyKey,
             String correlationId) {
+        return snooze(caseId, userId, until, null, idempotencyKey, correlationId);
+    }
+
+    IdempotencyResult snooze(
+            UUID caseId, UUID userId, Instant until, Integer durationMinutes,
+            String idempotencyKey, String correlationId) {
         Objects.requireNonNull(caseId, "caseId");
         Objects.requireNonNull(userId, "userId");
-        Objects.requireNonNull(until, "until");
         requireCorrelationId(correlationId);
+        if ((until == null) == (durationMinutes == null)) {
+            throw ApiProblemException.validationFailed("Provide exactly one of until or durationMinutes.");
+        }
+        if (durationMinutes != null && (durationMinutes < 1 || durationMinutes > 43_200)) {
+            throw ApiProblemException.validationFailed("Snooze must be between 1 minute and 30 days in the future.");
+        }
 
         return idempotency.execute(
                 userId,
                 "case.snooze:" + caseId,
                 idempotencyKey,
-                Map.of("caseId", caseId.toString(), "until", until.toString()),
+                until != null ? Map.of("caseId", caseId.toString(), "until", until.toString())
+                        : Map.of("caseId", caseId.toString(), "durationMinutes", durationMinutes),
                 () -> {
-                    Duration duration = Duration.between(clock.instant(), until);
+                    Instant now = clock.instant();
+                    Instant deadline = until != null ? until : now.plus(Duration.ofMinutes(durationMinutes));
+                    Duration duration = Duration.between(now, deadline);
                     if (duration.compareTo(MIN_DURATION) < 0 || duration.compareTo(MAX_DURATION) > 0) {
-                        throw ApiProblemException.validationFailed("Snooze must be between 5 minutes and 30 days in the future.");
+                        throw ApiProblemException.validationFailed("Snooze must be between 1 minute and 30 days in the future.");
                     }
-                    return executeSnooze(caseId, userId, until, correlationId);
+                    return executeSnooze(caseId, userId, deadline, correlationId);
                 });
     }
 

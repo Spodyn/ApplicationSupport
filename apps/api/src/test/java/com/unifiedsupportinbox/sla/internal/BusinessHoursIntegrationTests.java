@@ -97,6 +97,35 @@ class BusinessHoursIntegrationTests {
     }
 
     @Test
+    void savesAllDayAndMidnightExceptionsWithExactReadbackAndAudit() throws Exception {
+        UUID admin = createUser("all-day-admin@example.com");
+        jdbc.update("INSERT INTO user_permissions (user_id, permission_code) VALUES (?, 'manage_schedule')", admin);
+        CookieManager session = login("all-day-admin@example.com");
+        String intervals = java.util.stream.IntStream.rangeClosed(1, 7)
+                .mapToObj(day -> "{\"dayOfWeek\":" + day + ",\"start\":\"00:00\",\"end\":\"24:00\"}")
+                .collect(java.util.stream.Collectors.joining(","));
+        HttpResponse<String> saved = mutate(session, "PUT", "/api/v1/admin/business-hours",
+                "{\"timezone\":\"Europe/Warsaw\",\"intervals\":[" + intervals + "]}");
+        assertThat(saved.statusCode()).isEqualTo(200);
+        assertThat(saved.body()).contains("\"end\":\"24:00\"");
+        assertThat(queryInt("SELECT count(*) FROM business_hour_intervals WHERE start_time = TIME '00:00' AND end_time = TIME '24:00'"))
+                .isEqualTo(7);
+        assertThat(get(client(session), "/api/v1/admin/business-hours").body()).isEqualTo(saved.body());
+        assertThat(queryInt("SELECT count(*) FROM audit_events WHERE action = 'SCHEDULE_UPDATED' AND actor_user_id = '" + admin + "'"))
+                .isEqualTo(1);
+        HttpResponse<String> exception = mutate(session, "PUT", "/api/v1/admin/business-hours/exceptions", """
+                [{"date":"2026-12-25","type":"CLOSED","note":"Holiday"},
+                 {"date":"2026-12-26","type":"OVERRIDE","start":"22:00","end":"24:00","note":"Evening"}]
+                """);
+        assertThat(exception.statusCode()).isEqualTo(200);
+        assertThat(exception.body()).contains("\"end\":\"24:00\"");
+        var snapshot = context.getBean(com.unifiedsupportinbox.sla.BusinessHoursScheduleCatalog.class).findActiveSchedule().orElseThrow();
+        assertThat(new com.unifiedsupportinbox.sla.BusinessTimeCalculator().measure(snapshot,
+                java.time.Instant.parse("2026-12-24T23:00:00Z"), java.time.Instant.parse("2026-12-26T23:00:00Z")))
+                .isEqualTo(java.time.Duration.ofHours(2));
+    }
+
+    @Test
     void bootstrapScheduleUsesFrozenUtcWeekdayDefaultsAndSingleActiveSchedule() {
         assertThat(queryInt("SELECT count(*) FROM business_hours WHERE active = TRUE")).isEqualTo(1);
         assertThat(jdbc.queryForObject(
@@ -186,6 +215,18 @@ class BusinessHoursIntegrationTests {
                   {"dayOfWeek":1,"start":"22:00","end":"02:00"}
                 ]}
                 """, "overnight hours must be split");
+        assertValidationFailure(session, """
+                {"timezone":"UTC","intervals":[
+                  {"dayOfWeek":1,"start":"00:00","end":"24:00"},
+                  {"dayOfWeek":1,"start":"23:59","end":"24:00"}
+                ]}
+                """, "must not overlap");
+        assertValidationFailure(session, """
+                {"timezone":"UTC","intervals":[{"dayOfWeek":1,"start":"24:00","end":"24:00"}]}
+                """, "HH:mm");
+        assertValidationFailure(session, """
+                {"timezone":"UTC","intervals":[{"dayOfWeek":1,"start":"00:00","end":"24:01"}]}
+                """, "HH:mm");
         assertValidationFailure(
                 session,
                 "{\"timezone\":\"UTC\",\"intervals\":[]}",
@@ -233,6 +274,9 @@ class BusinessHoursIntegrationTests {
         HttpResponse<String> denied = get(client(plain), "/api/v1/admin/business-hours");
         assertThat(denied.statusCode()).isEqualTo(403);
         assertThat(denied.body()).contains("\"code\":\"ACCESS_DENIED\"");
+        assertThat(mutate(plain, "PUT", "/api/v1/admin/business-hours", """
+                {"timezone":"UTC","intervals":[{"dayOfWeek":1,"start":"00:00","end":"24:00"}]}
+                """).statusCode()).isEqualTo(403);
     }
 
     @Test

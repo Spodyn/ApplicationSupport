@@ -150,6 +150,7 @@ export function mapCaseDetail(detail: CaseDetail): InboxCase {
       availableActions: detail.availableActions,
     }),
     snoozedForCurrentUserAt: detail.personalState.snoozedAt ?? undefined,
+    currentUserHasActiveIgnoreVote: detail.currentUserHasActiveIgnoreVote ?? false,
     relatedCase: detail.relatedCase.reference
       ? { id: detail.relatedCase.id ?? undefined, reference: detail.relatedCase.reference, subject: detail.relatedCase.reference }
       : undefined,
@@ -350,11 +351,13 @@ export function createApiInboxRepository(transport: ApiTransport): InboxReposito
         body: { resolutionCategory: input.category as CaseResolutionCategory | undefined },
       })
     },
-    async snooze(caseId, until) {
+    async snooze(caseId, input) {
+      const intent = typeof input === "string" ? { until: input } : input
+      const { idempotencyKey, ...body } = intent
       await client.snoozeCase({
         caseId,
-        "Idempotency-Key": crypto.randomUUID(),
-        body: { until },
+        "Idempotency-Key": idempotencyKey ?? crypto.randomUUID(),
+        body,
       })
     },
     async cancelSnooze(caseId) {

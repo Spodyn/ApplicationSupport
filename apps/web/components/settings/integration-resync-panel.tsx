@@ -59,6 +59,9 @@ export function IntegrationResyncPanel({ id, disabled }: { id: string; disabled:
 }
 
 function recoveryError(code: string) {
+  if (code === "TEAMS_HISTORY_BOT_ROUTE_MISSING") return "Brak uwierzytelnionej trasy bota dla wybranego zespołu Teams. Sprawdź instalację aplikacji i publiczny callback; po odebraniu zdarzenia instalacji uruchom resync ponownie."
+  if (code === "TEAMS_BOT_NOT_INSTALLED") return "Bot został usunięty z wybranego zespołu Teams. Zainstaluj ponownie aplikację z wymaganymi uprawnieniami RSC, potwierdź odbiór zdarzenia instalacji i uruchom resync ponownie."
+  if (code === "TEAMS_TEAM_NOT_SELECTED") return "Kanał nie należy do wybranego zespołu Teams. Sprawdź wybór zespołu i odśwież listę kanałów."
   if (/HTTP_403|MISSING_SCOPE|NOT_IN_CHANNEL|CHANNEL_NOT_FOUND/.test(code)) return "Brak uprawnień do odczytu kanału. Sprawdź uprawnienia aplikacji i dostęp do kanału."
   if (/TEAM_CONTEXT_MISSING|BOT_ROUTE_MISSING/.test(code)) return "Brak konfiguracji kanału Teams. Sprawdź instalację aplikacji i odbiór zdarzeń."
   if (/RATE_LIMIT|HTTP_429/.test(code)) return "Osiągnięto limit API. Zadanie zostanie automatycznie ponowione."

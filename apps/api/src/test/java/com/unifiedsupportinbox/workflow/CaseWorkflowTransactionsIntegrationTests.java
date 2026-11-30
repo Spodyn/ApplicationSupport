@@ -114,6 +114,105 @@ class CaseWorkflowTransactionsIntegrationTests {
     }
 
     @Test
+    void repeatedIgnoreWithANewKeyIsSuccessfulAndDoesNotChangeVoteAuditVersionOrRealtime() {
+        UUID id = newCase();
+        UUID user = newActor().id();
+        var ignores = context.getBean(CaseIgnoreService.class);
+        var first = ignores.ignore(id, user, "reason", "first", "test");
+        var repeated = ignores.ignore(id, user, "reason", "second", "test");
+        assertThat(repeated.status()).isEqualTo(200);
+        assertThat(repeated.body()).isEqualTo(first.body());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM case_ignore_votes WHERE case_id = ?", Integer.class, id)).isOne();
+        assertThat(jdbc.queryForObject("SELECT version FROM cases WHERE id = ?", Long.class, id)).isOne();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE entity_id = ? AND action = 'CASE_IGNORE'", Integer.class, id)).isOne();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM outbox_events WHERE aggregate_id = ? AND type = 'case.updated'", Integer.class, id)).isOne();
+        assertThat(context.getBean(CaseDetailService.class).detail(id, user).availableActions()).doesNotContain("IGNORE", "CLAIM", "REPLY");
+        assertThat(context.getBean(CaseDetailService.class).detail(id, user).currentUserHasActiveIgnoreVote()).isTrue();
+        assertThat(context.getBean(CaseDetailService.class).detail(id, newActor().id()).availableActions()).contains("IGNORE", "CLAIM");
+        assertThatThrownBy(() -> ignores.ignore(id, user, "different request", "first", "test"))
+                .isInstanceOf(ApiProblemException.class);
+    }
+
+    @Test
+    void repeatVoteAfterThresholdReturnsCurrentTerminalStateWithoutReopeningOrAddingEffects() {
+        UUID id = newCase();
+        UUID first = newActor().id();
+        UUID second = newActor().id();
+        var ignores = context.getBean(CaseIgnoreService.class);
+        ignores.ignore(id, first, null, "first", "test");
+        var terminal = ignores.ignore(id, second, null, "second", "test");
+        assertThat(ignores.ignore(id, first, null, "repeat-first", "test").body()).isEqualTo(terminal.body());
+        assertThat(ignores.ignore(id, second, null, "repeat-second", "test").body()).isEqualTo(terminal.body());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM case_ignore_votes WHERE case_id = ?", Integer.class, id)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT version FROM cases WHERE id = ?", Long.class, id)).isEqualTo(2);
+        assertThatThrownBy(() -> ignores.ignore(id, newActor().id(), null, "third", "test"))
+                .isInstanceOf(ApiProblemException.class);
+        jdbc.update("UPDATE users SET active = FALSE WHERE id = ?", first);
+        assertThatThrownBy(() -> ignores.ignore(id, first, null, "inactive", "test"))
+                .isInstanceOf(ApiProblemException.class);
+    }
+
+    @Test
+    void concurrentSameUserIgnoreCommandsAreOneVoteAndConcurrentDifferentUsersReachThreshold() throws Exception {
+        UUID id = newCase();
+        UUID first = newActor().id();
+        UUID second = newActor().id();
+        var ignores = context.getBean(CaseIgnoreService.class);
+        var ready = new CountDownLatch(2);
+        var start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var one = pool.submit(() -> { ready.countDown(); start.await(); return ignores.ignore(id, first, null, "concurrent-1", "test"); });
+            var two = pool.submit(() -> { ready.countDown(); start.await(); return ignores.ignore(id, first, null, "concurrent-2", "test"); });
+            assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            assertThat(one.get(10, TimeUnit.SECONDS).body()).isEqualTo(two.get(10, TimeUnit.SECONDS).body());
+        }
+        assertThat(ignores.ignore(id, second, null, "different-user", "test").body().path("status").asText()).isEqualTo("IGNORED");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM case_ignore_votes WHERE case_id = ?", Integer.class, id)).isEqualTo(2);
+    }
+
+    @Test
+    void resettingActiveVoteAllowsAnotherVoteWhileLifetimeRestrictionRemains() {
+        UUID id = newCase();
+        UUID user = newActor().id();
+        var ignores = context.getBean(CaseIgnoreService.class);
+        ignores.ignore(id, user, null, "before-reset", "test");
+        jdbc.update("UPDATE case_ignore_votes SET active = FALSE, deactivated_at = now() WHERE case_id = ?", id);
+        jdbc.update("UPDATE cases SET status = 'NEW', version = version + 1 WHERE id = ?", id);
+        assertThat(context.getBean(CaseDetailService.class).detail(id, user).availableActions()).contains("IGNORE").doesNotContain("CLAIM", "REPLY");
+        assertThat(context.getBean(CaseDetailService.class).detail(id, user).currentUserHasActiveIgnoreVote()).isFalse();
+        assertThat(ignores.ignore(id, user, null, "after-reset", "test").body().path("ignoreScore").asInt()).isOne();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM case_ignore_votes WHERE case_id = ?", Integer.class, id)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM case_ignore_votes WHERE case_id = ? AND active", Integer.class, id)).isOne();
+    }
+
+    @Test
+    void simultaneousDifferentVotersReachThresholdOnceAndSnapshotWeightsSurviveRepeat() throws Exception {
+        UUID id = newCase();
+        UUID first = newActor().id();
+        UUID second = newActor().id();
+        var ignores = context.getBean(CaseIgnoreService.class);
+        var ready = new CountDownLatch(2);
+        var start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var one = pool.submit(() -> { ready.countDown(); start.await(); return ignores.ignore(id, first, null, "first", "test"); });
+            var two = pool.submit(() -> { ready.countDown(); start.await(); return ignores.ignore(id, second, null, "second", "test"); });
+            assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            assertThat(one.get(10, TimeUnit.SECONDS).status()).isEqualTo(200);
+            assertThat(two.get(10, TimeUnit.SECONDS).status()).isEqualTo(200);
+        }
+        assertThat(jdbc.queryForObject("SELECT status FROM cases WHERE id = ?", String.class, id)).isEqualTo("IGNORED");
+        assertThat(jdbc.queryForObject("SELECT version FROM cases WHERE id = ?", Long.class, id)).isEqualTo(2);
+        UUID weighted = newCase();
+        jdbc.update("INSERT INTO user_ignore_vote_weights (user_id, weight, configured_by) VALUES (?, 2, ?)", first, second);
+        var terminal = ignores.ignore(weighted, first, null, "weighted", "test");
+        jdbc.update("UPDATE user_ignore_vote_weights SET weight = 1 WHERE user_id = ?", first);
+        assertThat(ignores.ignore(weighted, first, null, "repeat-weighted", "test").body()).isEqualTo(terminal.body());
+        assertThat(jdbc.queryForObject("SELECT weight FROM case_ignore_votes WHERE case_id = ?", Integer.class, weighted)).isEqualTo(2);
+    }
+
+    @Test
     void waitingExpiryRemindsTheOwnerWithoutChangingWorkflowOrSendingACustomerMessage() {
         UUID id = newCase();
         UUID owner = newActor().id();

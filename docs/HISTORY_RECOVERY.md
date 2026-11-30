@@ -61,10 +61,26 @@ The existing Teams app client/tenant and `teams-client-secret` supply Graph
 application tokens. For standard channels, recovery needs the Graph team GUID:
 `channels.metadata_json.teamsTeamId`, or `channelData.team.aadGroupId` from a
 previous authenticated stored activity in that channel. It also needs a stored
-Bot Connector route from a previous activity to preserve existing outbound/file
-routing. Missing context is shown as `TEAMS_HISTORY_TEAM_CONTEXT_MISSING` or
-`TEAMS_HISTORY_BOT_ROUTE_MISSING`; receive a sandbox activity or repair the
-approved channel setup, then start another scan. Private/shared channels remain
+Bot Connector service reference from an authenticated activity in the selected
+team to preserve existing outbound/file routing. V61 stores this team-level
+reference atomically with authenticated intake, including installation and bot
+membership callbacks before any human message arrives. It also backfills only
+matching selected-team/tenant references from existing authenticated raw events.
+Recovery still constructs each channel/thread identity from that channel's Graph
+IDs; it never copies an installation channel's conversation ID into another channel.
+Removal invalidates the reference, delayed/duplicate older events cannot restore
+it, and a newer installation can restore it. The selected-team binding is checked
+and locked again while enqueueing recovery. No global Connector endpoint or route
+from another team/integration is guessed. Existing per-channel references remain
+available when no team-level installation state is known.
+
+Missing context is shown as `TEAMS_HISTORY_TEAM_CONTEXT_MISSING` or
+`TEAMS_HISTORY_BOT_ROUTE_MISSING`; check the selected team, app installation and
+public callback reception, receive a new authenticated installation activity if
+necessary, then start another scan. An observed removal reports
+`TEAMS_BOT_NOT_INSTALLED`, even if an old per-channel route remains. A changed team
+reports `TEAMS_TEAM_NOT_SELECTED`. Settings provides EN/PL repair guidance while
+retaining each exact code and incomplete status. Private/shared channels remain
 outside scope. Graph 403 is `TEAMS_HISTORY_HTTP_403`; repair RSC/installation
 consent before rerunning. Permissions and routes are never guessed.
 

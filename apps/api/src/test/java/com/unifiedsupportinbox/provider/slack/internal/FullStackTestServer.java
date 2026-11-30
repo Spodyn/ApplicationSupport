@@ -143,6 +143,16 @@ public final class FullStackTestServer {
                         input.path("name").asText(), com.unifiedsupportinbox.channel.ChannelGroupingStrategy.valueOf((String) channel.get("grouping_strategy")),
                         true, null, "{}"));
                 response = Map.of("id", renamed.id(), "name", renamed.name());
+            } else if (path.equals("/expire-snooze") && exchange.getRequestMethod().equals("POST")) {
+                // Disposable fixture clock adjustment only; the production worker performs expiry.
+                var input = JSON.readTree(exchange.getRequestBody());
+                UUID caseId = UUID.fromString(input.path("caseId").asText());
+                UUID userId = UUID.fromString(input.path("userId").asText());
+                int changed = fixtureDatabase.update("""
+                        UPDATE case_snoozes SET created_at = now() - interval '1 minute', until_at = now()
+                        WHERE case_id = ? AND user_id = ?
+                        """, caseId, userId);
+                response = Map.of("changed", changed);
             } else if (path.equals("/expire-deadline") && exchange.getRequestMethod().equals("POST")) {
                 var input = JSON.readTree(exchange.getRequestBody());
                 UUID caseId = UUID.fromString(input.path("caseId").asText());

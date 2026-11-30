@@ -83,6 +83,7 @@ class TeamsWebhookIntegrationTests {
         assertThat(post("{",token()).statusCode()).isEqualTo(400);
         assertThat(post(body.replace("\"id\":\"1\",",""),token()).statusCode()).isEqualTo(400);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM inbound_events",Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM teams_installation_routes",Integer.class)).isZero();
     }
     @Test void selectedTeamChangeBetweenVerificationAndPersistenceCannotStoreAnEvent() {
         UUID integration=jdbc.queryForObject("SELECT integration_id FROM teams_instance_binding",UUID.class);
@@ -90,5 +91,110 @@ class TeamsWebhookIntegrationTests {
         assertThatThrownBy(()->context.getBean(TeamsInboundDeliveryService.class).persistTeamAndWake(integration,UUID.fromString(TEAM),"stale",payload("stale","message","channel"),"stale"))
                 .isInstanceOf(com.unifiedsupportinbox.ApiProblemException.class);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM inbound_events",Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM teams_installation_routes",Integer.class)).isZero();
+    }
+
+    @Test void installationCallbackEnablesHistoryInAnotherDiscoveredChannelWithoutAHumanMessage() throws Exception {
+        UUID integration=jdbc.queryForObject("SELECT integration_id FROM teams_instance_binding",UUID.class);
+        var json=new tools.jackson.databind.ObjectMapper();
+        var installed=(tools.jackson.databind.node.ObjectNode)json.readTree(payload("installed","installationUpdate","general-channel"));
+        installed.put("action","add");
+        ((tools.jackson.databind.node.ObjectNode)installed.path("conversation")).put("conversationType","channel");
+        assertThat(post(json.writeValueAsString(installed),token()).statusCode()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM cases",Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM messages",Integer.class)).isZero();
+        UUID channel=jdbc.queryForObject("""
+                INSERT INTO channels(integration_id,external_channel_id,name,grouping_strategy,metadata_json)
+                VALUES (?,'support-test','Support test','TEAMS_ROOT_REPLIES',?::jsonb) RETURNING id
+                """,UUID.class,integration,"{\"teamsContextType\":\"standardChannel\",\"teamsTeamId\":\""+TEAM+"\"}");
+        var task=new com.unifiedsupportinbox.provider.HistoryRecoveryAdapter.Task(UUID.randomUUID(),UUID.randomUUID(),
+                integration,channel,"support-test","TEAMS","manual",null,Instant.now(),"",null,UUID.randomUUID(),
+                json.readTree("{\"teamsContextType\":\"standardChannel\",\"teamsTeamId\":\""+TEAM+"\"}"));
+        var message=json.readTree("""
+                {"id":"history-root","createdDateTime":"2026-11-19T12:00:01Z",
+                 "from":{"user":{"id":"test-human","displayName":"Test Human"}},
+                 "body":{"content":"Recovered before any live channel activity"}}
+                """);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM teams_conversation_routes",Integer.class)).isZero();
+        UUID recovered=context.getBean(TeamsHistoryRecoveryAdapter.class).enqueue(task,message);
+        String body=jdbc.queryForObject("SELECT payload_json::text FROM inbound_events WHERE id=?",String.class,recovered);
+        assertThat(json.readTree(body).path("serviceUrl").asText()).isEqualTo("https://smba.trafficmanager.net/emea/");
+        assertThat(json.readTree(body).path("channelData").path("channel").path("id").asText()).isEqualTo("support-test");
+        assertThat(json.readTree(body).path("conversation").path("id").asText()).isEqualTo("support-test;messageid=history-root");
+        assertThat(json.readTree(body).path("recipient").path("id").asText()).isEqualTo("28:"+CLIENT);
+        // A fresh repository instance reads the durable reference after a restart;
+        // it cannot borrow it for another integration or a changed selected team.
+        var restarted=new TeamsInstallationRouteStore(jdbc);
+        assertThat(restarted.find(integration,UUID.fromString(TEAM)).active()).isTrue();
+        assertThat(restarted.find(UUID.randomUUID(),UUID.fromString(TEAM))).isNull();
+        assertThat(context.getBean(TeamsHistoryRecoveryAdapter.class).enqueue(task,message)).isEqualTo(recovered);
+        jdbc.update("UPDATE teams_installation_routes SET service_url='https://attacker.example/'");
+        assertThatThrownBy(()->context.getBean(TeamsHistoryRecoveryAdapter.class).enqueue(task,message))
+                .isInstanceOfSatisfying(com.unifiedsupportinbox.provider.HistoryRecoveryAdapter.Unavailable.class,e->assertThat(e.code).isEqualTo("TEAMS_UNTRUSTED_SERVICE_URL"));
+        jdbc.update("UPDATE teams_installation_routes SET service_url='https://smba.trafficmanager.net/emea/'");
+        jdbc.update("INSERT INTO teams_conversation_routes(integration_id,external_channel_id,thread_key,connector_conversation_id,service_url,bot_id,context_type) VALUES (?,'support-test','history-root','support-test;messageid=history-root','https://smba.trafficmanager.net/emea/',?,'standardChannel')",integration,"28:"+CLIENT);
+        installed.put("id","uninstalled").put("action","remove").put("timestamp","2026-11-19T12:00:03Z");
+        assertThat(post(json.writeValueAsString(installed),token()).statusCode()).isEqualTo(200);
+        assertThatThrownBy(()->context.getBean(TeamsHistoryRecoveryAdapter.class).enqueue(task,message))
+                .isInstanceOfSatisfying(com.unifiedsupportinbox.provider.HistoryRecoveryAdapter.Unavailable.class,e->assertThat(e.code).isEqualTo("TEAMS_BOT_NOT_INSTALLED"));
+        jdbc.update("UPDATE teams_instance_binding SET team_id=?::uuid",UUID.randomUUID().toString());
+        assertThat(restarted.find(integration,UUID.fromString(TEAM))).isNull();
+        assertThatThrownBy(()->context.getBean(TeamsHistoryRecoveryAdapter.class).enqueue(task,message))
+                .isInstanceOf(com.unifiedsupportinbox.provider.HistoryRecoveryAdapter.Unavailable.class);
+    }
+
+    @Test void removalWinsOverDuplicateOrDelayedInstallationAndOnlyANewerInstallRestoresTheReference() throws Exception {
+        UUID integration=jdbc.queryForObject("SELECT integration_id FROM teams_instance_binding",UUID.class);
+        var json=new tools.jackson.databind.ObjectMapper();
+        var activity=(tools.jackson.databind.node.ObjectNode)json.readTree(payload("install","installationUpdate","general"));
+        ((tools.jackson.databind.node.ObjectNode)activity.path("conversation")).put("conversationType","channel");
+        activity.put("action","add-upgrade");
+        assertThat(post(json.writeValueAsString(activity),token()).statusCode()).isEqualTo(200);
+        var routes=new TeamsInstallationRouteStore(jdbc);
+        assertThat(routes.find(integration,UUID.fromString(TEAM)).active()).isTrue();
+        activity.put("id","remove").put("action","remove-upgrade").put("timestamp","2026-11-19T12:00:02Z");
+        assertThat(post(json.writeValueAsString(activity),token()).statusCode()).isEqualTo(200);
+        assertThat(routes.find(integration,UUID.fromString(TEAM)).active()).isFalse();
+        activity.put("id","delayed-install").put("action","add").put("timestamp","2026-11-19T12:00:01Z");
+        assertThat(post(json.writeValueAsString(activity),token()).statusCode()).isEqualTo(200);
+        assertThat(routes.find(integration,UUID.fromString(TEAM)).active()).isFalse();
+        activity.put("id","same-time-install").put("timestamp","2026-11-19T12:00:02Z");
+        assertThat(post(json.writeValueAsString(activity),token()).statusCode()).isEqualTo(200);
+        assertThat(routes.find(integration,UUID.fromString(TEAM)).active()).isFalse();
+        activity.put("id","reinstalled").put("timestamp","2026-11-19T12:00:03Z");
+        assertThat(post(json.writeValueAsString(activity),token()).statusCode()).isEqualTo(200);
+        assertThat(routes.find(integration,UUID.fromString(TEAM)).active()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM teams_installation_routes",Integer.class)).isOne();
+    }
+
+    @Test void authenticatedReferenceAndInboundWakeRollBackTogether() {
+        UUID integration=jdbc.queryForObject("SELECT integration_id FROM teams_instance_binding",UUID.class);
+        String activity=payload("rollback","installationUpdate","general").replace("\"type\":\"installationUpdate\"","\"type\":\"installationUpdate\",\"action\":\"add\"")
+                .replace("\"conversation\":{\"id\"","\"conversation\":{\"conversationType\":\"channel\",\"id\"");
+        new org.springframework.transaction.support.TransactionTemplate(context.getBean(org.springframework.transaction.PlatformTransactionManager.class))
+                .executeWithoutResult(tx->{
+                    context.getBean(TeamsInboundDeliveryService.class).persistTeamAndWake(integration,UUID.fromString(TEAM),"rollback",activity,"rollback");
+                    assertThat(jdbc.queryForObject("SELECT count(*) FROM teams_installation_routes",Integer.class)).isOne();
+                    tx.setRollbackOnly();
+                });
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM teams_installation_routes",Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM inbound_events",Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM outbox_events WHERE type='teams.inbound.received'",Integer.class)).isZero();
+    }
+
+    @Test void conversationMembershipOnlyChangesInstallationForTheBotItself() throws Exception {
+        UUID integration=jdbc.queryForObject("SELECT integration_id FROM teams_instance_binding",UUID.class);
+        var json=new tools.jackson.databind.ObjectMapper();
+        var activity=(tools.jackson.databind.node.ObjectNode)json.readTree(payload("member","conversationUpdate","general"));
+        ((tools.jackson.databind.node.ObjectNode)activity.path("conversation")).put("conversationType","channel");
+        activity.putArray("membersAdded").addObject().put("id","ordinary-user");
+        assertThat(post(json.writeValueAsString(activity),token()).statusCode()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM teams_installation_routes",Integer.class)).isZero();
+        activity.put("id","bot-added");activity.putArray("membersAdded").addObject().put("id","28:"+CLIENT);
+        assertThat(post(json.writeValueAsString(activity),token()).statusCode()).isEqualTo(200);
+        activity.remove("membersAdded");activity.put("id","bot-removed").put("timestamp","2026-11-19T12:00:01Z");
+        activity.putArray("membersRemoved").addObject().put("id",CLIENT);
+        assertThat(post(json.writeValueAsString(activity),token()).statusCode()).isEqualTo(200);
+        assertThat(new TeamsInstallationRouteStore(jdbc).find(integration,UUID.fromString(TEAM)).active()).isFalse();
     }
 }

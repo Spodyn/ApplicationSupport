@@ -104,12 +104,13 @@ class CaseDetailService {
                     enumValue(rs, "resolution_category"), instant(rs, "created_at"), instant(rs, "updated_at"),
                     instant(rs, "last_activity_at"), rs.getLong("version"), CaseResponseSla.read(rs, json), CaseOperationalDeadline.read(rs, json),
                     rs.getObject("response_policy_version", Long.class), json.readValue(rs.getString("response_history"), RESPONSE_HISTORY),
-                    rs.getObject("wall_seconds", Long.class), rs.getObject("working_seconds", Long.class));
+                    rs.getObject("wall_seconds", Long.class), rs.getObject("working_seconds", Long.class), actor.activeIgnoreVoter());
         }, userId, userId, caseId).stream().findFirst().orElseThrow(() -> ApiProblemException.notFound("Case was not found."));
     }
 
     private static List<String> availableActions(CaseStatus status, Actor actor, Set<CaseTransitionPolicy.Action> actions) {
         var names = new java.util.ArrayList<>(actions.stream().map(Enum::name).toList());
+        if (actor.activeIgnoreVoter()) names.remove("IGNORE");
         if (status == CaseStatus.RESOLVED && actor.active() && actor.role() == UserRole.ADMIN
                 && actor.permissions().contains("force_resolve")) names.add("REOPEN");
         names.sort(String::compareTo);
@@ -123,7 +124,8 @@ class CaseDetailService {
                            AND (u.valid_from IS NULL OR u.valid_from <= CURRENT_TIMESTAMP)
                            AND (u.valid_until IS NULL OR u.valid_until > CURRENT_TIMESTAMP) AS eligible,
                        u.role,
-                       EXISTS (SELECT 1 FROM case_ignore_votes v WHERE v.case_id = ? AND v.user_id = ?) AS voted
+                       EXISTS (SELECT 1 FROM case_ignore_votes v WHERE v.case_id = ? AND v.user_id = ?) AS voted,
+                       EXISTS (SELECT 1 FROM case_ignore_votes v WHERE v.case_id = ? AND v.user_id = ? AND v.active) AS active_vote
                 FROM users u WHERE u.id = ?
                 """, (rs, rowNum) -> {
             UserRole role = UserRole.valueOf(rs.getString("role"));
@@ -132,8 +134,8 @@ class CaseDetailService {
                     UNION
                     SELECT permission_code AS code FROM user_permissions WHERE user_id = ?
                     """, (permissionsRs, ignored) -> permissionsRs.getString("code"), role.name(), userId);
-            return new Actor(rs.getBoolean("eligible"), role, Set.copyOf(permissions), rs.getBoolean("voted"), userId);
-        }, caseId, userId, userId).stream().findFirst().orElseThrow(ApiProblemException::authenticationRequired);
+            return new Actor(rs.getBoolean("eligible"), role, Set.copyOf(permissions), rs.getBoolean("voted"), userId, rs.getBoolean("active_vote"));
+        }, caseId, userId, caseId, userId, userId).stream().findFirst().orElseThrow(ApiProblemException::authenticationRequired);
     }
 
     private static Sla sla(java.sql.ResultSet rs) throws java.sql.SQLException {
@@ -156,7 +158,7 @@ class CaseDetailService {
         return value == null ? null : CaseResolutionCategory.valueOf(value);
     }
 
-    private record Actor(boolean active, UserRole role, Set<String> permissions, boolean lifetimeIgnoreVoter, UUID id) {
+    private record Actor(boolean active, UserRole role, Set<String> permissions, boolean lifetimeIgnoreVoter, UUID id, boolean activeIgnoreVoter) {
         CaseTransitionPolicy.Actor policyActor() {
             return new CaseTransitionPolicy.Actor(id, active, role, permissions, lifetimeIgnoreVoter);
         }
@@ -167,7 +169,8 @@ class CaseDetailService {
             List<String> availableActions, Instant claimedAt, Instant waitingUntil, Instant resolvedAt, Instant ignoredAt,
             CaseResolutionCategory resolutionCategory, Instant createdAt, Instant updatedAt, Instant lastActivityAt, long version, CaseResponseSla responseSla,
             CaseOperationalDeadline operationalDeadline,
-            Long responsePolicyVersion, List<ResponseCycle> responseCycles, Long resolutionWallSeconds, Long resolutionWorkingSeconds) {}
+            Long responsePolicyVersion, List<ResponseCycle> responseCycles, Long resolutionWallSeconds, Long resolutionWorkingSeconds,
+            boolean currentUserHasActiveIgnoreVote) {}
     record ResponseCycle(UUID id, Instant startedAt, Instant warningAt, Instant dueAt, Instant endedAt,
                          String outcome, boolean breached) {}
     record Customer(UUID id, String name, String externalRef) {}
