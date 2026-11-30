@@ -98,3 +98,15 @@ test('nightly evidence preserves mandatory suites, zero retries and exact execut
     assert.match(source, /junit/)
   }
 })
+
+test('isolated browser runs cannot erase full-stack reports through a shared parent output directory', () => {
+  const browser = readFileSync(new URL('../../apps/web/playwright.config.ts', import.meta.url), 'utf8')
+  const fullstack = readFileSync(new URL('../../apps/web/playwright.fullstack.config.ts', import.meta.url), 'utf8')
+  assert.match(browser, /outputDir: "test-results\/browser"/)
+  assert.match(browser, /outputFolder: "playwright-report\/browser"/)
+  assert.match(fullstack, /test-results\/fullstack/)
+  assert.match(fullstack, /playwright-report\/fullstack/)
+  for (const source of [browser, fullstack]) {
+    assert.doesNotMatch(source, /outputDir: ['"]test-results['"]|outputFolder: ['"]playwright-report['"]/)
+  }
+})

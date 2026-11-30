@@ -45,7 +45,7 @@ RESOLVED / IGNORED + later customer message --> active or new linked NEW Case
 | Admin unassign | `ADMIN + reassign_cases` | `VERIFICATION` | none | `NEW` | null | preserve elapsed SLA; audit; unclaimed resumes |
 | Force resolve | `ADMIN + force_resolve` | any nonterminal | none | `RESOLVED` | previous owner if any, otherwise null | `forced=true`; admin actor only in audit; end timers/snoozes |
 | Undo resolution | `ADMIN + force_resolve` | `RESOLVED` | serialize with intake for the full provider context | return the active generation or reopen original as `NEW` | unchanged on redirect, otherwise none | audit, preserve previous SLA history and restart the unclaimed clock for an actual reopen |
-| Personal Snooze | any active viewer | any nonterminal | 5m-30d | status unchanged | unchanged | mark read for actor; private reminder; SLA unchanged |
+| Personal Snooze | any active viewer | any nonterminal | 1m-30d | status unchanged | unchanged | mark read for actor; private reminder; SLA unchanged |
 | Mark read | current user | any visible Case | frontend actually displayed content | status unchanged | unchanged | advance only current user's stable read cursor |
 
 ## 4. Ignore vote detailed semantics

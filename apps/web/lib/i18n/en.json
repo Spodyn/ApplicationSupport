@@ -253,6 +253,22 @@
     "Message mutation awaiting confirmation": "Message mutation awaiting confirmation",
     "Ta wiadomość nie ma edytowalnego zasobu tekstowego.": "This message has no editable text resource.",
     "Wybierz integrację": "Choose an integration",
+    "1 minuta": "1 minute",
+    "5 minut": "5 minutes",
+    "15 minut": "15 minutes",
+    "30 minut": "30 minutes",
+    "W przyszłym tygodniu": "Next week",
+    "Własna data i godzina": "Custom date and time",
+    "Czas odłożenia": "Snooze duration",
+    "Odłożenie musi trwać od 1 minuty do 30 dni.": "Snooze must last from 1 minute to 30 days.",
+    "Ustaw wszystkie dni na Cały dzień (24/7)": "Set all days to All day (24/7)",
+    "Tryb dnia": "Day mode",
+    "{{value0}}: tryb dnia": "{{value0}}: day mode",
+    "Własne godziny pracy": "Custom working hours",
+    "Cały dzień": "All day",
+    "{{value0}}: początek": "{{value0}}: start",
+    "{{value0}}: koniec": "{{value0}}: end",
+    "Zamknięte": "Closed",
     "Brak uwierzytelnionej trasy bota dla wybranego zespołu Teams. Sprawdź instalację aplikacji i publiczny callback; po odebraniu zdarzenia instalacji uruchom resync ponownie.": "No authenticated bot route is available for the selected Teams team. Check app installation and the public callback; after receiving an installation event, run resync again.",
     "Bot został usunięty z wybranego zespołu Teams. Zainstaluj ponownie aplikację z wymaganymi uprawnieniami RSC, potwierdź odbiór zdarzenia instalacji i uruchom resync ponownie.": "The bot was removed from the selected Teams team. Reinstall the app with the required RSC permissions, confirm reception of an installation event and run resync again.",
     "Kanał nie należy do wybranego zespołu Teams. Sprawdź wybór zespołu i odśwież listę kanałów.": "The channel does not belong to the selected Teams team. Check the team selection and refresh the channel list."
@@ -470,7 +486,8 @@
     "Ponów załączniki Teams": "Retry Teams attachments",
     "Zaplanowano ponowienie transferu plików Teams.": "Teams file transfer retries have been scheduled.",
     "Liczba zadań: {{count}}": "Scheduled jobs: {{count}}",
-    "Nie udało się ponowić załączników Teams.": "Could not retry Teams attachments."
+    "Nie udało się ponowić załączników Teams.": "Could not retry Teams attachments.",
+    "Głos oddany": "Vote recorded"
   },
   "settings": {
     "Ogólne": "General",

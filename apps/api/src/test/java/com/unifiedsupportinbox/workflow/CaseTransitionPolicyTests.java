@@ -185,13 +185,13 @@ class CaseTransitionPolicyTests {
 
     @Test
     void snoozeIsPersonalBoundedAndDoesNotChangeWorkflow() {
-        for (Duration duration : new Duration[] {Duration.ofMinutes(5), Duration.ofDays(30)}) {
+        for (Duration duration : new Duration[] {Duration.ofMinutes(1), Duration.ofMinutes(5), Duration.ofDays(30)}) {
             Decision result = policy.decide(state(VERIFICATION), TARGET, SNOOZE,
                     new Input(null, 0, 1, false, false, duration));
             assertThat(result.state()).isEqualTo(state(VERIFICATION));
             assertThat(result.effects()).containsExactlyInAnyOrder(MARK_ACTOR_READ, SCHEDULE_PERSONAL_REMINDER);
         }
-        for (Duration duration : new Duration[] {null, Duration.ofMinutes(5).minusNanos(1), Duration.ofDays(30).plusNanos(1)}) {
+        for (Duration duration : new Duration[] {null, Duration.ofMinutes(1).minusNanos(1), Duration.ofDays(30).plusNanos(1)}) {
             assertProblem(() -> policy.decide(state(NEW), USER, SNOOZE,
                     new Input(null, 0, 1, false, false, duration)), ApiProblemCode.VALIDATION_FAILED);
         }

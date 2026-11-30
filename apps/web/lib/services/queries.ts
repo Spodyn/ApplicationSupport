@@ -13,6 +13,7 @@ import type {
   InboxSendInput,
   InboxInternalNoteInput,
   InboxMessageMutationInput,
+  InboxSnoozeInput,
 } from "./inbox"
 import type {
   AdministrationSettings,
@@ -311,8 +312,8 @@ export function useInboxWorkflow(caseId?: string) {
     onSuccess: invalidateConversation,
   })
   const snooze = useMutation({
-    mutationFn: (until: string) =>
-      serviceRegistry.inbox.snooze(requireCaseId(), until),
+    mutationFn: (input: InboxSnoozeInput) =>
+      serviceRegistry.inbox.snooze(requireCaseId(), input),
     onSuccess: invalidateConversation,
   })
   const cancelSnooze = useMutation({
