@@ -2719,7 +2719,7 @@
       "feature": "Bulk Case workflow composition",
       "status": "IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "Visible Bulk Actions mode, bounded sequential batches, per-Case authorization, partial outcomes, refresh recovery and audit/realtime",
+      "expected": "Visible Bulk Actions mode, bounded sequential batches, per-Case authorization, partial outcomes, refresh recovery and audit/realtime; readable light/dark button states and keyboard focus",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseBulkServiceTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseBulkServiceIntegrationTests.java",
@@ -2745,7 +2745,7 @@
         },
         "boundary": {
           "id": "BULK-BOUNDARY",
-          "expected": "1000 limit, filter/platform changes and lost-response replay"
+          "expected": "1000 limit, filter/platform changes and lost-response replay; computed contrast >=4.5 in default/hover/focus/active/disabled/loading states"
         }
       },
       "testIdentifiers": [
