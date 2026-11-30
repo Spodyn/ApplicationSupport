@@ -339,3 +339,7 @@ Jira and external lease/heartbeat attestations do not block owner-approved stagi
 ## Teams conversation modes — owner request 2026-11-29
 
 Teams standard channels support Thread-based (unchanged default) or opt-in Channel-based: one active Case across all roots/replies, top-level support posts, terminal-generation linking and no delayed-event reopen. Integration default and per-channel inheritance/override are protected administrative settings. Existing history is never merged. This owner-approved request supersedes the former mandatory root-only standard-channel grouping. Selected-team scope, permissions, Slack and SLA semantics remain unchanged. See [the mode and rollout contract](TEAMS_CONVERSATION_MODES.md).
+
+## Owner-approved interface redesign and personalization (2026-11-30)
+
+The owner's design handoff replaces the earlier visual baseline. Every authenticated account can choose Violet Aura or Azure Precision, each in light or dark, under Settings → Personalization; the choice is stored per account and defaults to Violet Aura dark, preserving explicit earlier light/dark choices. Settings is therefore reachable by USER accounts for personal sections only, with no change to administrative permissions. Statistics gain CSV/XLSX export of already-visible data and two additional filters, and the Direct Messages list shows each conversation's latest message to its participants. CaseStatus, workflow, SLA definitions, roles, permissions and provider scope are unchanged. See [APPEARANCE.md](APPEARANCE.md).

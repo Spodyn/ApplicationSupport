@@ -2,23 +2,23 @@
 
 import { userError } from "@/lib/i18n/errors"
 import { useT } from "@/lib/i18n/provider"
-import { useCallback, useMemo, useState, type FormEvent, type ReactNode } from "react"
+import { useCallback, useMemo, useState, type CSSProperties, type FormEvent, type ReactNode } from "react"
 import {
-  MoreHorizontal,
-  CheckCircle2,
+  Inbox,
   KeyRound,
-  MailPlus,
-  Pencil,
+  Mail,
+  MoreHorizontal,
   Plus,
   RefreshCw,
+  Settings2,
   ShieldCheck,
-  Trash2,
-  UserX,
+  Unplug,
   Users,
+  X,
+  type LucideIcon,
 } from "lucide-react"
 import { PageHeader } from "@/components/layout/page-header"
 import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
@@ -48,13 +48,13 @@ import {
 import { DataTable, type DataTableColumn } from "@/components/design-system/data-table"
 import {
   ALL_VALUE,
-  FilterBar,
   FilterSelect,
   SearchFilter,
 } from "@/components/design-system/filter-bar"
 import { ConfirmDialog } from "@/components/design-system/confirm-dialog"
 import { EmptyState, ErrorState } from "@/components/design-system/data-states"
-import { UserAvatar } from "@/components/design-system/user-avatar"
+import { InitialsAvatar } from "@/components/design-system/initials-avatar"
+import { userPresenceLabels } from "@/lib/domain/labels"
 import { notify } from "@/components/design-system/notify"
 import {
   allAdministrationPermissions,
@@ -67,11 +67,13 @@ import type {
   AdministrationUser,
   AdministrationUserInput,
 } from "@/lib/domain/administration"
-import { formatDate, formatDateTime } from "@/lib/format"
+import { formatDateTime } from "@/lib/format"
+import { locale } from "@/lib/i18n/catalog"
 import {
   useAdministrationUserActions,
   useAdministrationUsers,
   useCurrentAdministrationUser,
+  useCurrentUser,
 } from "@/lib/services/queries"
 
 const roleLabels: Record<AdministrationRole, string> = {
@@ -116,6 +118,7 @@ export default function UsersRoute() {
   const usersQuery = useAdministrationUsers(query)
   const currentAdministrationUserQuery = useCurrentAdministrationUser()
   const actions = useAdministrationUserActions()
+  const currentUserId = useCurrentUser().data?.id
   const users = usersQuery.data ?? []
   const canManageUsers = actions.supported && hasAdministrationPermission(
     currentAdministrationUserQuery.data,
@@ -152,11 +155,13 @@ export default function UsersRoute() {
         header: t("Użytkownik"),
         className: "min-w-64",
         cell: (user) => (
-          <div className="flex items-center gap-3">
-            <UserAvatar user={user} showPresence />
+          <div className="flex items-center gap-[11px]">
+            <InitialsAvatar name={user.fullName} seed={user.id} size={34} tone={user.id === currentUserId ? "me" : "color"}
+              presence={user.presence} presenceLabel={t("Obecność: {{value0}}", { value0: t(userPresenceLabels[user.presence]) })}
+              style={{ "--usi-pres-border": "var(--usi-card)" } as CSSProperties} />
             <div className="min-w-0">
-              <p className="truncate font-medium">{user.fullName}</p>
-              <p className="truncate text-xs text-muted-foreground">{user.email}</p>
+              <p className="truncate font-semibold">{user.fullName}{user.id === currentUserId && <span className="text-xs font-normal text-muted-foreground"> · {t("to Ty")}</span>}</p>
+              <p className="truncate text-[12.5px] text-muted-foreground">{user.email}</p>
             </div>
           </div>
         ),
@@ -165,38 +170,30 @@ export default function UsersRoute() {
         id: "role",
         header: t("Rola"),
         cell: (user) => (
-          <Badge variant={user.role === "ADMIN" ? "default" : "secondary"}>
-            {user.role === "ADMIN" && <ShieldCheck />}
+          <span className={user.role === "ADMIN" ? "usi-chip usi-c-vi" : "usi-chip usi-c-pa"}>
+            {user.role === "ADMIN" && <ShieldCheck aria-hidden="true" className="size-[13px]" strokeWidth={2} />}
             {t(roleLabels[user.role])}
-          </Badge>
+          </span>
         ),
       },
       {
         id: "active",
         header: t("Status"),
         cell: (user) => (
-          <Badge
-            variant="secondary"
-            className={
-              user.active
-                ? "border-transparent bg-success/10 text-success"
-                : "border-transparent text-muted-foreground"
-            }
-          >
-            {user.active ? <CheckCircle2 /> : <UserX />}
+          <span className={user.active ? "usi-chip usi-c-ok" : "usi-chip usi-c-pa"}>
             {user.active ? t("Aktywny") : t("Nieaktywny")}
-          </Badge>
+          </span>
         ),
       },
       {
         id: "validity",
         header: t("Okres ważności"),
-        className: "min-w-40 text-xs",
+        className: "min-w-40",
         cell: (user) => (
           <div>
-            <p>{user.validFrom ? t("od {{date}}", { date: formatDate(user.validFrom) }) : t("bez daty początkowej")}</p>
-            <p className="text-muted-foreground">
-              {user.validUntil ? t("do {{date}}", { date: formatDate(user.validUntil) }) : t("bezterminowo")}
+            <p>{user.validFrom ? t("od {{date}}", { date: shortDate(user.validFrom) }) : t("bez daty początkowej")}</p>
+            <p className="text-xs text-muted-foreground">
+              {user.validUntil ? t("do {{date}}", { date: shortDate(user.validUntil) }) : t("bezterminowo")}
             </p>
           </div>
         ),
@@ -204,34 +201,34 @@ export default function UsersRoute() {
       {
         id: "cases",
         header: t("Aktywne case’y"),
-        align: "center",
-        cell: (user) => <span className="font-medium tabular-nums">{user.activeAssignedCases}</span>,
+        align: "end",
+        cell: (user) => <span className="usi-mono-p font-semibold tabular-nums">{user.activeAssignedCases}</span>,
       },
       {
         id: "login",
         header: t("Ostatnie logowanie"),
-        className: "min-w-40 text-xs text-muted-foreground",
+        className: "min-w-40 text-muted-foreground usi-mono-p",
         cell: (user) => user.lastLoginAt ? formatDateTime(user.lastLoginAt) : t("Jeszcze nigdy"),
       },
       {
         id: "actions",
-        header: <span className="sr-only">{t("Akcje")}</span>,
+        header: t("Akcje"),
         align: "end",
         cell: (user) => (
           <DropdownMenu>
             <DropdownMenuTrigger
-              render={<Button variant="ghost" size="icon-sm" aria-label={t("Akcje dla {{value0}}", { value0: user.fullName })} />}
+              render={<Button variant="ghost" size="icon-sm" className="text-muted-foreground aria-expanded:border-line2 aria-expanded:bg-card" aria-label={t("Akcje dla {{value0}}", { value0: user.fullName })} />}
             >
               <MoreHorizontal />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44">
+            <DropdownMenuContent align="end" className="w-[230px] p-1.5">
               <DropdownMenuItem disabled={!canManageUsers} onClick={() => openEdit(user)}>
-                <Pencil /> {t("Edytuj")} </DropdownMenuItem>
+                <Settings2 /> {t("Edytuj")} </DropdownMenuItem>
               <DropdownMenuItem
                 disabled={!canManageUsers}
                 onClick={() => void issueCredential(user, "invitation")}
               >
-                <MailPlus /> {t("Wygeneruj zaproszenie")} </DropdownMenuItem>
+                <Mail /> {t("Wygeneruj zaproszenie")} </DropdownMenuItem>
               <DropdownMenuItem
                 disabled={!canManageUsers}
                 onClick={() => void issueCredential(user, "reset")}
@@ -239,23 +236,22 @@ export default function UsersRoute() {
                 <KeyRound /> {t("Resetuj hasło")} </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
-                variant="destructive"
                 disabled={!user.active || !canManageUsers}
                 onClick={() => setDeactivatedUser(user)}
               >
-                <UserX /> {t("Dezaktywuj")} </DropdownMenuItem>
+                <Unplug /> {t("Dezaktywuj")} </DropdownMenuItem>
               <DropdownMenuItem
                 variant="destructive"
                 disabled={!canManageUsers || user.id === currentAdministrationUserQuery.data?.id}
                 onClick={() => setDeletedUser(user)}
               >
-                <Trash2 /> {t("Usuń użytkownika")} </DropdownMenuItem>
+                <X /> {t("Usuń użytkownika")} </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         ),
       },
     ],
-    [canManageUsers, currentAdministrationUserQuery.data?.id, issueCredential, t],
+    [canManageUsers, currentAdministrationUserQuery.data?.id, currentUserId, issueCredential, t],
   )
 
   const activeCount = users.filter((user) => user.active).length
@@ -312,50 +308,48 @@ export default function UsersRoute() {
         }
       />
 
-      <main className="min-h-0 flex-1 overflow-y-auto bg-muted/20">
-        <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-4 p-4 md:p-6">
-          <section className="grid gap-2 sm:grid-cols-3" aria-label={t("Podsumowanie użytkowników")}>
-            <Metric label={t("Aktywne konta")} value={activeCount} />
-            <Metric label={t("Administratorzy")} value={adminCount} />
-            <Metric label={t("Przypisane aktywne case’y")} value={assignedCount} />
+      <main className="usi-scroll min-h-0 flex-1 overflow-y-auto bg-background">
+        <div className="flex w-full flex-col gap-4 p-3 md:px-7 md:py-5">
+          <section className="grid gap-3 sm:grid-cols-3" aria-label={t("Podsumowanie użytkowników")}>
+            <Metric icon={Users} label={t("Aktywne konta")} value={activeCount} />
+            <Metric icon={ShieldCheck} label={t("Administratorzy")} value={adminCount} />
+            <Metric icon={Inbox} label={t("Przypisane aktywne case’y")} value={assignedCount} />
           </section>
 
-          <div className="flex flex-col gap-3">
-            <div className="rounded-lg border bg-card p-3">
-              <FilterBar>
-                <SearchFilter value={search} onChange={setSearch} placeholder={t("Szukaj po nazwie lub e-mailu…")} />
-                <FilterSelect
-                  value={role}
-                  onChange={setRole}
-                  placeholder={t("Rola")}
-                  allLabel={t("Wszystkie role")}
-                  options={[
-                    { value: "USER", label: t("Użytkownik") },
-                    { value: "ADMIN", label: t("Administrator") },
-                  ]}
-                />
-                <FilterSelect
-                  value={active}
-                  onChange={setActive}
-                  placeholder={t("Status")}
-                  allLabel={t("Wszystkie statusy")}
-                  options={[
-                    { value: "active", label: t("Aktywni") },
-                    { value: "inactive", label: t("Nieaktywni") },
-                  ]}
-                />
-                {(search || role !== ALL_VALUE || active !== ALL_VALUE) && (
-                  <Button variant="ghost" size="sm" onClick={resetFilters}>{t("Wyczyść filtry")}</Button>
-                )}
-              </FilterBar>
+          <div className="usi-card overflow-hidden">
+            <div className="flex flex-wrap items-center gap-2 border-b border-border px-3.5 py-3">
+              <SearchFilter value={search} onChange={setSearch} placeholder={t("Szukaj po nazwie lub e-mailu…")} className="sm:w-80" />
+              <FilterSelect
+                value={role}
+                onChange={setRole}
+                placeholder={t("Rola")}
+                allLabel={t("Wszystkie role")}
+                options={[
+                  { value: "USER", label: t("Użytkownik") },
+                  { value: "ADMIN", label: t("Administrator") },
+                ]}
+              />
+              <FilterSelect
+                value={active}
+                onChange={setActive}
+                placeholder={t("Status")}
+                allLabel={t("Wszystkie statusy")}
+                options={[
+                  { value: "active", label: t("Aktywni") },
+                  { value: "inactive", label: t("Nieaktywni") },
+                ]}
+              />
+              {(search || role !== ALL_VALUE || active !== ALL_VALUE) && (
+                <Button variant="ghost" size="sm" onClick={resetFilters}>{t("Wyczyść filtry")}</Button>
+              )}
+              {usersQuery.isSuccess && <span className="ml-auto text-[12.5px] text-muted-foreground">{t("Liczba użytkowników: {{count}}", { count: users.length })}</span>}
             </div>
 
             {usersQuery.isError || currentAdministrationUserQuery.isError ? (
-              <div className="rounded-lg border bg-card">
-                <ErrorState onRetry={() => { void usersQuery.refetch(); void currentAdministrationUserQuery.refetch() }} />
-              </div>
+              <ErrorState onRetry={() => { void usersQuery.refetch(); void currentAdministrationUserQuery.refetch() }} />
             ) : (
               <DataTable
+                className="!rounded-none !border-0 [&_tbody_tr:last-child_td]:border-0"
                 columns={columns}
                 data={users}
                 getRowId={(user) => user.id}
@@ -574,13 +568,23 @@ function Field({ label, required, children }: { label: string; required?: boolea
   )
 }
 
-function Metric({ label, value }: { label: string; value: number }) {
+function Metric({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: number }) {
   return (
-    <div className="rounded-lg border bg-card px-4 py-3">
-      <p className="text-2xl font-semibold tabular-nums">{value}</p>
-      <p className="text-xs text-muted-foreground">{label}</p>
+    <div className="usi-card flex items-center gap-3.5 px-[18px] py-4">
+      <span aria-hidden="true" className="grid size-[38px] shrink-0 place-items-center rounded-[var(--usi-r)] bg-soft text-softink">
+        <Icon className="size-[18px]" strokeWidth={1.8} />
+      </span>
+      <div className="min-w-0">
+        <p className="usi-mono-p text-2xl font-bold leading-[1.1] tabular-nums">{value}</p>
+        <p className="text-[12.5px] text-muted-foreground">{label}</p>
+      </div>
     </div>
   )
+}
+
+/** Calendar dates are shown in the day they were entered, independent of the viewer's zone. */
+function shortDate(value: string) {
+  return new Intl.DateTimeFormat(locale(), { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${value.slice(0, 10)}T12:00:00Z`))
 }
 
 function getErrorMessage(error: unknown) {

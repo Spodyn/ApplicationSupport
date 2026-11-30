@@ -96,17 +96,17 @@ export function BulkCaseToolbar({ active, selected, references, clear, children,
   }
   return <>
     {pending && !action && (
-      <Button size="sm" variant="outline" className="mx-4 mb-2 self-start" onClick={() => setAction(pending.action)}>
+      <Button size="sm" variant="outline" className="mx-3.5 mb-2 self-start" onClick={() => setAction(pending.action)}>
         {t("Odzyskaj wynik operacji zbiorczej")}
       </Button>
     )}
-    {active && <div role="group" aria-label={t("Operacje zbiorcze")} className="bulk-case-toolbar mx-4 mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-violet-500/30 bg-[#151d32] p-3">
-      <span className="w-full text-xs" aria-live="polite">{t("Zaznaczono:")} {selected.length}</span>
+    {active && <div role="group" aria-label={t("Operacje zbiorcze")} className="bulk-case-toolbar mx-3.5 mb-2.5 flex flex-wrap items-center gap-1.5 rounded-[var(--usi-r)] border border-softbd bg-card p-2.5">
+      <span className="w-full text-xs font-semibold" aria-live="polite">{t("Zaznaczono:")} {selected.length}</span>
       {children}
       {actions.filter((value) => value !== "ASSIGN" || (user.data?.role === "admin" && user.data.effectivePermissions.includes("reassign_cases"))).map((value) => <Button key={value} size="sm" variant="outline" onClick={() => open(value)} disabled={Boolean(pending) || selected.length === 0}>{labels[value]}</Button>)}
       <Button size="sm" variant="ghost" onClick={clear} disabled={mutation.isPending || selected.length === 0}>{t("Wyczyść zaznaczenie")}</Button>
     </div>}
-    {results.length > 0 && <details className="mx-4 mb-3 rounded-lg border border-white/10 p-2 text-xs" open>
+    {results.length > 0 && <details className="mx-3.5 mb-2.5 rounded-[var(--usi-r)] border border-border bg-card p-2.5 text-xs" open>
       <summary role="status">{t("Wynik: wykonano: {{succeeded}}; pominięto: {{skipped}}; błędy: {{failed}}", { succeeded: results.filter((item) => item.status === "SUCCEEDED").length, skipped: results.filter((item) => item.status === "SKIPPED").length, failed: results.filter((item) => item.status === "FAILED").length })}</summary>
       <p className="mt-2">{t("Zaznaczone sprawy:")} {results.length}</p>
       <ul className="mt-2 max-h-32 overflow-auto">{results.map((item) => <li key={item.caseId} className="break-all">{references.get(item.caseId) ?? item.caseId}: {t(item.status)}{item.status !== "SUCCEEDED" && <> · {t(bulkReason(item.code))} ({item.code})</>}</li>)}</ul>
@@ -118,7 +118,7 @@ export function BulkCaseToolbar({ active, selected, references, clear, children,
         </DialogHeader>
         {action === "IGNORE" && <p className="text-sm">{t("To oddaje Twój głos ignorowania. Po oddaniu głosu nie możesz przejąć tej sprawy ani na nią odpowiedzieć.")}</p>}
         {action === "RESOLVE" && <p className="text-sm">{t("Rozwiązane sprawy są zakończone i nie można ich ponownie otworzyć. Rozwiązanie dotyczy tylko spraw, których jesteś właścicielem.")}</p>}
-        {action === "ASSIGN" && <label className="grid gap-2 text-sm">{t("Agent")}<select aria-label={t("Agent")} value={target} disabled={Boolean(pending)} onChange={(event) => setTarget(event.target.value)} className="rounded-md border bg-background p-2"><option value="">{t("Wybierz agenta")}</option>{assignees.data?.filter((agent) => agent.eligible).map((agent) => <option key={agent.id} value={agent.id}>{agent.displayName}</option>)}</select></label>}
+        {action === "ASSIGN" && <label className="grid gap-2 text-sm">{t("Agent")}<select aria-label={t("Agent")} value={target} disabled={Boolean(pending)} onChange={(event) => setTarget(event.target.value)} className="usi-textarea !h-9 !py-1.5"><option value="">{t("Wybierz agenta")}</option>{assignees.data?.filter((agent) => agent.eligible).map((agent) => <option key={agent.id} value={agent.id}>{agent.displayName}</option>)}</select></label>}
         {assignees.isError && action === "ASSIGN" && <p role="alert">{t("Nie udało się wczytać agentów.")}</p>}
         {error && <p role="alert">{t("Nie otrzymano pełnego wyniku. Ponów tę samą operację, aby bezpiecznie odzyskać wyniki.")}</p>}
         <div className="flex justify-end gap-2"><Button variant="outline" disabled={mutation.isPending} onClick={() => setAction(null)}>{t(pending ? "Zamknij" : "Anuluj")}</Button><Button disabled={mutation.isPending || (action === "ASSIGN" && !target)} onClick={() => void submit()}>{mutation.isPending ? t("Zapisywanie…") : error ? t("Ponów") : t("Zatwierdź")}</Button></div>

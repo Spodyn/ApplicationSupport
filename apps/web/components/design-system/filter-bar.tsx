@@ -106,7 +106,9 @@ export function FilterSelect({
       onValueChange={(next) => onChange(String(next))}
     >
       <SelectTrigger className={cn("h-8 w-full sm:w-44", className)} aria-label={t(placeholder)}>
-        <SelectValue placeholder={t(placeholder)} />
+        <SelectValue placeholder={t(placeholder)}>
+          {value === ALL_VALUE ? t(allLabel) : options.find((option) => option.value === value)?.label ?? t(allLabel)}
+        </SelectValue>
       </SelectTrigger>
       <SelectContent>
         <SelectItem value={ALL_VALUE}>{t(allLabel)}</SelectItem>

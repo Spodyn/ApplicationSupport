@@ -42,7 +42,7 @@ export function UserAvatar({
   return (
     <Avatar size={size} className={className}>
       {user.avatarUrl && <AvatarImage src={user.avatarUrl} alt={user.fullName} />}
-      <AvatarFallback className="bg-accent font-medium text-accent-foreground">
+      <AvatarFallback className="bg-soft font-semibold text-softink">
         {initials(user.fullName)}
       </AvatarFallback>
       {showPresence && (

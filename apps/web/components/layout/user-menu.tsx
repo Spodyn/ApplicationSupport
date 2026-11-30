@@ -4,10 +4,12 @@ import { useT } from "@/lib/i18n/provider"
 import { useState, useSyncExternalStore } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useTheme } from "next-themes"
+import { useAccountAppearance } from "@/components/appearance/account-appearance"
 import {
   ChevronDown,
   LogOut,
   Moon,
+  Palette,
   RefreshCw,
   Settings,
   Sun,
@@ -55,6 +57,7 @@ export function UserMenu({
   const queryClient = useQueryClient()
   const logout = useLogout()
   const { resolvedTheme, setTheme } = useTheme()
+  const account = useAccountAppearance()
   const { data: user } = useCurrentUser()
   const mounted = useSyncExternalStore(subscribe, getClientSnapshot, getServerSnapshot)
   const [refreshing, setRefreshing] = useState(false)
@@ -96,7 +99,7 @@ export function UserMenu({
         size="icon-lg"
         disabled
         aria-label={t("Wczytywanie profilu")}
-        className={variant === "rail" ? "mb-2 text-sidebar-foreground" : undefined}
+        className={variant === "rail" ? "size-[42px] rounded-full text-muted-foreground" : undefined}
       >
         <User />
       </Button>
@@ -108,17 +111,14 @@ export function UserMenu({
       <DropdownMenuTrigger
         render={
           variant === "rail" ? (
-            <Button
-              variant="ghost"
-              size="icon-lg"
-              className="mb-2 size-[54px] rounded-full border-0 bg-transparent p-0 text-white shadow-none hover:bg-white/[0.04] hover:text-white"
+            <button
+              type="button"
+              className="usi-profile"
               aria-label={t("Otwórz menu profilu: {{value0}}", { value0: user.fullName })}
             >
-              <span className="relative grid size-[51px] place-items-center rounded-full bg-[linear-gradient(145deg,#6231e6,#3d159f)] text-[17px] font-medium text-white">
-                {user.fullName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toLocaleUpperCase("pl")}
-                <span className="absolute bottom-0 right-0 size-[13px] rounded-full border-[3px] border-[#08111f] bg-emerald-400" />
-              </span>
-            </Button>
+              {user.fullName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toLocaleUpperCase("pl")}
+              <span aria-hidden="true" className="usi-pres" data-presence={user.presence} />
+            </button>
           ) : (
             <Button variant="ghost" size="sm" className="h-11 gap-2 px-1.5">
               <UserAvatar user={user} size="default" showPresence />
@@ -162,7 +162,11 @@ export function UserMenu({
             {refreshing ? t("Odświeżanie…") : t("Odśwież dane")}
           </DropdownMenuItem>
           <DropdownMenuItem
-            onClick={() => setTheme(isDark ? "light" : "dark")}
+            onClick={() => {
+              const mode = isDark ? "light" : "dark"
+              if (account) account.select({ mode })
+              else setTheme(mode)
+            }}
             className="min-h-9 px-2"
           >
             {isDark ? <Sun /> : <Moon />}
@@ -185,6 +189,10 @@ export function UserMenu({
             </DropdownMenuRadioGroup>
           </DropdownMenuSubContent>
         </DropdownMenuSub>
+        <DropdownMenuItem onClick={() => goTo("/settings?tab=personalization")} className="min-h-9 px-2">
+          <Palette />
+          {t("Personalizacja")}
+        </DropdownMenuItem>
         <DropdownMenuItem onClick={() => goTo("/preferences")} className="min-h-9 px-2">
           <Settings />
           {t("Preferencje skrzynki")}

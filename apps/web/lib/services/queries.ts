@@ -1,8 +1,9 @@
 "use client"
 
 import { translate as t } from "@/lib/i18n/catalog"
-import { queryOptions, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
+import { queryOptions, useInfiniteQuery, useIsMutating, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { InboxMode } from "./inbox-preferences"
+import type { AccountAppearance, Appearance } from "@/lib/domain/appearance"
 import { useRealtimeCase } from "@/lib/realtime/realtime-context"
 import { serviceRegistry } from "./registry"
 import { collectMatchingCaseIds } from "./bulk-selection"
@@ -44,6 +45,7 @@ export const queryKeys = {
   directRecipients: (accountId: string, search: string) => ["direct-recipients", accountId, search] as const,
   currentUser: () => ["current-user"] as const,
   inboxPreferences: (accountId: string) => ["inbox-preferences", accountId] as const,
+  appearance: (accountId: string) => ["appearance-preferences", accountId] as const,
   inboxCases: (query?: InboxListQuery) => query
     ? ["support-inbox", "cases", query] as const
     : ["support-inbox", "cases"] as const,
@@ -97,6 +99,49 @@ export function useSaveInboxPreferences(accountId: string) {
   })
 }
 
+export function useAppearancePreference(accountId: string) {
+  return useQuery({
+    queryKey: queryKeys.appearance(accountId),
+    queryFn: () => serviceRegistry.appearance.get(),
+    // Startup waits for this answer, so a failure falls back to the local choice at once.
+    retry: false,
+    refetchInterval: 60_000,
+  })
+}
+
+const appearanceMutationKey = (accountId: string) => ["save-appearance", accountId] as const
+
+export function useIsSavingAppearance(accountId: string) {
+  return useIsMutating({ mutationKey: appearanceMutationKey(accountId) }) > 0
+}
+
+/** Saves run one at a time so the last choice always reaches the server last. */
+export function useSaveAppearancePreference(accountId: string) {
+  const client = useQueryClient()
+  const key = queryKeys.appearance(accountId)
+  return useMutation({
+    mutationKey: appearanceMutationKey(accountId),
+    scope: { id: `appearance:${accountId}` },
+    mutationFn: (appearance: Appearance) => serviceRegistry.appearance.save(appearance),
+    onMutate: (appearance) => {
+      void client.cancelQueries({ queryKey: key })
+      const previous = client.getQueryData<AccountAppearance>(key)
+      client.setQueryData<AccountAppearance>(key, { ...appearance, saved: true })
+      return { previous }
+    },
+    onError: (_error, _appearance, context) => {
+      if (client.isMutating({ mutationKey: appearanceMutationKey(accountId) }) === 1) {
+        client.setQueryData(key, context?.previous)
+      }
+    },
+    onSettled: () => {
+      if (client.isMutating({ mutationKey: appearanceMutationKey(accountId) }) === 1) {
+        void client.invalidateQueries({ queryKey: key })
+      }
+    },
+  })
+}
+
 export function useInboxPlatformCounts(providers: NonNullable<InboxListQuery["provider"]>[], query: InboxListQuery) {
   return useQueries({ queries: providers.map((provider) => queryOptions({
     // Same REST scope and counters as the list; one row bounds inactive-platform traffic.
@@ -114,6 +159,34 @@ export function useDirectConversations(accountId: string, search: string) {
     getNextPageParam: (page) => page.nextCursor,
     refetchInterval: 15_000,
   })
+}
+
+/**
+ * Navigation badges. Both reuse authoritative list endpoints under the existing
+ * query prefixes, so realtime hints refresh them without a separate contract.
+ */
+export function useRailCounts(accountId: string | undefined, options: { cases: boolean }) {
+  const cases = useQuery({
+    queryKey: ["support-inbox", "cases", "rail", accountId],
+    queryFn: () => serviceRegistry.inbox.list(undefined, { view: "active", quickView: "all", actionableQueue: true }, 1),
+    enabled: Boolean(accountId) && options.cases,
+    refetchInterval: 60_000,
+    retry: false,
+  })
+  const direct = useInfiniteQuery({
+    queryKey: [...queryKeys.directConversations(accountId ?? ""), ""],
+    queryFn: ({ pageParam }) => serviceRegistry.directMessages.conversations("", pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.nextCursor,
+    enabled: Boolean(accountId),
+    refetchInterval: 60_000,
+    retry: false,
+  })
+  return {
+    unassignedCases: options.cases ? cases.data?.quickViewCounts?.unassigned : undefined,
+    unreadDirectMessages: direct.data?.pages.reduce((total, page) =>
+      total + (page.items ?? []).reduce((sum, item) => sum + item.unreadCount, 0), 0),
+  }
 }
 
 export function useDirectRecipients(accountId: string, search: string, enabled: boolean) {

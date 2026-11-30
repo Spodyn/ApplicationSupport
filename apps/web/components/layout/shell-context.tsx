@@ -4,6 +4,8 @@ import { createContext, useContext } from "react"
 
 interface ShellContextValue {
   openMobileNav: () => void
+  /** The inbox reports its own unassigned count so the rail never refetches it there. */
+  reportUnassignedCases?: (count: number | undefined) => void
 }
 
 const ShellContext = createContext<ShellContextValue | null>(null)

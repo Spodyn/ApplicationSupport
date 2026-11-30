@@ -1225,8 +1225,16 @@ test('responsive inbox shares quick-view predicates and preserves the actual rep
   await card.click()
   await expect(reply.locator('[data-message-author]')).toHaveText(admin.displayName)
   const messages = conversation.locator('[data-message-kind]')
-  expect(await messages.evaluateAll(rows => rows.every(row => row.getBoundingClientRect().x === rows[0].getBoundingClientRect().x && row.getBoundingClientRect().width <= 820))).toBe(true)
-  await details.locator('summary').click()
+  const column = (await conversation.boundingBox())!
+  const rows = await messages.evaluateAll(nodes => nodes.map(node => {
+    const box = node.getBoundingClientRect()
+    return {kind: node.getAttribute('data-message-kind'), left: box.left, right: box.right, width: box.width}
+  }))
+  expect(rows.every(row => row.width <= 820 && row.left >= column.x && row.right <= column.x + column.width)).toBe(true)
+  const customers = rows.filter(row => row.kind === 'customer')
+  const replies = rows.filter(row => row.kind === 'support')
+  expect(customers.every(row => row.left === customers[0].left)).toBe(true)
+  expect(replies.every(row => row.right === replies[0].right && row.left > customers[0].left)).toBe(true)
   await expect(details.locator('li').first()).toBeVisible()
   await page.screenshot({path: testInfo.outputPath('inbox-desktop-1440.png'), animations: 'disabled'})
 
@@ -1303,7 +1311,7 @@ test('Case ownership follows Claim, Assign, Reassign and Unassign across two ses
     const detail = (tab: Page) => tab.getByRole('complementary', {name: 'Szczegóły sprawy'})
     await b.getByRole('button', {name: 'Przejmij', exact: true}).click()
     for (const tab of [page, b]) {
-      await expect(ownership(tab)).toHaveText(agent.displayName)
+      await expect(ownership(tab)).toHaveText(tab === b ? 'Ty' : agent.displayName)
       await expect(detail(tab).locator('[data-case-detail-owner]')).toHaveText(agent.displayName)
     }
     await b.getByRole('button', {name: 'Moje', exact: true}).click()
@@ -1319,14 +1327,14 @@ test('Case ownership follows Claim, Assign, Reassign and Unassign across two ses
     await dialog.getByRole('button', {name: 'Przypisz ponownie'}).click()
     await expect(b.getByLabel('Liczba spraw')).toHaveText('0')
     await expect(detail(b).locator('[data-case-detail-owner]')).toHaveText(admin.displayName)
-    await expect(ownership(page)).toHaveText(admin.displayName)
+    await expect(ownership(page)).toHaveText('Ty')
     await b.getByRole('button', {name: 'Wszystkie', exact: true}).click()
     await expect(ownership(b)).toHaveText(admin.displayName)
 
     expect((await command(page, `${adminPath}/unassign`, undefined)).status()).toBe(200)
     await expect(ownership(b)).toHaveText('Nieprzypisane')
     expect((await command(page, `${adminPath}/assign`, {targetUserId: agent.userId})).status()).toBe(200)
-    await expect(ownership(b)).toHaveText(agent.displayName)
+    await expect(ownership(b)).toHaveText('Ty')
     const before = await (await page.request.get(`/api/v1/cases/${caseId}`)).json()
     const unchanged = await command(page, `${adminPath}/reassign`, {targetUserId: agent.userId})
     expect(await unchanged.json()).toMatchObject({changed: false, version: before.version})
@@ -1437,7 +1445,7 @@ test('Snooze history is personal and timezone-aware while SLA follows workflow',
     await expect.poll(async () => (await activity(a)).map((item: {action: string}) => item.action))
       .toEqual(expect.arrayContaining(['CASE_CUSTOMER_REPLY', 'CASE_SNOOZE_WOKEN']))
     for (const [tab, text] of [[a, 'Klient odpowiedział'], [mirror, 'Customer replied']] as const) {
-      await details(tab).locator('details > summary').click()
+      await expect(details(tab).locator('details')).toHaveAttribute('open', '')
       await expect(details(tab).getByText(text, {exact: true})).toBeVisible()
     }
     expect((await activity(other)).map((item: {action: string}) => item.action)).toContain('CASE_CUSTOMER_REPLY')
@@ -1451,7 +1459,7 @@ test('Snooze history is personal and timezone-aware while SLA follows workflow',
     expect(await (await a.request.post('/__test/breach', {data: {caseId: id}})).json()).toEqual({changed: 1})
     await a.reload()
     const tile = a.locator('button[data-case-id="' + id + '"]')
-    await expect(tile).toHaveClass(/border-red-500/)
+    await expect(tile).toHaveAttribute('data-tone', 'breached')
     await a.getByRole('button', {name: 'SLA', exact: true}).click()
     await expect(tile).toBeVisible()
     const beforeCount = (await attention()).length
@@ -1460,7 +1468,7 @@ test('Snooze history is personal and timezone-aware while SLA follows workflow',
     await expect(tile).toHaveCount(0)
     await expect(a.getByLabel('Liczba spraw')).toHaveText(String(beforeCount - 1))
     await a.getByRole('button', {name: 'Wszystkie', exact: true}).click()
-    await expect(tile).not.toHaveClass(/border-red-500/)
+    await expect(tile).not.toHaveAttribute('data-tone', 'breached')
     await expect(details(a).getByText('Historyczne przekroczenie SLA')).toBeVisible()
     expect((await slaOf()).state).toBe('BREACHED')
   } finally {
@@ -2226,3 +2234,57 @@ for (const provider of ['Slack', 'Teams', 'Teams channel'] as const) {
     }
   })
 }
+
+test('appearance persists on the account across sign-out and another browser without leaking between accounts', async ({page, browser, baseURL}) => {
+  // Ordinary accounts: personalization must work without any administrative access.
+  const owner = await testAccount(page)
+  const other = await testAccount(page)
+  const preference = (tab: Page) => async () => (await tab.request.get('/api/v1/users/me/appearance-preferences')).json()
+  const html = (tab: Page) => tab.locator('html')
+  await login(page, owner.email, true)
+  await expect(html(page)).toHaveAttribute('data-look', 'violet')
+  await expect(html(page)).toHaveClass(/dark/)
+  expect(await preference(page)()).toEqual({look: 'VIOLET', mode: 'DARK', saved: false})
+
+  await page.getByRole('link', {name: 'Settings', exact: true}).click()
+  await expect(page.getByRole('tab')).toHaveText(['Personalization', 'Inbox preferences'])
+  await page.getByRole('radio', {name: 'Azure Precision'}).check()
+  await page.getByRole('radio', {name: 'Light'}).check()
+  await expect.poll(preference(page)).toEqual({look: 'PRECISION', mode: 'LIGHT', saved: true})
+  expect((await page.request.get('/api/v1/admin/settings')).status()).toBe(403)
+  expect((await page.request.put('/api/v1/users/me/appearance-preferences', {data: {look: 'VIOLET', mode: 'DARK'}})).status()).toBe(403)
+  expect((await command(page, '/api/v1/users/me/appearance-preferences', {look: 'NEON', mode: 'DARK'}, 'PUT')).status()).toBe(400)
+
+  await page.getByRole('button', {name: /Open profile menu:/}).click()
+  await page.getByRole('menuitem', {name: 'Sign out'}).click()
+  await expect(page).toHaveURL(/\/login$/)
+  await expect(html(page)).toHaveAttribute('data-look', 'precision')
+
+  // Another account in the same browser gets its own default, not this one.
+  await login(page, other.email, true)
+  await expect(html(page)).toHaveAttribute('data-look', 'violet')
+  await expect(html(page)).toHaveClass(/dark/)
+  expect(await preference(page)()).toEqual({look: 'VIOLET', mode: 'DARK', saved: false})
+
+  const context = await browser.newContext({baseURL})
+  const mirror = await browser.newContext({baseURL})
+  try {
+    const second = await context.newPage()
+    await login(second, owner.email, true)
+    await expect(html(second)).toHaveAttribute('data-look', 'precision')
+    await expect(html(second)).toHaveClass(/light/)
+    // A change made elsewhere reaches the other open session.
+    const third = await mirror.newPage()
+    await login(third, owner.email, true)
+    await third.goto('/settings?tab=personalization')
+    await third.getByRole('radio', {name: 'Violet Aura'}).check()
+    await expect(html(second)).toHaveAttribute('data-look', 'violet')
+    await expect(html(second)).toHaveClass(/light/)
+    await second.reload()
+    await expect(html(second)).toHaveAttribute('data-look', 'violet')
+    await expect(html(second)).toHaveClass(/light/)
+  } finally {
+    await context.close()
+    await mirror.close()
+  }
+})

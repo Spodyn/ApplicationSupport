@@ -93,9 +93,9 @@ export function LanguageSelector() {
   const { selectedLanguage, setLanguage } = useLanguagePreference()
   const t = useT()
   return (
-    <label className="flex items-center justify-between gap-3 px-2 py-2 text-sm">
+    <label className="inline-flex items-center justify-between gap-2.5 text-[13px] text-muted-foreground">
       <span>{t("Język interfejsu")}</span>
-      <select value={selectedLanguage} className="rounded-md border border-input bg-background px-2 py-1 text-foreground" onChange={(event) => setLanguage(language(event.target.value))}>
+      <select value={selectedLanguage} className="h-8 rounded-md border border-input bg-[var(--usi-inp)] px-2 text-[13px] font-medium text-foreground" onChange={(event) => setLanguage(language(event.target.value))}>
         <option value="en" lang="en">English</option>
         <option value="pl" lang="pl">Polski</option>
       </select>

@@ -3,6 +3,8 @@ export interface OperationalDeadline {
   kind: "FRT" | "NRT" | "FOLLOW_UP"
   state: "ON_TRACK" | "WARNING" | "BREACHED" | "FOLLOW_UP_DUE"
   dueAt: number
+  /** Start of the current window; used only to draw how much of it has passed. */
+  startedAt?: number
   warningAt: number | null
   observedAt: number
   receivedAt: number

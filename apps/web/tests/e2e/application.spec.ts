@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises"
 import { expect, test, type Page, type Locator } from "@playwright/test"
 import type { CaseOperationalDeadline } from "@usi/api-client/generated"
 
@@ -132,7 +133,7 @@ for (const english of [true, false]) {
       ],
     } }))
     await page.goto("/statistics")
-    const legends = page.locator(".recharts-legend-wrapper")
+    const legends = page.locator("[data-chart-legend]")
     for (const label of english ? ["Created", "Resolved", "Average", "Median / P50"] : ["Utworzone", "Rozwiązane", "Średnia", "Mediana / P50"]) {
       await expect(legends.getByText(label, { exact: true }).first()).toBeVisible()
     }
@@ -144,10 +145,24 @@ for (const english of [true, false]) {
     await expect(page.getByRole("row").filter({ hasText: "CASE-LITERAL" })).toHaveCount(0)
     await page.reload()
     await expect(page.getByRole("row").filter({ hasText: "CASE-LITERAL" })).toContainText("Nie przypisano")
-    await page.getByRole("button", { name: english ? "Export" : "Eksportuj", exact: true }).click()
-    await expect(page.getByRole("menuitem", { name: "CSV", exact: true })).toBeDisabled()
-    await expect(page.getByRole("menuitem", { name: "XLSX", exact: true })).toBeDisabled()
-    await expect(page.getByText(english ? "Export is not available yet." : "Eksport nie jest jeszcze dostępny.", { exact: true })).toBeVisible()
+    // Both formats download exactly the filtered dashboard that is on screen.
+    for (const format of ["CSV", "XLSX"] as const) {
+      await page.getByRole("button", { name: english ? "Export" : "Eksportuj", exact: true }).click()
+      const pending = page.waitForEvent("download")
+      await page.getByRole("menuitem", { name: format, exact: true }).click()
+      const download = await pending
+      expect(download.suggestedFilename()).toMatch(new RegExp(`^usi-.+\\d{4}-\\d{2}-\\d{2}\\.${format.toLowerCase()}$`))
+      const content = await readFile((await download.path())!)
+      if (format === "CSV") {
+        const text = content.toString("utf8")
+        expect(text).toContain(english ? "Metrics" : "Wskaźniki")
+        expect(text).toContain("CASE-LITERAL")
+        expect(text).toContain("CASE-UNMAPPED")
+      } else {
+        expect(content.subarray(0, 4)).toEqual(Buffer.from([0x50, 0x4b, 0x03, 0x04]))
+        expect(content.includes(Buffer.from("xl/workbook.xml"))).toBe(true)
+      }
+    }
   })
 }
 const caseListItem = {
@@ -171,6 +186,13 @@ const inboundMessage = {
     detectedContentType: string | null
     scanStatus: string
   }>,
+}
+
+/** Seeds an explicit light choice, as stored before accounts saved appearance. */
+async function chooseLightTheme(page: Page) {
+  await page.addInitScript(() => {
+    if (!localStorage.getItem("support-inbox-theme")) localStorage.setItem("support-inbox-theme", "light")
+  })
 }
 
 async function preparePlatformInbox(page: Page, english = true) {
@@ -302,6 +324,7 @@ async function expectReadablePlatform(button: import("@playwright/test").Locator
 
 test("Polish platform inbox fits a mobile light theme and supports all configured providers", async ({ page }) => {
   await preparePlatformInbox(page, false)
+  await chooseLightTheme(page)
   await page.goto("/cases")
   await page.getByRole("button", { name: /Otwórz menu profilu:/ }).click()
   await page.getByRole("menuitem", { name: "Włącz tryb ciemny", exact: true }).click()
@@ -714,10 +737,12 @@ for (const [kind, warningSeconds] of [["FRT", 225], ["NRT", 450]] as const) {
     const browserNow = await page.evaluate(() => Date.now())
     await page.clock.pauseAt(browserNow + 500)
     const before = await tile.textContent()
-    await expect(tile).toHaveClass(/text-emerald-400/)
+    await expect(tile).toHaveAttribute("data-sla-tone", "ok")
+    const onTrack = await tile.evaluate(node => getComputedStyle(node).color)
     await page.clock.runFor(5_000)
     await expect(tile).not.toHaveText(before!)
-    await expect(tile).toHaveClass(/text-amber-400/)
+    await expect(tile).toHaveAttribute("data-sla-tone", "warning")
+    expect(await tile.evaluate(node => getComputedStyle(node).color)).not.toBe(onTrack)
     await page.clock.runFor(3_000)
     const afterClose = await tile.textContent()
     await page.clock.runFor(3_000)
@@ -1440,8 +1465,8 @@ test("Settings używa realnego common API do testowania i zmiany statusu integra
   const { writes } = await prepareSettingsApi(page)
 
   await page.goto("/settings")
-  await expect(page.getByText("Konfiguracja chroniona")).toBeVisible()
   await page.getByRole("tab", { name: "Integracje" }).click()
+  await expect(page.getByText("Konfiguracja chroniona")).toBeVisible()
 
   await expect(page.getByText("Acme Workspace").first()).toBeVisible()
   await expect(page.getByText("sandbox-secret-must-not-be-rendered")).toHaveCount(0)
@@ -1776,11 +1801,21 @@ test("resolved Case indicators use neutral gray without changing the workflow en
   await page.route("**/api/v1/cases?**", route=>route.fulfill({json:{items:[{...caseListItem,status:"RESOLVED"}],nextCursor:null}}))
   await page.goto("/cases")
   const list = page.locator(`button[data-case-id="${caseId}"]`)
-  await expect(list).toHaveClass(/border-slate-400/)
-  await expect(list).not.toHaveClass(/border-red-500/)
-  await expect(list.getByText("SLA —", {exact: true})).toHaveClass(/text-slate-300/)
-  await expect(page.getByRole("region", { name: /Rozmowa Slack Test Customer/ })
-    .getByText("Rozwiązane", {exact: true})).toHaveClass(/text-slate-300/)
+  await expect(list).toHaveAttribute("data-tone", "terminal")
+  await expect(list.getByText("SLA —", {exact: true})).toHaveAttribute("data-sla-tone", "paused")
+  const status = page.getByRole("region", { name: /Rozmowa Slack Test Customer/ })
+    .getByText("Rozwiązane", {exact: true})
+  await expect(status).toHaveAttribute("data-status-tone", "terminal")
+  // Closed work is drawn with the neutral token, never the breach or accent colours.
+  const neutral = await page.evaluate(() => {
+    const probe = document.createElement("span")
+    probe.className = "usi-chip usi-c-pa"
+    document.body.append(probe)
+    const color = getComputedStyle(probe).color
+    probe.remove()
+    return color
+  })
+  expect(await status.evaluate(node => getComputedStyle(node).color)).toBe(neutral)
 })
 
 test("selection limit is explicit and never silently truncates loaded rows or checkbox additions", async ({page}) => {
@@ -1884,12 +1919,16 @@ test("recovered messages display an orange provenance badge in the conversation"
   await preparePage(page, true, { recoverySource: "manual" })
   await page.goto("/cases")
   await expect(page.getByText("Pominięta wiadomość · odzyskana przez resync", { exact: true })).toBeVisible()
-  await expect(page.getByText("Pominięta wiadomość · odzyskana przez resync", { exact: true })).toHaveClass(/text-orange-400/)
+  const badge = page.getByText("Pominięta wiadomość · odzyskana przez resync", { exact: true })
+  await expect(badge).toHaveAttribute("data-recovery-source", "manual")
+  // Violet Aura dark draws recovered messages with the orange token (#FB923C).
+  await expect(badge).toHaveCSS("color", "rgb(251, 146, 60)")
 })
 
 for (const english of [true, false]) {
   test(`message actions preserve confirmed content, copy, cancellation and deletion confirmation in ${english ? 'English desktop dark' : 'Polish mobile light'}`, async ({page}, testInfo) => {
     await preparePage(page, true, {english})
+    await chooseLightTheme(page)
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
     const id = '018f0000-0000-7000-8000-000000000299'
     let body = 'Editable provider text', revision = 0, deletedAt: string | null = null, editedAt: string | null = null

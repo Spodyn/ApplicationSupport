@@ -4,14 +4,15 @@ import { browserApiTransport } from "./http-transport"
 
 const api = createApiClient(browserApiTransport)
 const recipient = ({ id, displayName }: DirectRecipient) => ({ id, displayName })
+const message = ({ id, senderId, body, createdAt }: DirectMessage) => ({ id, senderId, body, createdAt })
 const conversation = (item: DirectConversation) => ({
   id: item.id,
   recipient: recipient(item.recipient),
   recipientActive: item.recipientActive,
   updatedAt: item.updatedAt,
   unreadCount: item.unreadCount,
+  lastMessage: item.lastMessage ? message(item.lastMessage) : undefined,
 })
-const message = ({ id, senderId, body, createdAt }: DirectMessage) => ({ id, senderId, body, createdAt })
 
 export const apiDirectMessagesRepository: DirectMessagesRepository = {
   async recipients(search, cursor) {

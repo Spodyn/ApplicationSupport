@@ -16,7 +16,7 @@ export function PageHeader({ title, description, actions }: PageHeaderProps) {
   const t = useT()
   const shell = useShell()
   return (
-    <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border bg-card px-3 sm:h-16 sm:gap-3 sm:px-4 md:px-6">
+    <header className="usi-page-header max-md:!px-3 max-md:!py-3">
       <Button
         variant="ghost"
         size="icon"
@@ -27,12 +27,12 @@ export function PageHeader({ title, description, actions }: PageHeaderProps) {
         <PanelLeftIcon />
       </Button>
 
-      <div className="flex min-w-0 flex-col">
-        <h1 className="truncate text-base font-semibold leading-tight text-foreground">{title}</h1>
-        {description ? <p className="hidden truncate text-xs text-muted-foreground sm:block">{description}</p> : null}
+      <div className="min-w-0 flex-1">
+        <h1 className="usi-h1 truncate">{title}</h1>
+        {description ? <p className="usi-sub hidden truncate sm:block">{description}</p> : null}
       </div>
 
-      {actions ? <div className="ml-auto flex min-w-0 items-center gap-2">{actions}</div> : null}
+      {actions ? <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2.5">{actions}</div> : null}
     </header>
   )
 }

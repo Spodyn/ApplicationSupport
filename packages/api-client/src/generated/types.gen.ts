@@ -528,6 +528,17 @@ export type ApiUserAdministrationServiceUserView = {
   "permissions"?: Array<string>
 }
 
+export type AppearancePreferences = {
+  "look": "VIOLET" | "PRECISION"
+  "mode": "LIGHT" | "DARK"
+  "saved": boolean
+}
+
+export type AppearanceSelection = {
+  "look": "VIOLET" | "PRECISION"
+  "mode": "LIGHT" | "DARK"
+}
+
 export type AskCustomerRequest = {
   "message": string
   "waitingMinutes"?: number
@@ -894,6 +905,7 @@ export type DirectConversation = {
   "recipientActive": boolean
   "updatedAt": string
   "unreadCount": number
+  "lastMessage"?: DirectMessagePreview | null
 }
 
 export type DirectConversationPage = {
@@ -915,6 +927,13 @@ export type DirectMessage = {
 export type DirectMessagePage = {
   "items": Array<DirectMessage>
   "nextCursor": string | null
+}
+
+export type DirectMessagePreview = {
+  "id": string
+  "senderId": string
+  "body": string
+  "createdAt": string
 }
 
 export type DirectMessageRequest = {

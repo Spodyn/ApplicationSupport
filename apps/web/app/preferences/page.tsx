@@ -1,5 +1,5 @@
-import { InboxPreferencesPage } from "@/components/settings/inbox-preferences-page"
+import { SettingsPage } from "@/components/settings/settings-page"
 
 export default function PreferencesRoute() {
-  return <InboxPreferencesPage />
+  return <SettingsPage initialTab="inbox" />
 }

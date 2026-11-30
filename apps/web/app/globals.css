@@ -1,6 +1,8 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import './shadcn-variants.css';
+@import './design-tokens.css';
+@import './design-system.css';
 
 @custom-variant dark (&:is(.dark *));
 
@@ -48,124 +50,100 @@
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  /* Design-token colours for utilities that need the exact reference surface. */
+  --color-panel: var(--usi-panel);
+  --color-surface2: var(--usi-card2);
+  --color-ink2: var(--usi-tx2);
+  --color-soft: var(--usi-soft);
+  --color-softink: var(--usi-softink);
+  --color-softbd: var(--usi-softbd);
+  --color-link: var(--usi-link);
+  --color-line2: var(--usi-bd2);
+  --radius-sm: var(--usi-rs);
+  --radius-md: var(--usi-rs);
+  --radius-lg: var(--usi-r);
+  --radius-xl: calc(var(--usi-r) + 2px);
+  --radius-2xl: calc(var(--usi-r) + 6px);
+  --radius-3xl: calc(var(--usi-r) + 10px);
+  --radius-4xl: calc(var(--usi-r) + 14px);
 }
 
+/* Component libraries read these semantic names; they resolve to the active
+   look and mode, so no component branches on the selected theme. */
 :root {
   color-scheme: light;
-  /* Light mode: calm, blue-tinted surfaces inspired by Outlook. */
-  --background: #f3f6fb;
-  --foreground: #242424;
-  --card: #ffffff;
-  --card-foreground: #242424;
-  --popover: #ffffff;
-  --popover-foreground: #242424;
-  --primary: #0f6cbd;
-  --primary-foreground: #ffffff;
-  --secondary: #edf3f9;
-  --secondary-foreground: #24364b;
-  --muted: #eef2f6;
-  --muted-foreground: #5f6b7a;
-  --accent: #e5f1fb;
-  --accent-foreground: #0f548c;
-  --destructive: #c42b1c;
-  --destructive-foreground: #ffffff;
-  --success: #107c41;
-  --success-foreground: #ffffff;
-  --warning: #d88b00;
-  --warning-foreground: #805500;
-  --info: #0f6cbd;
-  --info-foreground: #ffffff;
-  --channel-slack: #a42678;
-  --channel-teams: #5b5fc7;
-  --channel-telegram: #0078d4;
-  --border: #d9e0e8;
-  --input: #b8c3cf;
-  --ring: #0f6cbd;
-  --chart-1: #0f6cbd;
-  --chart-2: #107c41;
-  --chart-3: #d88b00;
-  --chart-4: #a42678;
-  --chart-5: #5b5fc7;
-  --radius: 0.625rem;
-  --sidebar: #0f5fa8;
-  --sidebar-foreground: #eef7ff;
-  --sidebar-primary: #ffffff;
-  --sidebar-primary-foreground: #0f5fa8;
-  --sidebar-accent: #084d8c;
-  --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: #2f79b8;
-  --sidebar-ring: #ffffff;
+  --background: var(--usi-bg);
+  --foreground: var(--usi-tx);
+  --card: var(--usi-card);
+  --card-foreground: var(--usi-tx);
+  --popover: var(--usi-card);
+  --popover-foreground: var(--usi-tx);
+  --primary: var(--usi-ac);
+  --primary-foreground: var(--usi-onac);
+  --secondary: var(--usi-card2);
+  --secondary-foreground: var(--usi-tx);
+  --muted: var(--usi-card2);
+  --muted-foreground: var(--usi-mu);
+  --accent: var(--usi-card2);
+  --accent-foreground: var(--usi-tx);
+  --destructive: var(--usi-brt);
+  --destructive-foreground: var(--usi-bg);
+  --success: var(--usi-okt);
+  --success-foreground: var(--usi-bg);
+  --warning: var(--usi-rkl);
+  --warning-foreground: var(--usi-rkt);
+  --info: var(--usi-infot);
+  --info-foreground: var(--usi-bg);
+  --channel-slack: #A42678;
+  --channel-teams: var(--usi-teams);
+  --channel-telegram: var(--usi-telegram);
+  --border: var(--usi-bd);
+  --input: var(--usi-bd2);
+  --ring: var(--usi-ac);
+  --chart-1: var(--usi-ac);
+  --chart-2: var(--usi-okl);
+  --chart-3: var(--usi-rkl);
+  --chart-4: var(--usi-teams);
+  --chart-5: var(--usi-telegram);
+  --radius: var(--usi-r);
+  --sidebar: var(--usi-rail);
+  --sidebar-foreground: var(--usi-mu);
+  --sidebar-primary: var(--usi-ac);
+  --sidebar-primary-foreground: var(--usi-onac);
+  --sidebar-accent: var(--usi-soft);
+  --sidebar-accent-foreground: var(--usi-softink);
+  --sidebar-border: var(--usi-bd);
+  --sidebar-ring: var(--usi-ac);
 }
 
-.dark {
+:root.dark {
   color-scheme: dark;
-  /* Dark mode: layered charcoal and aubergine surfaces inspired by Slack. */
-  --background: #1a1d21;
-  --foreground: #ededed;
-  --card: #222529;
-  --card-foreground: #ededed;
-  --popover: #2a2d32;
-  --popover-foreground: #f2f2f2;
-  --primary: #d6a7df;
-  --primary-foreground: #211523;
-  --secondary: #303338;
-  --secondary-foreground: #ececef;
-  --muted: #2d3035;
-  --muted-foreground: #b8b9bd;
-  --accent: #472d49;
-  --accent-foreground: #f4e8f5;
-  --destructive: #ff8f86;
-  --destructive-foreground: #2b1110;
-  --success: #62c58b;
-  --success-foreground: #102719;
-  --warning: #e9b44c;
-  --warning-foreground: #f4cd80;
-  --info: #6ec5ee;
-  --info-foreground: #0d2733;
-  --channel-slack: #e8a6d4;
-  --channel-teams: #aeb1ff;
-  --channel-telegram: #72c7f3;
-  --border: #43464c;
-  --input: #555961;
-  --ring: #d6a7df;
-  --chart-1: #d6a7df;
-  --chart-2: #62c58b;
-  --chart-3: #e9b44c;
-  --chart-4: #e8a6d4;
-  --chart-5: #6ec5ee;
-  --sidebar: #301934;
-  --sidebar-foreground: #f2e8f3;
-  --sidebar-primary: #d6a7df;
-  --sidebar-primary-foreground: #261328;
-  --sidebar-accent: #57325a;
-  --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: #66406a;
-  --sidebar-ring: #e2b8e9;
+  --channel-slack: #E8A6D4;
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border;
+    outline-color: color-mix(in srgb, var(--ring) 50%, transparent);
   }
   body {
     @apply bg-background text-foreground;
+    /* next/font defines its variables on <body>, so the stack is declared here. */
+    --usi-font: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+    font-family: var(--usi-font);
+    font-size: 14px;
+    line-height: 1.45;
   }
+  a { color: inherit; }
   html {
-    scrollbar-color: color-mix(in srgb, var(--muted-foreground) 55%, transparent) transparent;
+    scrollbar-color: color-mix(in srgb, var(--muted-foreground) 45%, transparent) transparent;
   }
   :where(a, button, input, select, textarea, [role="button"], [tabindex]:not([tabindex="-1"])):focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
   ::selection {
-    background: color-mix(in oklch, var(--primary) 24%, transparent);
+    background: color-mix(in oklch, var(--primary) 28%, transparent);
   }
 }
 
@@ -178,63 +156,14 @@
   }
 }
 
-.cases-workspace {
-  color-scheme: dark;
-  background: #08111f;
-}
-
-/* The accepted inbox has dark surfaces in both themes. Shared outline buttons
-   must not inherit light-theme card backgrounds with the inbox's pale text. */
-.bulk-case-toolbar [data-slot="button"] {
-  color: #f4f4f5;
-  background-color: #202d43;
-  border-color: #526179;
-}
-.bulk-case-toolbar [data-slot="button"]:enabled:hover {
-  color: #ffffff;
-  background-color: #2c3c56;
-}
-.bulk-case-toolbar [data-slot="button"]:focus-visible {
-  outline: 2px solid #c4b5fd;
-  outline-offset: 2px;
-}
-.bulk-case-toolbar [data-slot="button"]:enabled:active {
-  background-color: #354b6b;
-}
-.bulk-case-toolbar [data-slot="button"]:disabled {
-  color: #a6b0c1;
-  background-color: #151d32;
-  border-color: #38445b;
-  opacity: 1;
-}
-
-.cases-scrollbar {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(148, 163, 184, 0.16) transparent;
-}
-
-.cases-scrollbar::-webkit-scrollbar {
-  width: 5px;
-}
-
-.cases-scrollbar::-webkit-scrollbar-thumb {
-  border-radius: 999px;
-  background: rgba(148, 163, 184, 0.16);
-}
-
-.cases-scrollbar::-webkit-scrollbar-track {
-  background: transparent;
-}
-
 /* Consistent feedback for native action controls as well as shared UI buttons. */
 @layer base {
   button, [role="button"] {
-    transition: background-color 120ms, border-color 120ms, filter 120ms, box-shadow 120ms;
+    transition: background-color 120ms, border-color 120ms, color 120ms, filter 120ms, box-shadow 120ms;
   }
-  button:enabled:hover, [role="button"]:not([aria-disabled="true"]):hover {
-    filter: brightness(1.16);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 14%, transparent);
-  }
+  button:enabled:hover, [role="button"]:not([aria-disabled="true"]):hover { filter: brightness(1.08); }
+  :root:not(.dark) button:enabled:hover,
+  :root:not(.dark) [role="button"]:not([aria-disabled="true"]):hover { filter: brightness(.96); }
   button:focus-visible, [role="button"]:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 3px;
@@ -255,4 +184,26 @@
 .conversation-panel :is([data-case-action-region] button, button[data-case-action]):enabled:active {
   filter: brightness(.9);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 35%, transparent);
+}
+
+/* The staging marker is server rendered on every page. Sign-in screens show the
+   full banner from the reference instead of the corner badge. */
+.usi-env-badge {
+  position: fixed; right: 8px; bottom: 8px; z-index: 100; border-radius: 4px; padding: 4px 8px;
+  background: var(--usi-envbg); color: var(--usi-envtx); font: 600 12px/1 var(--usi-font);
+  border: 1px solid color-mix(in srgb, var(--usi-envtx) 35%, transparent);
+}
+body:has([data-auth-screen]) .usi-env-badge { display: none; }
+
+.bulk-case-toolbar [data-slot="button"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* Bulk actions stay legible while disabled: no opacity fade over the queue. */
+.bulk-case-toolbar [data-slot="button"]:disabled {
+  color: var(--usi-mu);
+  background-color: var(--usi-card2);
+  border-color: var(--usi-bd2);
+  opacity: 1;
 }

@@ -1,0 +1,132 @@
+import { locale } from "@/lib/i18n/catalog"
+import { slackMessagePreview } from "@/lib/security/external-message"
+import { formatDeadlineDuration, operationalClock } from "@/lib/domain/operational-sla"
+import type { InboxCase } from "@/lib/domain/inbox"
+import { inboxStatusLabels, inboxWorkflowStatusLabels } from "@/lib/domain/inbox"
+import type { Channel } from "@/lib/domain/shared"
+
+export type SlaTone = "ok" | "warning" | "breached" | "paused"
+export type StatusTone = "breached" | "info" | "verification" | "new" | "terminal"
+/** Colour of a queue card: its urgency, or `terminal` for closed work. */
+export type CardTone = SlaTone | "terminal"
+
+type Translate = (key: string, values?: Record<string, unknown>) => string
+
+export type CasePresentation = {
+  id: string
+  reference: string
+  author: string
+  company: string
+  owner: string
+  ownerId?: string
+  terminal: boolean
+  preview: string
+  time?: string
+  platform: Channel
+  source: string
+  status: string
+  statusTone: StatusTone
+  sla: string
+  slaTitle?: string
+  slaTone: SlaTone
+  slaDueAt?: string
+  /** Share of the current deadline window already used, 0–100. */
+  slaProgress?: number
+  unread: boolean
+  unassigned: boolean
+}
+
+export const statusChipClass: Record<StatusTone, string> = {
+  breached: "usi-c-br",
+  info: "usi-c-in",
+  verification: "usi-c-vi",
+  new: "usi-c-ok",
+  terminal: "usi-c-pa",
+}
+
+export function cardTone(item: CasePresentation): CardTone {
+  return item.terminal ? "terminal" : item.slaTone
+}
+
+export function providerLabel(provider: Channel) {
+  return ({ slack: "Slack", teams: "Microsoft Teams", telegram: "Telegram" })[provider] ?? provider
+}
+
+export function timeLabel(value: string): string {
+  return new Intl.DateTimeFormat(locale(), { dateStyle: "short", timeStyle: "short" }).format(new Date(value))
+}
+
+function sameDay(left: Date, right: Date) {
+  return left.getFullYear() === right.getFullYear() && left.getMonth() === right.getMonth() && left.getDate() === right.getDate()
+}
+
+/** Today shows the time only; older activity keeps the date so it stays unambiguous. */
+export function compactTimeLabel(value: string, now = new Date()): string {
+  const date = new Date(value)
+  return new Intl.DateTimeFormat(locale(), sameDay(date, now)
+    ? { hour: "2-digit", minute: "2-digit" }
+    : { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(date)
+}
+
+export function longDateTimeLabel(value: string): string {
+  return new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "short" }).format(new Date(value))
+}
+
+export function toPresentation(record: InboxCase, t: Translate, now: number): CasePresentation {
+  const statusTone: StatusTone = record.status === "resolved" || record.status === "ignored" ? "terminal"
+    : record.status === "new" ? "new" : record.status === "verification" ? "verification"
+    : record.status === "waiting_for_customer" ? "info" : "breached"
+  const terminal = record.status === "resolved" || record.status === "ignored"
+  const operational = record.sla.operational
+  const reading = operational ? operationalClock(operational, now) : undefined
+  const followUp = operational?.kind === "FOLLOW_UP"
+  const paused = !operational && record.sla.state === "paused"
+  const overdue = reading?.overdue ?? record.sla.state === "breached"
+  const warning = reading?.warning ?? record.sla.state === "at_risk"
+  const dueAt = operational ? new Date(operational.dueAt).toISOString() : record.sla.dueAt
+  const remaining = record.sla.remainingBusinessSeconds ?? 0
+  const clock = followUp ? t("Kontakt z klientem") : operational?.kind ?? record.sla.kind ?? "SLA"
+  // English uses the compact "h / min / sec" units that fit the queue cards.
+  const countdown = formatDeadlineDuration(reading?.seconds ?? Math.ceil(Math.max(0, overdue ? -remaining : remaining)),
+    locale() === "en-GB" ? "en" : locale())
+  const slaTone: SlaTone = terminal || paused || !dueAt ? "paused" : overdue ? followUp ? "warning" : "breached"
+    : warning ? "warning" : followUp ? "paused" : "ok"
+  const company = record.customer.id === "unassigned" ? record.sourceChannel : record.customer.name
+  const bodyPreview = record.lastMessagePreview.trim()
+  const preview = record.lastMessageDeleted ? t("Wiadomość została usunięta.") : bodyPreview
+    ? record.platform === "slack" ? slackMessagePreview(bodyPreview) : bodyPreview
+    : record.lastMessageFile ? t("Plik: {{value0}}", { value0: record.lastMessageFile }) : ""
+  let slaProgress: number | undefined
+  if (!terminal && operational?.startedAt !== undefined && operational.dueAt > operational.startedAt) {
+    const estimatedNow = operational.observedAt + Math.max(0, now - operational.receivedAt)
+    slaProgress = overdue ? 100 : Math.round(Math.min(100, Math.max(0,
+      (estimatedNow - operational.startedAt) / (operational.dueAt - operational.startedAt) * 100)))
+  } else if (!terminal && dueAt) {
+    slaProgress = overdue ? 100 : undefined
+  }
+  return {
+    id: record.id,
+    reference: record.reference,
+    author: record.lastMessageAuthor || t(record.lastMessageKind === "support" ? "Wsparcie" :
+      record.lastMessageKind === "system" ? "System" : "Klient"),
+    company,
+    owner: record.owner?.fullName ?? t("Nieprzypisane"),
+    ownerId: record.owner?.id,
+    terminal,
+    preview,
+    time: record.lastMessageAt ?? (record.lastMessageId || bodyPreview ? record.createdAt : undefined),
+    platform: record.platform,
+    source: record.sourceChannel?.trim() || t("Nazwa kanału niedostępna"),
+    status: t(record.workflowStatus ? inboxWorkflowStatusLabels[record.workflowStatus] : inboxStatusLabels[record.status]),
+    statusTone,
+    sla: paused && !terminal ? `SLA · ${t("Wstrzymane")}` : dueAt && !terminal
+      ? `${clock} · ${overdue ? t("Po terminie o {{duration}}", { duration: countdown }) : countdown}`
+      : t("SLA —"),
+    slaTitle: dueAt && !terminal ? timeLabel(dueAt) : undefined,
+    slaDueAt: dueAt && !terminal ? dueAt : undefined,
+    slaTone,
+    slaProgress,
+    unread: record.unreadForCurrentUser,
+    unassigned: !record.owner,
+  }
+}

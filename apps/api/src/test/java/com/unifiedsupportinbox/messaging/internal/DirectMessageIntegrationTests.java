@@ -64,6 +64,22 @@ class DirectMessageIntegrationTests {
                 service.read(alice, conversation, messages.getLast().id());
                 assertThat(service.conversation(alice, conversation).unreadCount()).isZero();
                 assertThat(service.conversation(bob, conversation).unreadCount()).isEqualTo(1);
+
+                // The list preview is the newest message of that conversation only,
+                // truncated, and visible to its two participants.
+                UUID empty = service.start(alice, carol).id();
+                assertThat(service.conversation(alice, empty).lastMessage()).isNull();
+                String longBody = "z".repeat(400);
+                service.send(bob, conversation, UUID.randomUUID().toString(), longBody);
+                var preview = service.conversation(alice, conversation).lastMessage();
+                assertThat(preview.body()).isEqualTo("z".repeat(160));
+                assertThat(preview.senderId()).isEqualTo(bob);
+                assertThat(preview.id()).isEqualTo(service.messages(alice, conversation, null, 1).items().getFirst().id());
+                assertThat(service.conversations(alice, "", null, 10).items())
+                        .filteredOn(item -> item.id().equals(conversation))
+                        .singleElement().satisfies(item -> assertThat(item.lastMessage()).isEqualTo(preview));
+                assertThat(service.conversations(carol, "", null, 10).items())
+                        .allSatisfy(item -> assertThat(item.lastMessage()).isNull());
             }
         }
     }
