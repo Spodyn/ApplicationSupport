@@ -264,6 +264,7 @@ export async function prepareDesign(page: Page, options: Options = {}) {
     }
     if (path === "/admin/users") return json({ items: users, nextCursor: null })
     if (path === "/admin/integrations") return json(integrations)
+    if (path === "/admin/integrations/telegram/availability") return json({ available: false, credentialsConfigured: false })
     if (path === "/admin/integrations/setup") return json([
       { provider: "SLACK", callbackUrl: "https://usi.firma.pl/api/integrations/slack/events", botConfigured: true },
       { provider: "TEAMS", callbackUrl: "https://usi.firma.pl/api/integrations/teams/messages", botConfigured: true },
