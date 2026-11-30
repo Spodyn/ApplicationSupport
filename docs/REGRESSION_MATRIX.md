@@ -1,5 +1,7 @@
 # Feature-to-regression traceability
 
+## Business hours All day
+
 Business hours All day adds `BusinessTimeCalculatorTests` (exact midnight,
 23/25-hour DST days, holidays and breaks), `BusinessHoursIntegrationTests`
 (actual PostgreSQL save/read, authorization, audit, invalid endpoints and
@@ -11,6 +13,10 @@ the original schedule and exceptions. Tests belong to the existing mandatory
 backend/integration/web/fullstack jobs. Exact run evidence is separate from this
 mapping; live staging acceptance is not inferred. See the
 [compatibility and rollback procedure](BUSINESS_HOURS_ALL_DAY.md).
+
+## Bulk button readability — 2026-11-29
+
+`BULK`: `application.spec.ts` tests actual rendered contrast >=4.5:1 for Assign, Resolve, Ignore, Claim, Select visible, Select all matching and Clear selection in light/dark default, hover, focus, active, disabled and loading states. Keyboard Enter clears selection. Existing Assign, selection and idempotent-retry browser scenarios remain required. [Red/green evidence and measured coverage](BULK_CONTRAST_VALIDATION.md).
 
 STAGING deployment traceability: [test_staging_deployment.py](../scripts/tests/test_staging_deployment.py)
 checks exact-main CI/image/SSH/archive boundaries and private persistent Compose;
