@@ -575,6 +575,10 @@ decisions:
     decision: Owner-approved exact-revision integration replaces mandatory Jira and external lease attestation; authenticated owner dispatch, both eight-job CI runs, strict protected main, serial merges and deployment safeguards remain mandatory.
     canonical_docs: [ORCHESTRATOR_CONTRACT.md, CI_INTEGRATION.md, orchestrator-policy.yaml]
 
+  - id: DEC-TEAMS-CONVERSATION-MODES-001
+    source: [OWNER_REQUEST_2026_11_29_BUG_FIXES_TEAMS_ROUTING]
+    rule: Teams standard channels retain Thread-based by default and may opt into Channel-based with one active Case across customer roots/replies and top-level Bot Connector support sends. Integration default and channel inheritance/override are persisted, audited and revisioned. Reject ambiguous mode changes, preserve history and terminal cutoffs including recovery, and deploy compatible routing writers before enabling settings. Selected-team security, Slack, roles, ownership and SLA remain unchanged.
+
 technical_resolutions:
   - id: TECH-TEAMS-SELECTED-FILES-001
     source: [OWNER_REQUEST_2026_11_19_TEAMS_AUDIT, OWNER_APPROVAL_2026_11_19_TEAMS_SITE_WRITE]

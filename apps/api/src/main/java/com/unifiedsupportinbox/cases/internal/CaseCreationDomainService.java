@@ -8,6 +8,8 @@ import com.unifiedsupportinbox.cases.CaseStatus;
 import com.unifiedsupportinbox.cases.ProviderCaseContextLock;
 import com.unifiedsupportinbox.channel.ChannelContextLookup;
 import com.unifiedsupportinbox.channel.ChannelContextLookup.Context;
+import com.unifiedsupportinbox.channel.TeamsConversationConfiguration;
+import com.unifiedsupportinbox.channel.TeamsConversationConfiguration.Mode;
 import com.unifiedsupportinbox.integration.IntegrationProvider;
 import com.unifiedsupportinbox.sla.CaseSlaInitializer;
 import java.sql.ResultSet;
@@ -38,6 +40,7 @@ class CaseCreationDomainService implements CaseCreationService {
     private final OutboxEventStore outbox;
     private final ObjectMapper json;
     private final CaseSlaInitializer sla;
+    private final TeamsConversationConfiguration teams;
 
     CaseCreationDomainService(
             JdbcTemplate jdbc,
@@ -45,13 +48,14 @@ class CaseCreationDomainService implements CaseCreationService {
             ChannelContextLookup channels,
             OutboxEventStore outbox,
             ObjectMapper json,
-            CaseSlaInitializer sla) {
+            CaseSlaInitializer sla, TeamsConversationConfiguration teams) {
         this.jdbc = jdbc;
         this.providerContextLock = providerContextLock;
         this.channels = channels;
         this.outbox = outbox;
         this.json = json;
         this.sla = sla;
+        this.teams = teams;
     }
 
     @Override
@@ -66,20 +70,34 @@ class CaseCreationDomainService implements CaseCreationService {
                 command.externalConversationId(), "externalConversationId", 255);
         String externalThreadKey = optionalText(command.externalThreadKey(), "externalThreadKey", 255);
         String correlationId = requiredText(command.correlationId(), "correlationId", 128);
+        Mode teamsMode = provider == IntegrationProvider.TEAMS ? teams.lockRouting(integrationId, channelId) : null;
+        boolean channelMode = teamsMode == Mode.CHANNEL_BASED;
 
         Context channel = channels.findById(channelId)
                 .orElseThrow(() -> rejected(Reason.CHANNEL_NOT_FOUND, "Channel mapping was not found."));
         validateChannel(channel, integrationId, provider);
         providerContextLock.acquire(integrationId, channelId, provider, externalConversationId, externalThreadKey);
 
-        Optional<PersistedCase> existing = findActive(
+        // A delayed new callback belongs to the closed generation at its provider time.
+        // Recovery keeps provider routing time separately from its new SLA insertion anchor.
+        if (channelMode && command.routingOccurredAt() != null) {
+            var terminal = jdbc.query(selectCaseSql() + """
+                    WHERE integration_id=? AND channel_id=? AND provider='TEAMS'
+                      AND status IN ('RESOLVED','IGNORED')
+                      AND COALESCE(resolved_at,ignored_at)>=?
+                    ORDER BY COALESCE(resolved_at,ignored_at),id LIMIT 1 FOR UPDATE
+                    """,ROW_MAPPER,integrationId,channelId,OffsetDateTime.ofInstant(command.routingOccurredAt(),java.time.ZoneOffset.UTC));
+            if (!terminal.isEmpty()) return result(terminal.getFirst(),false);
+        }
+
+        Optional<PersistedCase> existing = channelMode ? findChannelCase(integrationId, channelId, false) : findActive(
                 integrationId, channelId, provider, externalConversationId, externalThreadKey);
         if (existing.isPresent()) {
             return result(existing.orElseThrow(), false);
         }
 
-        UUID relatedCaseId = findLatestTerminal(
-                        integrationId, channelId, provider, externalConversationId, externalThreadKey)
+        UUID relatedCaseId = (channelMode ? findChannelCase(integrationId, channelId, true) : findLatestTerminal(
+                        integrationId, channelId, provider, externalConversationId, externalThreadKey))
                 .map(PersistedCase::id)
                 .orElse(null);
 
@@ -92,9 +110,10 @@ class CaseCreationDomainService implements CaseCreationService {
                     external_conversation_id,
                     external_thread_key,
                     status,
-                    related_case_id
+                    related_case_id,
+                    teams_conversation_mode
                 )
-                VALUES (?, ?, ?, ?, ?, ?, 'NEW', ?)
+                VALUES (?, ?, ?, ?, ?, ?, 'NEW', ?, ?)
                 ON CONFLICT DO NOTHING
                 RETURNING id,
                           reference,
@@ -113,8 +132,9 @@ class CaseCreationDomainService implements CaseCreationService {
             preparedStatement.setObject(3, channelId);
             preparedStatement.setString(4, provider.name());
             preparedStatement.setString(5, externalConversationId);
-            preparedStatement.setString(6, externalThreadKey);
+            preparedStatement.setString(6, channelMode ? null : externalThreadKey);
             preparedStatement.setObject(7, relatedCaseId);
+            preparedStatement.setString(8, teamsMode == null ? null : teamsMode.name());
         }, ROW_MAPPER);
 
         if (inserted.isEmpty()) {
@@ -135,6 +155,14 @@ class CaseCreationDomainService implements CaseCreationService {
                 caseCreatedPayload(created, sourceInboundEventId),
                 correlationId);
         return result(created, true);
+    }
+
+    private Optional<PersistedCase> findChannelCase(UUID integration,UUID channel,boolean terminal) {
+        String suffix=terminal ? " AND status IN ('RESOLVED','IGNORED') ORDER BY COALESCE(resolved_at,ignored_at) DESC,id DESC LIMIT 1 FOR UPDATE"
+            : " AND status NOT IN ('RESOLVED','IGNORED') FOR UPDATE";
+        var rows=jdbc.query(selectCaseSql()+" WHERE integration_id=? AND channel_id=? AND provider='TEAMS'"+suffix,ROW_MAPPER,integration,channel);
+        if(!terminal && rows.size()>1)throw new IllegalStateException("Ambiguous Teams channel routing configuration.");
+        return rows.stream().findFirst();
     }
 
     private void validateChannel(Context channel, UUID integrationId, IntegrationProvider provider) {

@@ -79,7 +79,7 @@ class InboundRootMessageCommandService implements InboundMessageCommandHandler {
                 command.provider(),
                 command.externalChannelId(),
                 command.externalThreadKey(),
-                command.correlationId(), recovery == null ? command.providerOccurredAt() : null));
+                command.correlationId(), recovery == null ? command.providerOccurredAt() : null, command.providerOccurredAt()));
 
         List<PersistedMessage> insertedMessages = jdbc.query("""
                 INSERT INTO messages (
@@ -133,6 +133,10 @@ class InboundRootMessageCommandService implements InboundMessageCommandHandler {
 
         PersistedMessage message = insertedMessages.getFirst();
         UUID messageId = message.id();
+        if (caseResult.status() == CaseStatus.RESOLVED || caseResult.status() == CaseStatus.IGNORED) {
+            messageCreated.publish(messageId, caseResult.caseId(), command.correlationId());
+            return new Result(messageId, caseResult.caseId(), true);
+        }
         if (recovery != null && caseResult.status() == CaseStatus.VERIFICATION) {
             // A recovery transaction can start before the reply was queued and take the
             // Case lock afterward. Advance the revision in the order intake acquires the lock.

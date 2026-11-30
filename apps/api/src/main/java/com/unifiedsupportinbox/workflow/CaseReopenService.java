@@ -27,9 +27,11 @@ class CaseReopenService {
     private final AuditEventStore audit;
     private final OutboxEventStore outbox;
     private final ObjectMapper json;
+    private final com.unifiedsupportinbox.channel.TeamsConversationConfiguration teams;
 
     CaseReopenService(JdbcTemplate jdbc, IdempotentCommandExecutor idempotency, ProviderCaseContextLock contextLock,
-            CaseSlaReopenRecorder sla, AuditEventStore audit, OutboxEventStore outbox, ObjectMapper json) {
+            CaseSlaReopenRecorder sla, AuditEventStore audit, OutboxEventStore outbox, ObjectMapper json,
+            com.unifiedsupportinbox.channel.TeamsConversationConfiguration teams) {
         this.jdbc = jdbc;
         this.idempotency = idempotency;
         this.contextLock = contextLock;
@@ -37,6 +39,7 @@ class CaseReopenService {
         this.audit = audit;
         this.outbox = outbox;
         this.json = json;
+        this.teams = teams;
     }
 
     IdempotencyResult reopen(UUID caseId, UUID actorId, String key, String correlationId) {
@@ -57,6 +60,8 @@ class CaseReopenService {
                 rs.getObject("channel_id", UUID.class), IntegrationProvider.valueOf(rs.getString("provider")),
                 rs.getString("external_conversation_id"), rs.getString("external_thread_key")), caseId)
                 .stream().findFirst().orElseThrow(() -> ApiProblemException.notFound("Case was not found."));
+        var mode=context.provider()==IntegrationProvider.TEAMS?teams.lockRouting(context.integration(),context.channel()):null;
+        boolean channelMode=mode==com.unifiedsupportinbox.channel.TeamsConversationConfiguration.Mode.CHANNEL_BASED;
         contextLock.acquire(context.integration(), context.channel(), context.provider(), context.conversation(), context.thread());
         var before = jdbc.query("""
                 SELECT status, resolved_at, owner_user_id, resolution_category, version
@@ -68,24 +73,28 @@ class CaseReopenService {
 
         UUID active = jdbc.query("""
                 SELECT id FROM cases
-                WHERE integration_id = ? AND channel_id = ? AND provider = ? AND external_conversation_id = ?
-                  AND COALESCE(external_thread_key, '') = COALESCE(?, '')
+                WHERE integration_id = ? AND channel_id = ? AND provider = ?
+                  AND (? OR (external_conversation_id = ? AND COALESCE(external_thread_key, '') = COALESCE(?, '')))
                   AND status NOT IN ('IGNORED', 'RESOLVED')
                 FOR UPDATE
                 """, (rs, row) -> rs.getObject("id", UUID.class), context.integration(), context.channel(),
-                context.provider().name(), context.conversation(), context.thread()).stream().findFirst().orElse(null);
+                context.provider().name(), channelMode, context.conversation(), context.thread()).stream().findFirst().orElse(null);
         if (active != null) {
             audit.append(AuditActorType.ADMIN, actorId, "CASE_REOPEN_REDIRECTED", "CASE", caseId, caseId,
                     Map.of("activeCaseId", active.toString()));
             return result(active, false);
         }
+        if(mode==com.unifiedsupportinbox.channel.TeamsConversationConfiguration.Mode.THREAD_BASED && context.thread()==null
+                && Boolean.TRUE.equals(jdbc.queryForObject("SELECT teams_conversation_mode='CHANNEL_BASED' FROM cases WHERE id=?",Boolean.class,caseId)))
+            throw ApiProblemException.conflict("Switch this channel to Channel-based before reopening its channel Case.");
 
         OffsetDateTime reopenedAt = jdbc.queryForObject("""
                 UPDATE cases
                 SET status = 'NEW', owner_user_id = NULL, resolved_at = NULL, resolution_category = NULL,
-                    updated_at = statement_timestamp(), last_activity_at = statement_timestamp(), version = version + 1
+                    updated_at = statement_timestamp(), last_activity_at = statement_timestamp(), version = version + 1,
+                    teams_conversation_mode = ?
                 WHERE id = ? RETURNING updated_at
-                """, OffsetDateTime.class, caseId);
+                """, OffsetDateTime.class, mode==null?null:mode.name(),caseId);
         var metadata = new LinkedHashMap<>(sla.restartUnclaimed(caseId, reopenedAt.toInstant()));
         metadata.put("previousStatus", "RESOLVED");
         metadata.put("status", "NEW");

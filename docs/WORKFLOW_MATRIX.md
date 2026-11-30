@@ -157,3 +157,8 @@ Personal Unified/Separate by platform inbox mode changes only query scope. Workf
 ## Message mutation invariants
 
 Editing/deleting one’s eligible delivered support message is independent of ownership and Case transitions. Confirmation changes only message content/deletion revision and Case preview/update metadata; it preserves workflow status/version, owner, send/activity timestamps and all SLA anchors/history/deadlines. It cannot reopen a terminal Case or create a new response cycle. Lifetime Ignore restrictions still deny mutation. [Details](OUTBOUND_MESSAGE_MUTATIONS.md).
+
+
+## Teams conversation modes — owner request 2026-11-29
+
+Channel-based Teams routes customer roots and replies to the same active Case without changing the shared Claim/ASKED/Ignore/Snooze/SLA rules. Resolve or terminal Ignore permits one linked next generation. A delayed event at or before closure remains historical; it does not reopen a terminal generation or start new SLA work, including during recovery. Administrative reopen redirects to any active channel generation under the same routing lock. See [the mode and rollout contract](TEAMS_CONVERSATION_MODES.md).

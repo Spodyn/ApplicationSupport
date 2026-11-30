@@ -88,6 +88,13 @@ public final class ApiProblemException extends RuntimeException {
                 null);
     }
 
+    public static ApiProblemException teamsConversationModeConflict(ApiProblemCode code, String detail) {
+        if (!java.util.Set.of(ApiProblemCode.TEAMS_CONVERSATION_MODE_AMBIGUOUS,
+                ApiProblemCode.TEAMS_CONVERSATION_MODE_ACTIVE_CHANNEL_CASE,
+                ApiProblemCode.TEAMS_CONVERSATION_MODE_DELIVERY_PENDING).contains(code)) throw new IllegalArgumentException("Unsupported conversation conflict");
+        return new ApiProblemException(code,HttpStatus.CONFLICT,"Conversation mode conflict",detail,null);
+    }
+
     public static ApiProblemException caseAlreadyClaimed() {
         return new ApiProblemException(
                 ApiProblemCode.CASE_ALREADY_CLAIMED,
