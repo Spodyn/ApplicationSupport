@@ -27,3 +27,11 @@ class UbuntuContainerArchiveTests(unittest.TestCase):
         self.assertRegex(dockerfile, r"FROM eclipse-temurin:25-jre-noble@sha256:[0-9a-f]{64} AS ubuntu-ca")
         self.assertIn("source=/etc/ssl/certs/ca-certificates.crt", dockerfile)
         self.assertIn("Acquire::https::CaInfo=/tmp/ubuntu-archive-ca.crt", dockerfile)
+
+    def test_disposable_staging_helper_uses_pinned_tls_capable_ubuntu_and_signed_https(self):
+        helper = (ROOT / "infra/staging/test_compose.py").read_text(encoding="utf-8")
+        self.assertRegex(helper, r'UBUNTU_TEST_HELPER = "eclipse-temurin:25-jre-noble@sha256:[0-9a-f]{64}"')
+        self.assertIn("https://azure.archive.ubuntu.com/ubuntu/", helper)
+        self.assertIn("APT::Update::Error-Mode=any", helper)
+        self.assertNotIn("Verify-Peer=false", helper)
+        self.assertNotIn("--allow-unauthenticated", helper)
