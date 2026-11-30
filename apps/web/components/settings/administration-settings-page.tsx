@@ -271,15 +271,24 @@ function SchedulePanel({ data, actions }: { data: WorkScheduleSettings; actions:
             <SelectContent><SelectItem value="Europe/Warsaw">Europe/Warsaw (CET/CEST)</SelectItem><SelectItem value="Europe/London">Europe/London</SelectItem><SelectItem value="UTC">UTC</SelectItem></SelectContent>
           </Select>
         </Field>
+        <Button variant="outline" size="sm" onClick={() => setForm((current) => ({ ...current,
+          days: current.days.map((day) => ({ ...day, enabled: true, start: "00:00", end: "24:00", breakEnabled: false })),
+        }))}>{t("Ustaw wszystkie dni na Cały dzień (24/7)")}</Button>
         <div className="overflow-x-auto rounded-lg border">
           <Table>
-            <TableHeader><TableRow className="bg-muted/40"><TableHead>{t("Dzień")}</TableHead><TableHead>{t("Otwarte")}</TableHead><TableHead>{t("Godziny")}</TableHead><TableHead>{t("Przerwa")}</TableHead><TableHead>{t("Godziny przerwy")}</TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow className="bg-muted/40"><TableHead>{t("Dzień")}</TableHead><TableHead>{t("Tryb dnia")}</TableHead><TableHead>{t("Godziny")}</TableHead><TableHead>{t("Przerwa")}</TableHead><TableHead>{t("Godziny przerwy")}</TableHead></TableRow></TableHeader>
             <TableBody>
               {form.days.map((day, index) => (
                 <TableRow key={day.key}>
                   <TableCell className="font-medium">{t(day.label)}</TableCell>
-                  <TableCell><Switch checked={day.enabled} onCheckedChange={(checked) => updateDay(index, { enabled: checked })} aria-label={t("{{value0}}: otwarte", { value0: t(day.label) })} /></TableCell>
-                  <TableCell><div className="flex items-center gap-1.5"><Input type="time" value={day.start} disabled={!day.enabled} onChange={(event) => updateDay(index, { start: event.target.value })} className="w-28" /><span className="text-muted-foreground">–</span><Input type="time" value={day.end} disabled={!day.enabled} onChange={(event) => updateDay(index, { end: event.target.value })} className="w-28" /></div></TableCell>
+                  <TableCell><Select value={!day.enabled ? "closed" : day.start === "00:00" && day.end === "24:00" ? "all_day" : "custom"}
+                    onValueChange={(value) => updateDay(index, value === "closed" ? { enabled: false } : value === "all_day"
+                      ? { enabled: true, start: "00:00", end: "24:00" }
+                      : { enabled: true, start: "09:00", end: "17:00", breakEnabled: false })}>
+                    <SelectTrigger className="w-44" aria-label={t("{{value0}}: tryb dnia", { value0: t(day.label) })}><SelectValue>{t(!day.enabled ? "Zamknięte" : day.start === "00:00" && day.end === "24:00" ? "Cały dzień" : "Własne godziny pracy")}</SelectValue></SelectTrigger>
+                    <SelectContent><SelectItem value="closed">{t("Zamknięte")}</SelectItem><SelectItem value="custom">{t("Własne godziny pracy")}</SelectItem><SelectItem value="all_day">{t("Cały dzień")}</SelectItem></SelectContent>
+                  </Select></TableCell>
+                  <TableCell>{day.enabled && day.start === "00:00" && day.end === "24:00" ? <span className="whitespace-nowrap text-sm">00:00–24:00</span> : <div className="flex items-center gap-1.5"><Input type="time" value={day.start} disabled={!day.enabled} onChange={(event) => updateDay(index, { start: event.target.value })} className="w-28" aria-label={t("{{value0}}: początek", { value0: t(day.label) })} /><span className="text-muted-foreground">–</span><Input type={day.end === "24:00" ? "text" : "time"} value={day.end} disabled={!day.enabled} onChange={(event) => updateDay(index, { end: event.target.value })} className="w-28" aria-label={t("{{value0}}: koniec", { value0: t(day.label) })} /></div>}</TableCell>
                   <TableCell><Switch checked={day.breakEnabled} disabled={!day.enabled} onCheckedChange={(checked) => updateDay(index, { breakEnabled: checked })} aria-label={t("{{value0}}: przerwa", { value0: t(day.label) })} /></TableCell>
                   <TableCell><div className="flex items-center gap-1.5"><Input type="time" value={day.breakStart} disabled={!day.enabled || !day.breakEnabled} onChange={(event) => updateDay(index, { breakStart: event.target.value })} className="w-28" /><span className="text-muted-foreground">–</span><Input type="time" value={day.breakEnd} disabled={!day.enabled || !day.breakEnabled} onChange={(event) => updateDay(index, { breakEnd: event.target.value })} className="w-28" /></div></TableCell>
                 </TableRow>

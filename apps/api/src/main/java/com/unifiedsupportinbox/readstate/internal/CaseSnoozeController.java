@@ -5,7 +5,6 @@ import com.unifiedsupportinbox.ApiV1Conventions;
 import com.unifiedsupportinbox.IdempotencyResult;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
@@ -42,6 +41,7 @@ class CaseSnoozeController {
                 caseId,
                 authenticatedUserId(authentication),
                 body.until(),
+                body.durationMinutes(),
                 idempotencyKey,
                 correlationId(request));
         return ResponseEntity.status(result.status()).body(result.body());
@@ -77,5 +77,5 @@ class CaseSnoozeController {
         return value instanceof String id ? id : UUID.randomUUID().toString();
     }
 
-    record SnoozeRequest(@NotNull Instant until) {}
+    record SnoozeRequest(Instant until, Integer durationMinutes) {}
 }

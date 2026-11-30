@@ -37,6 +37,23 @@ For a feature, run `pnpm --dir apps/web exec vitest run tests/unit/inbox-api-ada
 
 ## Isolation and test boundaries
 
+`pnpm test:fullstack` discovers the actual selected Playwright tests and executes
+their exact union as sequential batches of at most 12 tests. Each batch starts a
+fresh disposable stack and completes the existing shutdown hook before the next
+starts. Native test-level sharding uses `--fully-parallel` with **one worker**, so
+there are no concurrent stacks or tests. Production authentication limits remain
+unchanged: unrelated scenarios no longer consume one shared loopback IP budget
+for an entire suite. `--grep`/project filters are preserved; `--repeat-each=3`
+repeats all isolated batches three times instead of accumulating three runs in
+one authentication window. No retries, skips, artificial waits or budget resets.
+
+Every batch retains JSON/JUnit, HTML and failure trace/screenshot evidence under
+its unique repetition/batch directory. `test-results/fullstack/suite-summary.json`
+records the plan and outcomes. Missing/empty/duplicated discovery, an incomplete
+shard union, missing reports, skipped/flaky tests or failed shutdown cannot pass
+the single mandatory `fullstack` gate. The same wrapper is used by extended
+regression; its outer repetitions keep their existing evidence archives.
+
 The full-stack launcher whitelists process environment variables, never loads `.env`, fails on occupied ports 3190/3191, starts fresh containers, and creates a separate random user/channel for each scenario. Browser cookies belong to fresh contexts. Production Next runs behind a loopback gateway with actual HTTP/WebSocket forwarding. Backend fixtures are on the test classpath only and never shipped in the application JAR. Shutdown hooks/Testcontainers Ryuk own cleanup. The Java launcher uses temporary dummy integration secrets, never customer credentials.
 
 The multi-session full-stack server uses the production maximum of 20 datasource

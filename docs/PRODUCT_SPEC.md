@@ -101,7 +101,7 @@ RESOLVED/IGNORED are immutable. The first later customer message for the same pr
 
 ## 13. Personal Snooze
 
-Snooze is per-user, not a workflow status. Any active user who can view a nonterminal Case may Snooze it for 5 minutes to 30 days. Snooze marks the Case read for that user but changes neither owner/status nor SLA.
+Snooze is per-user, not a workflow status. Any active user who can view a nonterminal Case may Snooze it for 1 minute to 30 days. Snooze marks the Case read for that user but changes neither owner/status nor SLA.
 
 It ends when due, manually canceled, on a new customer message, terminal closure, or a new Claim that makes the reminder stale.
 
@@ -145,6 +145,11 @@ The operational response countdown pauses outside business hours until its deadl
 One IANA organization timezone per deployment. Bootstrap default is UTC; production explicitly configures intended timezone. Default schedule is Mon-Fri 09:00-17:00, OOO OFF.
 
 Multiple intervals/day, date exceptions and DST-safe calculation are supported. A date exception overrides weekly schedule. Active configuration must include at least one weekly opening; corrupted/no-future-opening state reports `NO_FUTURE_OPENING` and never invents a date.
+
+Each weekday offers Closed, Custom working hours and All day. All day spans
+00:00 through the next local midnight (exclusive 24:00), retaining optional
+breaks. The 24/7 shortcut opens all seven days without breaks. Date exceptions
+still override the weekly day, and existing Case SLA snapshots remain unchanged.
 
 OOO is sent at most once per Case per continuous closure period, is retry-safe and does not count as first human response. Templates allow only predefined safe variables.
 

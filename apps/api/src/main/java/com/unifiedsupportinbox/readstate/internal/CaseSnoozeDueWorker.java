@@ -39,17 +39,22 @@ class CaseSnoozeDueWorker {
             initialDelayString = "${usi.readstate.snooze-worker.initial-delay:1s}")
     @Transactional
     void wakeDue() {
+        // Use PostgreSQL's transaction clock in production and one stable cutoff per batch.
+        wakeDue(jdbc.queryForObject("SELECT CURRENT_TIMESTAMP", Timestamp.class).toInstant());
+    }
+
+    void wakeDue(Instant cutoff) {
         List<DueSnooze> due = jdbc.query("""
                 SELECT case_id, user_id, until_at
                 FROM case_snoozes
-                WHERE until_at <= CURRENT_TIMESTAMP
+                WHERE until_at <= ?
                 ORDER BY until_at, case_id, user_id
                 LIMIT ?
                 FOR UPDATE SKIP LOCKED
                 """, (rs, rowNum) -> new DueSnooze(
                 rs.getObject("case_id", UUID.class),
                 rs.getObject("user_id", UUID.class),
-                rs.getTimestamp("until_at").toInstant()), BATCH_SIZE);
+                rs.getTimestamp("until_at").toInstant()), Timestamp.from(cutoff), BATCH_SIZE);
 
         for (DueSnooze snooze : due) {
             int deleted = jdbc.update("""
@@ -65,18 +70,18 @@ class CaseSnoozeDueWorker {
                         OUTBOX_TYPE,
                         AGGREGATE_TYPE,
                         snooze.caseId(),
-                        payload(snooze),
+                        payload(snooze, cutoff),
                         "snooze-due-" + UUID.randomUUID());
             }
         }
     }
 
-    private String payload(DueSnooze snooze) {
+    private String payload(DueSnooze snooze, Instant cutoff) {
         ObjectNode payload = json.createObjectNode();
         payload.put("caseId", snooze.caseId().toString());
         payload.put("userId", snooze.userId().toString());
         payload.put("snoozedUntil", snooze.until().toString());
-        payload.put("dueAt", Instant.now().toString());
+        payload.put("dueAt", cutoff.toString());
         return payload.toString();
     }
 

@@ -252,7 +252,23 @@
     "Message mutation failed": "Zmiana wiadomości nie powiodła się",
     "Message mutation awaiting confirmation": "Zmiana wiadomości oczekuje na potwierdzenie",
     "Ta wiadomość nie ma edytowalnego zasobu tekstowego.": "Ta wiadomość nie ma edytowalnego zasobu tekstowego.",
-    "Wybierz integrację": "Wybierz integrację"
+    "Wybierz integrację": "Wybierz integrację",
+    "1 minuta": "1 minuta",
+    "5 minut": "5 minut",
+    "15 minut": "15 minut",
+    "30 minut": "30 minut",
+    "W przyszłym tygodniu": "W przyszłym tygodniu",
+    "Własna data i godzina": "Własna data i godzina",
+    "Czas odłożenia": "Czas odłożenia",
+    "Odłożenie musi trwać od 1 minuty do 30 dni.": "Odłożenie musi trwać od 1 minuty do 30 dni.",
+    "Ustaw wszystkie dni na Cały dzień (24/7)": "Ustaw wszystkie dni na Cały dzień (24/7)",
+    "Tryb dnia": "Tryb dnia",
+    "{{value0}}: tryb dnia": "{{value0}}: tryb dnia",
+    "Własne godziny pracy": "Własne godziny pracy",
+    "Cały dzień": "Cały dzień",
+    "{{value0}}: początek": "{{value0}}: początek",
+    "{{value0}}: koniec": "{{value0}}: koniec",
+    "Zamknięte": "Zamknięte"
   },
   "auth": {
     "Bezpieczna aktywacja konta": "Bezpieczna aktywacja konta",
@@ -467,7 +483,8 @@
     "Ponów załączniki Teams": "Ponów załączniki Teams",
     "Zaplanowano ponowienie transferu plików Teams.": "Zaplanowano ponowienie transferu plików Teams.",
     "Liczba zadań: {{count}}": "Liczba zadań: {{count}}",
-    "Nie udało się ponowić załączników Teams.": "Nie udało się ponowić załączników Teams."
+    "Nie udało się ponowić załączników Teams.": "Nie udało się ponowić załączników Teams.",
+    "Głos oddany": "Głos oddany"
   },
   "settings": {
     "Ogólne": "Ogólne",

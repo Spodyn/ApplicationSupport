@@ -1,5 +1,23 @@
 # Feature-to-regression traceability
 
+## Business hours All day
+
+Business hours All day adds `BusinessTimeCalculatorTests` (exact midnight,
+23/25-hour DST days, holidays and breaks), `BusinessHoursIntegrationTests`
+(actual PostgreSQL save/read, authorization, audit, invalid endpoints and
+overlap), `api-business-hours-adapter.test.ts` (roundtrip with breaks),
+`settings-presentation.test.tsx` (PL/EN 24/7 controls), two All day save/reload
+scenarios in `application.spec.ts`, and the All day real UI/API/PostgreSQL plus
+prospective FRT snapshot scenario in `workflows.spec.ts`. The latter restores
+the original schedule and exceptions. Tests belong to the existing mandatory
+backend/integration/web/fullstack jobs. Exact run evidence is separate from this
+mapping; live staging acceptance is not inferred. See the
+[compatibility and rollback procedure](BUSINESS_HOURS_ALL_DAY.md).
+
+## Ignore command replay — 2026-11-29
+
+`IGNORE`: `CaseWorkflowTransactionsIntegrationTests` now executes actual Ignore commands against PostgreSQL for a new-key duplicate, terminal replay, concurrent same/different voters, immutable weight snapshot, vote reset, inactive-user rejection and unchanged key/payload conflicts. It asserts unchanged Case version, vote/audit/outbox counts for replay. Existing optimistic-lock tests remain. `inbox-api-adapter.test.ts` maps the server's active-vote flag independently of lifetime restrictions; `application.spec.ts` verifies disabled acknowledged voting and reload in EN/PL. `workflows.spec.ts` exercises real-stack CSRF, concurrent replay, threshold and multi-session realtime. [Evidence](IGNORE_REPLAY_VALIDATION.md).
+
 ## Bulk button readability — 2026-11-29
 
 `BULK`: `application.spec.ts` tests actual rendered contrast >=4.5:1 for Assign, Resolve, Ignore, Claim, Select visible, Select all matching and Clear selection in light/dark default, hover, focus, active, disabled and loading states. Keyboard Enter clears selection. Existing Assign, selection and idempotent-retry browser scenarios remain required. [Red/green evidence and measured coverage](BULK_CONTRAST_VALIDATION.md).
@@ -161,6 +179,13 @@ The browser regression `a unified provider filter clears a selected conversation
 
 `CI`: full-stack selects the pinned full Chromium headless channel after PR run 46303531673 captured a native Headless Shell SIGSEGV while creating a peer context. Existing teardown, service workers, independent sessions, zero retries, timeouts, workers, business/security/realtime assertions remain intact; no error is suppressed. The earlier experimental close verifier is not used. Existing 31 full-stack scenarios and fresh three-stack extended acceptance exercise this browser path. FRT/NRT scenarios observe committed signal correlations and read acknowledgement before their unchanged three-badge, two-second, zero-request countdown assertion. See REGRESSION_TESTING.md for failure evidence and limitations.
 
+### Short personal Snooze — 2026-11-29
+
+The 2026-11-29 short-Snooze override adds exact one-minute/five-minute/30-day boundaries, server-anchored relative preset replay, active/terminal authorization, worker restart, a 105-reminder bounded batch and concurrent worker deduplication to the PostgreSQL suite. [Workflow policy tests](../apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseTransitionPolicyTests.java) protect the same one-minute minimum. [Snooze choice tests](../apps/web/tests/unit/snooze-options.test.tsx) and [API adapter tests](../apps/web/tests/unit/inbox-api-adapter.test.ts) cover all PL/EN choices, seconds, calendar arithmetic, invalid custom times and relative wire intent. [Browser regressions](../apps/web/tests/e2e/application.spec.ts) cover local rejection and idempotent retry; [full-stack](../apps/web/tests/fullstack/workflows.spec.ts) covers actual short preset persistence/reload, private scheduler/outbox/STOMP wake within five seconds, and unchanged SLA/other-user state. These controlled tests are separate from live staging acceptance.
+
+## Signed Ubuntu package downloads during image builds
+
+`CI`: run 46422950917 on `main` and runs 46423158421 and 46423285314 failed before the runtime tests because the builders could not reach the Ubuntu archive or security archive on port 80. The API and web image builds fetch the same Noble pockets from the Ubuntu HTTPS Azure mirror. Ubuntu Ports uses its HTTPS endpoint. APT requires each index refresh to succeed and verifies the existing Ubuntu archive signatures. The web install mounts a CA bundle from a pinned Noble image for this build step. `test_ubuntu_container_archive.py` checks all package-install stages. The infrastructure job still builds both images, runs staging smoke tests and scans the built image contents.
 
 ## Teams conversation modes — compatibility stage (2026-11-30)
 

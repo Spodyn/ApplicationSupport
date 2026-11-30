@@ -8,6 +8,21 @@ import {
 } from "@/lib/services/api/administration-settings-adapter"
 
 describe("business-hours administration adapter", () => {
+  it("roundtrips All day and an All day lunch break without clipping midnight", () => {
+    const intervals = [
+      { dayOfWeek: 1, start: "00:00", end: "24:00" },
+      { dayOfWeek: 2, start: "00:00", end: "12:00" },
+      { dayOfWeek: 2, start: "13:00", end: "24:00" },
+    ]
+    const mapped = mapApiBusinessHours({id: "schedule", timezone: "Europe/Warsaw", active: true,
+      intervals, updatedBy: "admin", updatedAt: "2026-11-29T00:00:00Z"})
+    expect(mapped.days[0]).toMatchObject({enabled: true, start: "00:00", end: "24:00", breakEnabled: false})
+    expect(mapped.days[1]).toMatchObject({enabled: true, start: "00:00", end: "24:00", breakEnabled: true,
+      breakStart: "12:00", breakEnd: "13:00"})
+    expect(mapWorkScheduleToApiIntervals(mapped)).toEqual(intervals)
+    expect(mapped.days[2].enabled).toBe(false)
+  })
+
   it("maps two backend intervals into the existing break editor without losing wall-clock semantics", () => {
     const apiSchedule: ApiBusinessHoursSchedule = {
       id: "00000000-0000-0000-0000-000000000001",
