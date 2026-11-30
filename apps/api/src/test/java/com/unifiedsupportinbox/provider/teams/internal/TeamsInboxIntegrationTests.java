@@ -231,7 +231,10 @@ class TeamsInboxIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM cases",Integer.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM messages",Integer.class)).isZero();
     }
-    @Test void imagePdfAndDocxTransferOutsideTheTransactionAndPermissionRepairReusesMetadata() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"THREAD_BASED", "CHANNEL_BASED"})
+    void imagePdfAndDocxTransferOutsideTheTransactionAndPermissionRepairReusesMetadata(String mode) throws Exception {
+        jdbc.update("UPDATE integrations SET config_json=jsonb_build_object('teamsConversationMode',?::text) WHERE id=?", mode, integration);
         var sources=java.util.List.of(new TeamsFilesHttpClient.Source("inline:0","image.png","image/png","INLINE",0),
                 new TeamsFilesHttpClient.Source("reference:pdf","evidence.pdf","application/pdf","REFERENCE",-1),
                 new TeamsFilesHttpClient.Source("reference:docx","evidence.docx","application/vnd.openxmlformats-officedocument.wordprocessingml.document","REFERENCE",-1));
@@ -267,6 +270,7 @@ class TeamsInboxIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM attachments WHERE scan_status='CLEAN'",Integer.class)).isEqualTo(3);
         assertThat(jdbc.queryForObject("SELECT status FROM teams_attachment_jobs",String.class)).isEqualTo("DONE");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM cases",Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT teams_conversation_mode FROM cases", String.class)).isEqualTo(mode);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM messages",Integer.class)).isEqualTo(1);
         assertThat(stored).hasSize(3);
         // Finished transfer state must not block the 30-day raw-event retention purge.

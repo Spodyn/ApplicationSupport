@@ -22,7 +22,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.*;
 
 @Tag("integration")
-@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.MOCK)
+@SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.MOCK, properties="usi.readstate.snooze-worker.enabled=false")
 @ActiveProfiles("test")
 class HistoryRecoveryIntegrationTests {
     static final org.testcontainers.postgresql.PostgreSQLContainer POSTGRES=TestInfrastructure.postgres();
@@ -199,5 +199,31 @@ class HistoryRecoveryIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM messages",Integer.class)).isEqualTo(2);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM cases",Integer.class)).isEqualTo(2);
         assertThat(store.view(integration).runs().getFirst().channels().getFirst().added()).isEqualTo(2);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"THREAD_BASED,manual,2", "THREAD_BASED,automatic,2", "CHANNEL_BASED,manual,1", "CHANNEL_BASED,automatic,1"})
+    void teamsRecoveryHonorsConversationModeAndDeduplicatesLaterCallbacks(String mode, String source, int caseCount) {
+        fixture("TEAMS");
+        jdbc.update("UPDATE integrations SET config_json=jsonb_build_object('teamsConversationMode',?::text) WHERE id=?", mode, integration);
+        Instant now = Instant.now();
+        Instant first = now.minusSeconds(120);
+        Instant second = now.minusSeconds(60);
+        String firstRoot = id(first);
+        String secondRoot = id(second);
+        store.start(integration, now.minusSeconds(180), source, now);
+        Task task = store.claim().orElseThrow();
+        store.commit(task, adapter(), new Page(List.of(payload(firstRoot, first, firstRoot), payload(secondRoot, second, secondRoot)), List.of(), null));
+        processInbound();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM cases", Integer.class)).isEqualTo(caseCount);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM messages WHERE recovery_source=?", Integer.class, source)).isEqualTo(2);
+
+        var callback = events.persistAuthenticated("TEAMS", integration, "after-recovery", "{}", "webhook");
+        var duplicate = messages.handle(new InboundMessageCommandHandler.Command(callback.id(), integration, channel,
+                IntegrationProvider.TEAMS, "after-recovery", "C-RECOVERY", firstRoot, firstRoot, "human", "duplicate",
+                InboundMessageCommandHandler.Mutation.CREATE, first, "webhook"));
+        assertThat(duplicate.created()).isFalse();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM messages", Integer.class)).isEqualTo(2);
+        assertThat(store.view(integration).runs().getFirst().channels().getFirst().status()).isEqualTo("SUCCEEDED");
     }
 }

@@ -68,10 +68,12 @@ class TeamsConnectorClientTests {
             var command=new MessageDeliveryProvider.DeliveryCommand(UUID.randomUUID(),"idempotency",UUID.randomUUID(),IntegrationProvider.TEAMS,
                     UUID.randomUUID(),"channel","root-1","reply from inbox",MessageBodyFormat.PLAIN_TEXT,"correlation",null,accepted::set);
             var route=new TeamsRouteStore.Route("19:channel;messageid=root-1","https://smba.trafficmanager.net/emea/","28:bot","standardChannel");
-            assertThat(client.send(base.resolve("/messages"),"synthetic-token",route,command).outcome()).isEqualTo(MessageDeliveryProvider.Outcome.SENT);
+            var attachment = java.util.Map.<String, Object>of("contentType", "image/png", "contentUrl", "data:image/png;base64,AA==");
+            assertThat(client.send(base.resolve("/messages"),"synthetic-token",route,command,java.util.List.of(attachment)).outcome()).isEqualTo(MessageDeliveryProvider.Outcome.SENT);
             assertThat(accepted.get()).isEqualTo("provider-reply");
             assertThat(json.readTree(captured.get()).path("replyToId").asText()).isEqualTo("root-1");
             assertThat(json.readTree(captured.get()).path("conversation").path("id").asText()).isEqualTo(route.conversationId());
+            assertThat(json.readTree(captured.get()).path("attachments").path(0).path("contentType").asText()).isEqualTo("image/png");
             status.set(429); var limited=client.send(base.resolve("/messages"),"synthetic-token",route,command);
             assertThat(limited.retryAfter()).isEqualTo(java.time.Duration.ofSeconds(17));
             assertThat(limited.outcome()).isEqualTo(MessageDeliveryProvider.Outcome.TRANSIENT_FAILURE);
