@@ -24,5 +24,7 @@ CREATE TABLE telegram_attachment_jobs (
 CREATE INDEX idx_telegram_attachment_jobs_due ON telegram_attachment_jobs (due_at, attachment_id)
     WHERE due_at IS NOT NULL;
 
-ALTER TABLE messages ADD COLUMN telegram_reply_to_external_id BIGINT
-    CHECK (telegram_reply_to_external_id IS NULL OR telegram_reply_to_external_id > 0);
+CREATE TABLE telegram_account_reply_targets (
+    message_id UUID PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+    external_message_id BIGINT NOT NULL CHECK (external_message_id > 0)
+);

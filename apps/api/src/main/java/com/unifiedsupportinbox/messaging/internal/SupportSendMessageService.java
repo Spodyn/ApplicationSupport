@@ -158,8 +158,8 @@ class SupportSendMessageService {
                     provider_created_at,
                     edited_at,
                     deleted_at,
-                    correlation_id, created_at, reply_wait_case_version, telegram_reply_to_external_id
-                ) VALUES (?, NULL, ?, 'SUPPORT', ?, NULL, (SELECT display_name FROM users WHERE id = ?), ?, ?, FALSE, 'QUEUED', NULL, NULL, NULL, ?, statement_timestamp(), ?, ?)
+                    correlation_id, created_at, reply_wait_case_version
+                ) VALUES (?, NULL, ?, 'SUPPORT', ?, NULL, (SELECT display_name FROM users WHERE id = ?), ?, ?, FALSE, 'QUEUED', NULL, NULL, NULL, ?, statement_timestamp(), ?)
                 RETURNING id
                 """, UUID.class,
                 caseId,
@@ -168,12 +168,16 @@ class SupportSendMessageService {
                 userId,
                 body,
                 bodyFormat.name(),
-                correlationId, context.version(), telegramReplyTarget);
+                correlationId, context.version());
 
         if (messageId == null) {
             throw new IllegalStateException("Support Message insert returned no id.");
         }
 
+        if (telegramReplyTarget != null) {
+            jdbc.update("INSERT INTO telegram_account_reply_targets(message_id, external_message_id) VALUES (?,?)",
+                    messageId, telegramReplyTarget);
+        }
         associateAttachments(messageId, caseId, attachmentIds);
         messageCreated.publish(messageId, caseId, correlationId);
         outbox.append(

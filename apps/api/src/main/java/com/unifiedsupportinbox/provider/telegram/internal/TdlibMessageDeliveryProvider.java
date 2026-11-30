@@ -152,8 +152,9 @@ class TdlibMessageDeliveryProvider implements MessageDeliveryProvider {
             request.set("topic_id", payloads.command("messageTopicForum")
                     .put("forum_topic_id", Integer.parseInt(command.externalThreadKey())));
         }
-        Long replyTo = jdbc.queryForObject("SELECT telegram_reply_to_external_id FROM messages WHERE id = ?",
-                Long.class, command.messageId());
+        var replyTo = jdbc.query("""
+                SELECT external_message_id FROM telegram_account_reply_targets WHERE message_id = ?
+                """, (row, index) -> row.getLong(1), command.messageId()).stream().findFirst().orElse(null);
         if (replyTo != null) {
             request.set("reply_to", payloads.command("inputMessageReplyToMessage").put("message_id", replyTo));
         }
