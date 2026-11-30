@@ -1,5 +1,9 @@
 # Feature-to-regression traceability
 
+## Bulk button readability — 2026-11-29
+
+`BULK`: `application.spec.ts` tests actual rendered contrast >=4.5:1 for Assign, Resolve, Ignore, Claim, Select visible, Select all matching and Clear selection in light/dark default, hover, focus, active, disabled and loading states. Keyboard Enter clears selection. Existing Assign, selection and idempotent-retry browser scenarios remain required. [Red/green evidence and measured coverage](BULK_CONTRAST_VALIDATION.md).
+
 STAGING deployment traceability: [test_staging_deployment.py](../scripts/tests/test_staging_deployment.py)
 checks exact-main CI/image/SSH/archive boundaries and private persistent Compose;
 [test_compose.py](../infra/staging/test_compose.py) and [smoke.py](../infra/staging/smoke.py)

@@ -100,7 +100,7 @@ export function BulkCaseToolbar({ active, selected, references, clear, children,
         {t("Odzyskaj wynik operacji zbiorczej")}
       </Button>
     )}
-    {active && <div role="group" aria-label={t("Operacje zbiorcze")} className="mx-4 mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-violet-500/30 bg-[#151d32] p-3">
+    {active && <div role="group" aria-label={t("Operacje zbiorcze")} className="bulk-case-toolbar mx-4 mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-violet-500/30 bg-[#151d32] p-3">
       <span className="w-full text-xs" aria-live="polite">{t("Zaznaczono:")} {selected.length}</span>
       {children}
       {actions.filter((value) => value !== "ASSIGN" || (user.data?.role === "admin" && user.data.effectivePermissions.includes("reassign_cases"))).map((value) => <Button key={value} size="sm" variant="outline" onClick={() => open(value)} disabled={Boolean(pending) || selected.length === 0}>{labels[value]}</Button>)}
