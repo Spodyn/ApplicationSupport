@@ -2,6 +2,7 @@ import type { IntegrationResyncView as ApiResyncView, IntegrationResyncSettings 
   ApiTeamsConversationConfigurationServiceSetting as ApiTeamsConversationSetting,
   ApiConnectionOnboardingControllerView as ApiOnboarding,
   ApiConnectionOnboardingControllerRuntimeView as ApiRuntimeSetup } from "@usi/api-client/generated"
+import { createApiClient } from "@usi/api-client/generated"
 import { translate as t } from "@/lib/i18n/catalog"
 import type {
   AdministrationSettings,
@@ -178,6 +179,7 @@ let slaPolicyVersion: number | undefined
 function mapChannel(channel: ApiChannelRecord): ManagedChannel {
   return {
     id: channel.id,
+    integrationId: channel.integrationId,
     platform: mapApiChannel(channel.provider),
     externalChannelId: channel.externalChannelId,
     channelName: channel.name,
@@ -756,6 +758,13 @@ export const apiAdministrationSettingsRepository: AdministrationSettingsReposito
 
   async listCustomers() {
     return (await listCustomers()).filter((customer) => customer.active).map(({ id, name }) => ({ id, name }))
+  },
+
+  async setTelegramMonitoring(integrationId, channelIds, monitored) {
+    const { updatedCount } = await createApiClient(browserApiTransport).updateTelegramMonitoring({
+      body: { integrationId, channelIds, monitored },
+    })
+    return updatedCount
   },
 
   async configureChannel(id, customerId, ignored, groupingStrategy) {

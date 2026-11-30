@@ -65,6 +65,7 @@ export interface AdministrationSettingsRepository {
   discoverChannels(id: string): Promise<ManagedChannel[]>
   retryTeamsAttachments(id: string): Promise<number>
   listCustomers(): Promise<import("@/lib/domain/administration").ManagedCustomerOption[]>
+  setTelegramMonitoring(integrationId: string, channelIds: string[], monitored: boolean): Promise<number>
   configureChannel(id: string, customerId: string | undefined, ignored: boolean, groupingStrategy?: import("@/lib/domain/administration").ChannelGroupingStrategy): Promise<void>
   saveCustomer(input: Pick<ManagedCustomer, "name" | "externalRef">, id?: string): Promise<ManagedCustomer>
   deactivateCustomer(id: string): Promise<ManagedCustomer>
@@ -326,6 +327,16 @@ export const mockAdministrationSettingsRepository: AdministrationSettingsReposit
   async listCustomers() {
     requireCurrentAdministrationPermission("manage_integrations")
     return delay(settingsState.customers.filter((customer) => customer.active).map(({ id, name }) => ({ id, name })))
+  },
+
+  async setTelegramMonitoring(integrationId, channelIds, monitored) {
+    requireCurrentAdministrationPermission("manage_integrations")
+    const selected = settingsState.channels.filter((channel) =>
+      channel.platform === "telegram" && channel.integrationId === integrationId && channelIds.includes(channel.id))
+    if (selected.length !== channelIds.length) throw new Error(t("Nie znaleziono kanału."))
+    const changed = selected.filter((channel) => channel.ignored === monitored)
+    for (const channel of changed) channel.ignored = !monitored
+    return delay(changed.length)
   },
 
   async configureChannel(id, customerId, ignored, groupingStrategy) {

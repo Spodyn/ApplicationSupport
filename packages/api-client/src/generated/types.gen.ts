@@ -1208,6 +1208,16 @@ export type SnoozeResponse = {
   "snoozedUntil": string
 }
 
+export type TelegramMonitoringRequest = {
+  "integrationId": string
+  "channelIds": Array<string>
+  "monitored": boolean
+}
+
+export type TelegramMonitoringResult = {
+  "updatedCount": number
+}
+
 export type UpdateCustomerRequest = {
   "name": string
   "externalRef"?: string | null

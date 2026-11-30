@@ -131,6 +131,7 @@ export interface ManagedCustomerOption {
 }
 
 export interface ManagedChannel {
+  integrationId?: string
   conversationSelection?: TeamsConversationSelection
   effectiveConversationMode?: TeamsConversationMode
   conversationRevision?: number

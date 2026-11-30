@@ -2,6 +2,7 @@ package com.unifiedsupportinbox.channel.internal;
 
 import com.unifiedsupportinbox.channel.ChannelGroupingStrategy;
 import com.unifiedsupportinbox.channel.DiscoveredChannel;
+import com.unifiedsupportinbox.channel.ChannelIngestionPolicy.Decision;
 import com.unifiedsupportinbox.integration.IntegrationProvider;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -9,11 +10,13 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 @Repository
@@ -66,6 +69,34 @@ class ChannelRepository {
                         normalizedExternalChannelId)
                 .stream()
                 .findFirst();
+    }
+
+    Optional<Decision> lockTelegramRoute(UUID integrationId, String externalChannelId) {
+        return jdbc.query("""
+                SELECT c.id, c.ignored, c.active AND i.status = 'ENABLED' AS active,
+                       c.customer_id IS NOT NULL AS mapped,
+                       GREATEST(c.monitoring_since, i.telegram_enabled_since) AS monitoring_since
+                FROM channels c JOIN integrations i ON c.integration_id = i.id
+                WHERE i.id = ? AND i.provider = 'TELEGRAM' AND c.external_channel_id = ?
+                FOR SHARE OF c, i
+                """, (row, index) -> new Decision(row.getObject("id", UUID.class),
+                        row.getBoolean("ignored"), row.getBoolean("active"), row.getBoolean("mapped"),
+                        nullableInstant(row, "monitoring_since")), integrationId, externalChannelId)
+                .stream().findFirst();
+    }
+
+    List<ChannelRecord> lockTelegramChannels(UUID integrationId, List<UUID> channelIds) {
+        return new NamedParameterJdbcTemplate(jdbc).query(SELECT_COLUMNS + """
+                WHERE i.id = :integration AND i.provider = 'TELEGRAM' AND c.id IN (:channels)
+                ORDER BY c.id FOR NO KEY UPDATE OF c
+                """, Map.of("integration", integrationId, "channels", channelIds), ROW_MAPPER);
+    }
+
+    int setIgnored(List<UUID> channelIds, boolean ignored) {
+        return new NamedParameterJdbcTemplate(jdbc).update("""
+                UPDATE channels SET ignored = :ignored
+                WHERE id IN (:channels) AND ignored IS DISTINCT FROM :ignored
+                """, Map.of("channels", channelIds, "ignored", ignored));
     }
 
     ChannelRecord upsertDiscovery(DiscoveredChannel discovered) {
@@ -177,17 +208,17 @@ class ChannelRepository {
                 .orElseThrow(() -> new IllegalArgumentException("Channel was not found."));
     }
 
-    ChannelRecord configure(UUID id, UUID customerId, boolean ignored) {
+    ChannelRecord configure(UUID id, UUID customerId, Boolean ignored) {
         Objects.requireNonNull(id, "id");
         return jdbc.query("""
                 UPDATE channels
                 SET customer_id = ?,
-                    ignored = ?
+                    ignored = COALESCE(?, ignored)
                 WHERE id = ?
                 RETURNING id
                 """, preparedStatement -> {
             preparedStatement.setObject(1, customerId);
-            preparedStatement.setBoolean(2, ignored);
+            preparedStatement.setObject(2, ignored, java.sql.Types.BOOLEAN);
             preparedStatement.setObject(3, id);
         }, (resultSet, rowNumber) -> resultSet.getObject("id", UUID.class)).stream()
                 .findFirst()

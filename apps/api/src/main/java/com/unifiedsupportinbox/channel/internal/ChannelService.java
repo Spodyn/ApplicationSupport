@@ -7,6 +7,7 @@ import com.unifiedsupportinbox.channel.ChannelView;
 import com.unifiedsupportinbox.customer.CustomerDirectory;
 import com.unifiedsupportinbox.channel.ChannelGroupingStrategy;
 import com.unifiedsupportinbox.integration.IntegrationProvider;
+import java.util.HashSet;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -79,6 +80,33 @@ class ChannelService {
         return channel.toView();
     }
 
+    @Transactional
+    int setTelegramMonitoring(Authentication actor, UUID integrationId, List<UUID> channelIds, boolean monitored) {
+        requireManageIntegrations(actor);
+        if (actor.getAuthorities().stream().noneMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()))) {
+            throw ApiProblemException.accessDenied();
+        }
+        if (new HashSet<>(channelIds).size() != channelIds.size()) {
+            throw ApiProblemException.validationFailed("Channel selection contains duplicates.");
+        }
+        var selected = channels.lockTelegramChannels(integrationId, channelIds);
+        if (selected.size() != channelIds.size()) {
+            throw ApiProblemException.notFound("One or more selected Telegram chats were not found.");
+        }
+        if (monitored && selected.stream().anyMatch(chat ->
+                !chat.active() || chat.customerId() == null || !channels.activeCustomerExists(chat.customerId()))) {
+            throw ApiProblemException.validationFailed("Each monitored chat must be active and have an active customer.");
+        }
+
+        int changed = channels.setIgnored(channelIds, !monitored);
+        if (changed > 0) {
+            auditEvents.append(AuditActors.type(actor), AuditActors.userId(actor), "TELEGRAM_MONITORING_UPDATED",
+                    "INTEGRATION", integrationId, null,
+                    Map.of("channelIds", channelIds, "monitored", monitored, "updatedCount", changed));
+        }
+        return changed;
+    }
+
     private static void validateGrouping(
             IntegrationProvider provider,
             ChannelGroupingStrategy groupingStrategy) {
@@ -101,13 +129,10 @@ class ChannelService {
             throw ApiProblemException.validationFailed("Channel customer must be active.");
         }
         try {
-            ChannelRecord existing = channels.findById(channelId)
-                    .orElseThrow(() -> ApiProblemException.notFound("Channel was not found."));
-            boolean nextIgnored = ignored == null ? existing.ignored() : ignored;
-            ChannelRecord updated = channels.configure(channelId, customerId, nextIgnored);
+            ChannelRecord updated = channels.configure(channelId, customerId, ignored);
             Map<String, Object> metadata = new LinkedHashMap<>();
             metadata.put("customerId", customerId);
-            metadata.put("ignored", nextIgnored);
+            metadata.put("ignored", updated.ignored());
             auditEvents.append(
                     AuditActors.type(actor),
                     AuditActors.userId(actor),

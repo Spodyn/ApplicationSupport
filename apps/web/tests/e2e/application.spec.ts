@@ -1437,6 +1437,43 @@ for (const english of [true, false]) {
   })
 }
 
+test("Settings disables Telegram monitoring only for chats selected by the administrator", async ({ page }) => {
+  await preparePage(page, true, { english: true })
+  await prepareSettingsApi(page, { provider: "TEAMS" })
+  const integrationId = "018f0000-0000-7000-8000-000000000311"
+  const customerId = "018f0000-0000-7000-8000-000000000411"
+  const first = "018f0000-0000-7000-8000-000000000511"
+  const second = "018f0000-0000-7000-8000-000000000512"
+  const channels = [[first, "Customer support"], [second, "Team discussion"]].map(([id, name]) => ({
+    id, integrationId, provider: "TELEGRAM", name, externalChannelId: id, customerId, customerName: "Sandbox",
+    ignored: false, groupingStrategy: "TELEGRAM_CHAT_ACTIVE_CASE", active: true, lastMessageAt: null,
+  }))
+  const writes: unknown[] = []
+  await page.route("**/api/v1/admin/customers", (route) =>
+    route.fulfill({ json: [{ id: customerId, name: "Sandbox", active: true }] }))
+  await page.route("**/api/v1/admin/channels", (route) => route.fulfill({ json: channels }))
+  await page.route("**/api/v1/admin/channels/telegram/monitoring", (route) => {
+    const body = route.request().postDataJSON()
+    writes.push(body)
+    for (const channel of channels.filter(({ id }) => body.channelIds.includes(id))) channel.ignored = !body.monitored
+    return route.fulfill({ json: { updatedCount: 1 } })
+  })
+
+  await page.goto("/settings")
+  await page.getByRole("tab", { name: "Channels", exact: true }).click()
+  const chatSearch = page.getByRole("textbox", { name: "Search Telegram chats" })
+  await chatSearch.fill("customer")
+  await page.getByRole("checkbox", { name: "Select visible Telegram chats" }).check()
+  await page.getByRole("button", { name: "Disable monitoring for selected", exact: true }).click()
+  const confirmation = page.getByRole("alertdialog")
+  await expect(confirmation).toContainText("Selected Telegram chats: 1")
+  await confirmation.getByRole("button", { name: "Confirm" }).click()
+  await expect(page.getByRole("row", { name: /Customer support/ })).toContainText("Ignored")
+  await chatSearch.clear()
+  await expect(page.getByRole("row", { name: /Team discussion/ })).toContainText("Monitored")
+  expect(writes).toEqual([{ integrationId, channelIds: [first], monitored: false }])
+})
+
 test("Settings creates a disabled notification destination using a real configured Teams identity", async ({page}) => {
   await preparePage(page, true, {english: true})
   await prepareSettingsApi(page, {provider: "TEAMS"})

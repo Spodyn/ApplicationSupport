@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
@@ -29,6 +30,7 @@ class TelegramWebhookIntegrationTests {
 
     private static final PostgreSQLContainer POSTGRES = TestInfrastructure.postgres();
     private static final String SECRET_REF = "telegram/development-bot";
+    private static final Instant MONITORING_START = Instant.ofEpochSecond(1_700_000_000);
     private static final String BOT_ID = "telegram-development-bot";
 
     private static ConfigurableApplicationContext context;
@@ -84,6 +86,7 @@ class TelegramWebhookIntegrationTests {
         jdbc.update("DELETE FROM inbound_events");
         jdbc.update("DELETE FROM channels");
         jdbc.update("DELETE FROM integrations");
+        jdbc.update("DELETE FROM customers WHERE external_ref = 'telegram-webhook-test'");
         jdbc.update("DELETE FROM outbox_events");
         clearSecretRoot();
     }
@@ -91,10 +94,11 @@ class TelegramWebhookIntegrationTests {
     @Test
     void validWebhookIsDurableBeforeAcknowledgement() throws Exception {
         UUID integrationId = createTelegramIntegration();
+        configureChat(integrationId, false, true, true);
         writeWebhookSecret();
         jdbc.update("DELETE FROM outbox_events WHERE aggregate_type = 'application'");
 
-        HttpResponse<String> response = post("{\"update_id\":12345,\"message\":{\"message_id\":1}}", webhookSecret());
+        HttpResponse<String> response = post(message(12345, 1, MONITORING_START.plusSeconds(1)), webhookSecret());
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(countInboundEvents()).isEqualTo(1);
@@ -113,11 +117,45 @@ class TelegramWebhookIntegrationTests {
     }
 
     @Test
-    void duplicateUpdatesAreIdempotentAndReserveOnlyOneAsyncWake() throws Exception {
+    void unknownChatIsAcknowledgedWithoutPersistingItsContent() throws Exception {
         createTelegramIntegration();
         writeWebhookSecret();
         jdbc.update("DELETE FROM outbox_events WHERE aggregate_type = 'application'");
-        String body = "{\"update_id\":34567,\"message\":{\"message_id\":1}}";
+
+        HttpResponse<String> response = post("""
+                {"update_id":12346,"message":{"message_id":1,"date":1700000000,
+                  "chat":{"id":100,"type":"private"},"from":{"id":100,"is_bot":false},
+                  "text":"private placeholder","document":{"file_id":"private-file-placeholder"}}}
+                """, webhookSecret());
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(countInboundEvents()).isZero();
+        assertThat(countOutboxEvents()).isZero();
+    }
+
+    @Test
+    void editEnvelopeExcludesNestedConversationContent() throws Exception {
+        configureChat(createTelegramIntegration(), false, true, true);
+        writeWebhookSecret();
+        jdbc.update("DELETE FROM outbox_events WHERE aggregate_type = 'application'");
+        long sentAt = MONITORING_START.plusSeconds(1).getEpochSecond();
+        String update = """
+                {"update_id":12349,"edited_message":{"message_id":1,"date":%d,"edit_date":%d,
+                  "chat":{"id":100,"type":"private"},"from":{"id":100,"is_bot":false},"text":"accepted edit",
+                  "external_reply":{"chat":{"id":101,"type":"private"},"text":"nested content"}}}
+                """.formatted(sentAt, sentAt + 1);
+
+        assertThat(post(update, webhookSecret()).statusCode()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT payload_json::text FROM inbound_events", String.class))
+                .contains("edited_message", "accepted edit").doesNotContain("external_reply", "nested content");
+    }
+
+    @Test
+    void duplicateUpdatesAreIdempotentAndReserveOnlyOneAsyncWake() throws Exception {
+        configureChat(createTelegramIntegration(), false, true, true);
+        writeWebhookSecret();
+        jdbc.update("DELETE FROM outbox_events WHERE aggregate_type = 'application'");
+        String body = message(34567, 1, MONITORING_START.plusSeconds(1));
 
         HttpResponse<String> first = post(body, webhookSecret());
         HttpResponse<String> duplicate = post(body, webhookSecret());
@@ -148,18 +186,79 @@ class TelegramWebhookIntegrationTests {
 
     @Test
     void acknowledgementStaysBelowTelegramRetryWindowWithoutBusinessProcessing() throws Exception {
-        createTelegramIntegration();
+        configureChat(createTelegramIntegration(), false, true, true);
         writeWebhookSecret();
         jdbc.update("DELETE FROM outbox_events WHERE aggregate_type = 'application'");
-        post("{\"update_id\":56788,\"message\":{\"message_id\":1}}", webhookSecret());
+        post(message(56788, 1, MONITORING_START.plusSeconds(1)), webhookSecret());
 
         long started = System.nanoTime();
-        HttpResponse<String> response = post("{\"update_id\":56789,\"message\":{\"message_id\":2}}", webhookSecret());
+        HttpResponse<String> response = post(message(56789, 2, MONITORING_START.plusSeconds(1)), webhookSecret());
         Duration elapsed = Duration.ofNanos(System.nanoTime() - started);
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(elapsed).isLessThan(Duration.ofSeconds(3));
         assertThat(countInboundEvents()).isEqualTo(2);
+    }
+
+    @Test
+    void ignoredChatIsAcknowledgedWithoutPersistingItsContent() throws Exception {
+        configureChat(createTelegramIntegration(), true, true, true);
+        assertNoPersistedWebhook();
+    }
+
+    @Test
+    void unmappedChatIsAcknowledgedWithoutPersistingItsContent() throws Exception {
+        configureChat(createTelegramIntegration(), false, true, false);
+        assertNoPersistedWebhook();
+    }
+
+    @Test
+    void inactiveChatIsAcknowledgedWithoutPersistingItsContent() throws Exception {
+        configureChat(createTelegramIntegration(), false, false, true);
+        assertNoPersistedWebhook();
+    }
+
+    @Test
+    void preMonitoringUpdateIsAcknowledgedWithoutPersistingItsContent() throws Exception {
+        configureChat(createTelegramIntegration(), false, true, true);
+        writeWebhookSecret();
+        jdbc.update("DELETE FROM outbox_events WHERE aggregate_type = 'application'");
+
+        assertThat(post(message(12347, 1, MONITORING_START.minusSeconds(1)), webhookSecret()).statusCode())
+                .isEqualTo(200);
+        assertThat(countInboundEvents()).isZero();
+        assertThat(countOutboxEvents()).isZero();
+    }
+
+    private void assertNoPersistedWebhook() throws Exception {
+        writeWebhookSecret();
+        jdbc.update("DELETE FROM outbox_events WHERE aggregate_type = 'application'");
+
+        assertThat(post(message(12348, 1, MONITORING_START.plusSeconds(1)), webhookSecret()).statusCode())
+                .isEqualTo(200);
+        assertThat(countInboundEvents()).isZero();
+        assertThat(countOutboxEvents()).isZero();
+    }
+
+    private static void configureChat(UUID integrationId, boolean ignored, boolean active, boolean mapped) {
+        UUID customerId = mapped ? jdbc.queryForObject("""
+                INSERT INTO customers (name, external_ref)
+                VALUES ('Telegram webhook fixture', 'telegram-webhook-test') RETURNING id
+                """, UUID.class) : null;
+        jdbc.update("""
+                INSERT INTO channels (integration_id, external_channel_id, name, customer_id,
+                                      ignored, grouping_strategy, active)
+                VALUES (?, '100', 'Test chat', ?, ?, 'TELEGRAM_CHAT_ACTIVE_CASE', ?)
+                """, integrationId, customerId, ignored, active);
+        jdbc.update("UPDATE channels SET monitoring_since = to_timestamp(?) WHERE integration_id = ?",
+                MONITORING_START.getEpochSecond(), integrationId);
+    }
+
+    private static String message(long updateId, long messageId, Instant sentAt) {
+        return """
+                {"update_id":%d,"message":{"message_id":%d,"date":%d,
+                  "chat":{"id":100,"type":"private"},"from":{"id":100,"is_bot":false},"text":"Synthetic text"}}
+                """.formatted(updateId, messageId, sentAt.getEpochSecond());
     }
 
     private static UUID createTelegramIntegration() {
@@ -168,7 +267,7 @@ class TelegramWebhookIntegrationTests {
                     provider, display_name, status, health,
                     workspace_external_id, workspace_name, secret_ref, config_json
                 )
-                VALUES ('TELEGRAM', 'Development Telegram', 'CONFIGURING', 'UNKNOWN', ?, 'Development', ?, '{}'::jsonb)
+                VALUES ('TELEGRAM', 'Development Telegram', 'ENABLED', 'UNKNOWN', ?, 'Development', ?, '{}'::jsonb)
                 RETURNING id
                 """, UUID.class, BOT_ID, SECRET_REF);
     }

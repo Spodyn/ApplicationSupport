@@ -10,6 +10,7 @@ import com.unifiedsupportinbox.InboundEventProcessor;
 import com.unifiedsupportinbox.InboundEventStore;
 import com.unifiedsupportinbox.channel.ChannelIngestionPolicy;
 import com.unifiedsupportinbox.messaging.InboundMessageCommandHandler;
+import com.unifiedsupportinbox.messaging.InboundMessageCommandHandler.Mutation;
 import com.unifiedsupportinbox.integration.IntegrationProvider;
 import java.time.Instant;
 import java.util.UUID;
@@ -23,15 +24,14 @@ import tools.jackson.databind.ObjectMapper;
 @Component
 class TelegramInboundWorker {
     private final InboundEventProcessor processor;
-    private final InboundEventStore events;
     private final InboundEventOutcomeStore outcomes;
     private final ChannelIngestionPolicy channels;
     private final ObjectProvider<InboundMessageCommandHandler> handlers;
     private final ObjectMapper json;
 
-    TelegramInboundWorker(InboundEventProcessor processor, InboundEventStore events, InboundEventOutcomeStore outcomes,
+    TelegramInboundWorker(InboundEventProcessor processor, InboundEventOutcomeStore outcomes,
             ChannelIngestionPolicy channels, ObjectProvider<InboundMessageCommandHandler> handlers, ObjectMapper json) {
-        this.processor = processor; this.events = events; this.outcomes = outcomes;
+        this.processor = processor; this.outcomes = outcomes;
         this.channels = channels; this.handlers = handlers; this.json = json;
     }
 
@@ -41,15 +41,16 @@ class TelegramInboundWorker {
             TelegramMessage message = decode(inbound);
             if (message == null) { outcomes.mark(inbound.id(), UNSUPPORTED_PROVIDER_EVENT); return; }
             if (message.fromBot()) { outcomes.mark(inbound.id(), IGNORED_BOT_MESSAGE); return; }
-            ChannelIngestionPolicy.Decision channel = channels.resolve(inbound.integrationId(), message.chatId()).orElse(null);
+            ChannelIngestionPolicy.Decision channel = channels.lockTelegramRoute(inbound.integrationId(), message.chatId()).orElse(null);
             if (channel == null) { outcomes.mark(inbound.id(), UNMAPPED_CHANNEL); return; }
             if (channel.ignoredForInbound()) { outcomes.markIgnoredByChannel(inbound.id()); return; }
             if (!channel.active()) { outcomes.mark(inbound.id(), INACTIVE_CHANNEL); return; }
+            if (!channel.accepts(inbound.receivedAt())) { outcomes.markIgnoredByChannel(inbound.id()); return; }
             InboundMessageCommandHandler handler = handlers.getIfUnique();
             if (handler == null) throw new IllegalStateException("Inbound message handler is unavailable.");
             handler.handle(new InboundMessageCommandHandler.Command(inbound.id(), inbound.integrationId(), channel.channelId(),
                     IntegrationProvider.TELEGRAM, inbound.externalEventId(), message.chatId(), message.messageId(),
-                    message.threadKey(), message.authorId(), message.text(), InboundMessageCommandHandler.Mutation.CREATE,
+                    message.threadKey(), message.authorId(), message.text(), message.mutation(),
                     message.occurredAt(), inbound.correlationId()));
         });
     }
@@ -59,7 +60,8 @@ class TelegramInboundWorker {
             JsonNode root = json.readTree(inbound.payloadJson());
             if (root == null || !root.isObject() || !root.path("update_id").isIntegralNumber()
                     || !inbound.externalEventId().equals(root.path("update_id").asText())) throw new IllegalArgumentException("Malformed Telegram update.");
-            JsonNode message = root.get("message");
+            boolean edited = root.has("edited_message");
+            JsonNode message = root.get(edited ? "edited_message" : "message");
             if (message == null || !message.isObject()) return null;
             if (!message.path("message_id").isIntegralNumber() || !message.path("date").isIntegralNumber()
                     || !message.path("chat").path("id").isIntegralNumber() || !message.path("from").path("id").isIntegralNumber()) throw new IllegalArgumentException("Malformed Telegram message.");
@@ -71,6 +73,8 @@ class TelegramInboundWorker {
             String topic = message.path("message_thread_id").isIntegralNumber()
                     ? message.path("message_thread_id").asText()
                     : null;
+            JsonNode occurredAt = message.path(edited ? "edit_date" : "date");
+            if (edited && (!occurredAt.isIntegralNumber() || !message.path("text").isTextual())) return null;
             return new TelegramMessage(
                     chatId,
                     messageId,
@@ -78,8 +82,9 @@ class TelegramInboundWorker {
                     from.path("id").asText(),
                     text,
                     bot,
-                    Instant.ofEpochSecond(message.path("date").asLong()));
-        } catch (RuntimeException bad) { throw new IllegalArgumentException("Malformed Telegram update.", bad); }
+                    edited ? Mutation.EDIT : Mutation.CREATE,
+                    Instant.ofEpochSecond(occurredAt.asLong()));
+        } catch (RuntimeException bad) { throw new IllegalArgumentException("Malformed Telegram update."); }
     }
-    private record TelegramMessage(String chatId, String messageId, String threadKey, String authorId, String text, boolean fromBot, Instant occurredAt) {}
+    private record TelegramMessage(String chatId, String messageId, String threadKey, String authorId, String text, boolean fromBot, Mutation mutation, Instant occurredAt) {}
 }

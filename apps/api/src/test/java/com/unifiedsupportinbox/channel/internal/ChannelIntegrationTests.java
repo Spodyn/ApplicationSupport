@@ -294,6 +294,54 @@ class ChannelIntegrationTests {
     }
 
     @Test
+    void telegramMonitoringChangesOnlyExplicitSelectionsAndRequiresAdminPermission() throws Exception {
+        UUID integration = createIntegration("TELEGRAM", "Telegram");
+        UUID otherIntegration = createIntegration("TELEGRAM", "Other Telegram");
+        UUID customer = createCustomer("Telegram customer");
+        ChannelView selected = discoverTelegramChat(integration, "101", customer);
+        ChannelView unselected = discoverTelegramChat(integration, "102", customer);
+        ChannelView foreign = discoverTelegramChat(otherIntegration, "103", customer);
+        assertThat(selected.ignored()).isFalse();
+        String path = "/api/v1/admin/channels/telegram/monitoring";
+        String request = """
+                {"integrationId":"%s","channelIds":["%s"],"monitored":false}
+                """.formatted(integration, selected.id());
+
+        UUID user = createUser("telegram-user@example.com", "USER");
+        jdbc.update("INSERT INTO user_permissions (user_id, permission_code) VALUES (?, 'manage_integrations')", user);
+        assertThat(mutate(login("telegram-user@example.com"), "PATCH", path, request).statusCode()).isEqualTo(403);
+
+        createUser("telegram-admin@example.com", "ADMIN");
+        CookieManager admin = login("telegram-admin@example.com");
+        String mixedSelection = """
+                {"integrationId":"%s","channelIds":["%s","%s"],"monitored":false}
+                """.formatted(integration, selected.id(), foreign.id());
+        assertThat(mutate(admin, "PATCH", path, mixedSelection).statusCode()).isEqualTo(404);
+        assertThat(chatIgnored(selected.id())).isFalse();
+
+        HttpResponse<String> updated = mutate(admin, "PATCH", path, request);
+        assertThat(updated.statusCode()).isEqualTo(200);
+        assertThat(updated.body()).contains("\"updatedCount\":1");
+        assertThat(chatIgnored(selected.id())).isTrue();
+        assertThat(chatIgnored(unselected.id())).isFalse();
+        assertThat(chatIgnored(foreign.id())).isFalse();
+        HttpResponse<String> replay = mutate(admin, "PATCH", path, request);
+        assertThat(replay.statusCode()).isEqualTo(200);
+        assertThat(replay.body()).contains("\"updatedCount\":0");
+        assertThat(mutate(admin, "PATCH", path, request.replace("false", "true")).statusCode()).isEqualTo(200);
+        assertThat(chatIgnored(selected.id())).isFalse();
+    }
+
+    private ChannelView discoverTelegramChat(UUID integration, String id, UUID customer) {
+        return discovery.upsert(new DiscoveredChannel(integration, id, "Chat " + id,
+                ChannelGroupingStrategy.TELEGRAM_CHAT_ACTIVE_CASE, true, null, "{}", customer));
+    }
+
+    private boolean chatIgnored(UUID channel) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT ignored FROM channels WHERE id = ?", Boolean.class, channel));
+    }
+
+    @Test
     void channelConfigurationRejectsInactiveCustomerAndInvalidProviderStrategy() throws Exception {
         UUID integrationId = createIntegration("SLACK", "Support Slack");
         UUID activeCustomer = createCustomer("Active Customer");

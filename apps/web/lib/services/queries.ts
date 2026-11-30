@@ -530,6 +530,18 @@ export function useAdministrationSettingsActions() {
     mutationFn: (id: string) => serviceRegistry.administrationSettings.retryTeamsAttachments(id),
     onSuccess: invalidate,
   })
+  const setTelegramMonitoring = useMutation({
+    mutationFn: async ({ channels, monitored }: { channels: Array<{ id: string; integrationId: string }>; monitored: boolean }) => {
+      const byIntegration = Map.groupBy(channels, (channel) => channel.integrationId)
+      for (const [integrationId, group] of byIntegration) {
+        for (let offset = 0; offset < group.length; offset += 200) {
+          const channelIds = group.slice(offset, offset + 200).map(({ id }) => id)
+          await serviceRegistry.administrationSettings.setTelegramMonitoring(integrationId, channelIds, monitored)
+        }
+      }
+    },
+    onSettled: invalidate,
+  })
   const configureChannel = useMutation({
     mutationFn: ({ id, customerId, ignored, groupingStrategy }: { id: string; customerId?: string; ignored: boolean; groupingStrategy?: import("@/lib/domain/administration").ChannelGroupingStrategy }) =>
       serviceRegistry.administrationSettings.configureChannel(id, customerId, ignored, groupingStrategy),
@@ -567,6 +579,7 @@ export function useAdministrationSettingsActions() {
     retryTeamsAttachments,
     setAutomaticDiscovery,
     configureChannel,
+    setTelegramMonitoring,
     setTeamsConversationMode,
     saveCustomer,
     deactivateCustomer,

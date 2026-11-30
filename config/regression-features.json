@@ -2609,13 +2609,15 @@
       "feature": "Teams/Telegram supported boundaries",
       "status": "PARTIALLY_IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "Frozen supported types; synthetic webhook/persistence/provider contracts",
+      "expected": "Frozen supported types and synthetic delivery contracts; Telegram excludes unapproved payloads before durable storage and rechecks authorization when draining queues",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/ProviderAttachmentGatewayContractTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackProviderAttachmentGatewayTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/telegram/internal/TelegramChatCaseMappingIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/telegram/internal/TelegramTopicCaseMappingIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/telegram/internal/TelegramWebhookIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/channel/internal/ChannelIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/PostgresFlywayLifecycleIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/teams/internal/TeamsInboxIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/teams/internal/TeamsSecurityTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/teams/internal/TeamsActivityTests.java",
@@ -2628,12 +2630,13 @@
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/teams/internal/TeamsFilesHttpClientTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/teams/internal/TeamsOutboundAttachmentsTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/teams/internal/TeamsFilesAdminControllerTests.java",
+        "apps/web/tests/unit/administration-channel-settings.test.ts",
         "apps/web/tests/unit/inbox-api-adapter.test.ts",
         "apps/web/tests/e2e/application.spec.ts",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/teams/internal/TeamsConversationIsolationIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/workflow/TeamsChannelReopenIntegrationTests.java"
       ],
-      "gap": "Teams text and attachment transfer have synthetic regressions; live permission/recipient acceptance is tracked in the technical audit. Group-chat live acceptance, recovery and full installation lifecycle remain outstanding.",
+      "gap": "Teams text and attachment transfer have synthetic regressions; live permission/recipient acceptance is tracked in the technical audit. Group-chat live acceptance, recovery and full installation lifecycle remain outstanding. Telegram account and outbound acceptance remain pending.",
       "sources": [
         "docs/PRODUCT_CONTRACT.md",
         "apps/api/src/main/java/com/unifiedsupportinbox/provider",
@@ -2646,7 +2649,7 @@
         },
         "negative": {
           "id": "PROVIDERS-NEGATIVE",
-          "expected": "Unsupported channel types and invented provider targets rejected"
+          "expected": "Unsupported channel types and invented provider targets rejected; unmonitored Telegram chats generate no durable inbox or outbox rows"
         },
         "boundary": {
           "id": "PROVIDERS-BOUNDARY",
@@ -2685,6 +2688,20 @@
         {
           "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/telegram/internal/TelegramWebhookIntegrationTests.java",
           "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/provider/telegram/internal/TelegramWebhookIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/channel/internal/ChannelIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/channel/internal/ChannelIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/PostgresFlywayLifecycleIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/PostgresFlywayLifecycleIntegrationTests.java",
           "layer": "integration",
           "ci": "integration",
           "kind": "suite"
@@ -2771,6 +2788,13 @@
           "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/provider/teams/internal/TeamsFilesAdminControllerTests.java",
           "layer": "backend",
           "ci": "backend",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/administration-channel-settings.test.ts",
+          "identifier": "apps/web/tests/unit/administration-channel-settings.test.ts",
+          "layer": "frontend",
+          "ci": "web",
           "kind": "suite"
         },
         {

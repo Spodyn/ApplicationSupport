@@ -342,6 +342,24 @@ decisions:
       own_bot_messages_are_customer: false
       provider_parts_may_map_to_one_logical_usi_message: true
 
+  - id: DEC-PROVIDER-TELEGRAM-ACCOUNT-001
+    area: telegram
+    status: owner-approved
+    source: [USI-25, OWNER_REQUEST_2026_11_30_TELEGRAM_ACCOUNT]
+    decision:
+      official_user_session: true
+      explicit_owner_consent: true
+      bot_api_remains_supported: true
+      administration: [ADMIN, manage_integrations]
+      discovery_preserves_existing_monitoring: true
+      initial_discovery_pauses_business_ingestion: true
+      initial_disable_all_discovered_chats: explicit_admin_action
+      approval_and_customer_mapping_required: true
+      discovery_storage: minimal_configuration_metadata
+      persist_unmonitored_content: false
+      history_import_on_connect_or_enable: false
+      excluded: [BROADCAST_CHANNEL, SECRET_CHAT, SELF_DELETING_CONTENT]
+
   - id: DEC-RETENTION-001
     area: retention
     status: frozen

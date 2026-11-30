@@ -167,6 +167,42 @@ class TelegramChatCaseMappingIntegrationTests {
         assertThat(countOutbox("case.created")).isEqualTo(1);
     }
 
+    @Test
+    void queuedUpdateCannotCreateBusinessEffectsAfterMonitoringIsReenabled() {
+        var fixture = mappedFixture("711");
+        InboundEvent queued = persist(fixture, 191302, 402, "queued before monitoring was turned off");
+
+        jdbc.update("UPDATE channels SET ignored = TRUE WHERE integration_id = ?", fixture.integrationId());
+        jdbc.update("UPDATE channels SET ignored = FALSE WHERE integration_id = ?", fixture.integrationId());
+        worker.process(queued.id());
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM cases WHERE integration_id = ?",
+                Integer.class, fixture.integrationId())).isZero();
+        assertThat(jdbc.queryForObject("SELECT status FROM inbound_events WHERE id = ?",
+                String.class, queued.id())).isEqualTo("PROCESSED");
+    }
+
+    @Test
+    void telegramEditUpdatesOriginalMessageWithoutOpeningAnotherCase() {
+        Fixture fixture = mappedFixture("90019105");
+        InboundEvent original = persist(fixture, 191401, 501, "original text");
+        worker.process(original.id());
+        UUID caseId = caseIdForMessage("501");
+        String edited = chatMessage(191402, 501, fixture.externalChatId(), "edited text")
+                .replace("\"message\":", "\"edited_message\":")
+                .replace("\"date\": 1720000000,", "\"date\": 1720000000, \"edit_date\": 1720000001,");
+        InboundEvent edit = deliveries.persistAndWake(fixture.integrationId(), "191402", edited, "corr-191402");
+
+        worker.process(edit.id());
+
+        assertThat(caseIdForMessage("501")).isEqualTo(caseId);
+        assertThat(count("cases")).isOne();
+        assertThat(count("messages")).isOne();
+        assertThat(jdbc.queryForObject("SELECT body FROM messages WHERE external_message_id = '501'", String.class))
+                .isEqualTo("edited text");
+        assertThat(countOutbox("message.updated")).isOne();
+    }
+
     private void processTogether(UUID eventId, CountDownLatch ready, CountDownLatch start) {
         try {
             ready.countDown();
