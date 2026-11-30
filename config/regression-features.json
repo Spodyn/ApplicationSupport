@@ -2348,7 +2348,8 @@
         "scripts/tests/test_changed_coverage.py",
         "scripts/tests/owner_integration.test.mjs",
         "scripts/tests/test_maven_container_cache.py",
-        "apps/web/tests/fullstack/workflows.spec.ts"
+        "apps/web/tests/fullstack/workflows.spec.ts",
+        "scripts/tests/test_ubuntu_container_archive.py"
       ],
       "gap": "Unattended merging stays disabled; production approval and branch-deletion retention remain protected",
       "sources": [
@@ -2441,6 +2442,13 @@
           "kind": "suite",
           "layer": "fullstack",
           "ci": "fullstack"
+        },
+        {
+          "source": "scripts/tests/test_ubuntu_container_archive.py",
+          "identifier": "scripts/tests/test_ubuntu_container_archive.py",
+          "layer": "configuration",
+          "ci": "configuration",
+          "kind": "suite"
         }
       ],
       "verification": {
