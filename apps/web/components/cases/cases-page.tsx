@@ -7,6 +7,8 @@ import type { Channel } from "@/lib/domain/shared"
 import { deliveryPresentation } from "@/lib/i18n/delivery-presentation"
 import { MessageMutationControls } from "./message-mutation-controls"
 import { MessageAttachments } from "./message-attachments"
+import { SnoozeOptions } from "./snooze-options"
+import { localSnoozeDateTime, validCustomSnooze } from "@/lib/domain/snooze"
 import { attachmentLimitError } from "@/lib/services/attachment-limits"
 import { userError } from "@/lib/i18n/errors"
 import { formatDuration } from "@/lib/format"
@@ -692,7 +694,8 @@ function ConversationPanel({
   const [actionDialog, setActionDialog] = useState<"ignore" | "resolve" | "snooze" | "reopen" | "admin" | null>(null)
   const [actionText, setActionText] = useState("")
   const [resolutionCategory, setResolutionCategory] = useState("")
-  const [snoozeUntil, setSnoozeUntil] = useState(() => localDateTime(new Date(Date.now() + 60 * 60_000)))
+  const [snoozeUntil, setSnoozeUntil] = useState(() => localSnoozeDateTime(new Date(Date.now() + 60 * 60_000)))
+  const [snoozeMinutes, setSnoozeMinutes] = useState<number | null>(60)
   const [assigneeId, setAssigneeId] = useState("")
   const [actionError, setActionError] = useState<Error | null>(null)
   const sending = useRef(false)
@@ -777,7 +780,14 @@ function ConversationPanel({
         const result = await workflow.reopen.mutateAsync(workflowActionKey.current)
         if (result.caseId !== item.id) onRedirect(result.caseId)
       } else if (actionDialog === "snooze") {
-        await workflow.snooze.mutateAsync(new Date(snoozeUntil).toISOString())
+        if (snoozeMinutes === null && !validCustomSnooze(snoozeUntil, Date.now())) {
+          throw new Error(t("Odłożenie musi trwać od 1 minuty do 30 dni."))
+        }
+        workflowActionKey.current ??= crypto.randomUUID()
+        await workflow.snooze.mutateAsync({
+          ...(snoozeMinutes === null ? { until: new Date(snoozeUntil).toISOString() } : { durationMinutes: snoozeMinutes }),
+          idempotencyKey: workflowActionKey.current,
+        })
       }
       setActionDialog(null)
       setActionText("")
@@ -944,7 +954,9 @@ function ConversationPanel({
         {actionDialog === "reopen" && <p className="mt-3 text-sm text-[#cbd3df]">{t("Sprawa wróci do kolejki. Jeśli ten wątek ma już aktywną sprawę, otworzy się ona.")}</p>}
         {actionDialog === "ignore" && <textarea autoFocus value={actionText} onChange={(event) => setActionText(event.target.value)} className="mt-4 h-24 w-full rounded-lg border border-white/10 bg-[#08111f] p-3 text-sm" placeholder={t("Powód (opcjonalnie)")} />}
         {(actionDialog === "resolve" || actionDialog === "admin") && <label className="mt-4 block text-xs text-[#aeb8c8]">{t("Kategoria rozwiązania")}<select value={resolutionCategory} onChange={(event) => setResolutionCategory(event.target.value)} className="mt-1 w-full rounded-lg border border-white/10 bg-[#08111f] p-2"><option value="">{t("Bez kategorii")}</option><option value="SOLVED">{t("Rozwiązane")}</option><option value="NO_ACTION_REQUIRED">{t("Brak wymaganej akcji")}</option><option value="DUPLICATE">{t("Duplikat")}</option><option value="OTHER">{t("Inne")}</option></select></label>}
-        {actionDialog === "snooze" && <><div className="mt-4 flex gap-2">{[["1h", 60], [t("Jutro"), 24 * 60], [t("Tydzień"), 7 * 24 * 60]].map(([label, minutes]) => <button key={String(label)} type="button" onClick={() => setSnoozeUntil(localDateTime(new Date(Date.now() + Number(minutes) * 60_000)))} className="rounded-md border border-white/10 px-3 py-1.5 text-xs">{label}</button>)}</div><input aria-label={t("Data i godzina zakończenia odłożenia")} type="datetime-local" value={snoozeUntil} onChange={(event) => setSnoozeUntil(event.target.value)} className="mt-3 w-full rounded-lg border border-white/10 bg-[#08111f] p-2 text-sm" /></>}
+        {actionDialog === "snooze" && <SnoozeOptions minutes={snoozeMinutes} until={snoozeUntil}
+          onMinutes={(minutes) => { setSnoozeMinutes(minutes); workflowActionKey.current = null }}
+          onCustom={(until) => { setSnoozeMinutes(null); setSnoozeUntil(until); workflowActionKey.current = null }} />}
         {actionDialog === "admin" && <label className="mt-4 block text-xs text-[#aeb8c8]">{t("Agent")}<select value={validAssignee ? assigneeId : ""} onChange={(event) => setAssigneeId(event.target.value)} className="mt-1 w-full rounded-lg border border-white/10 bg-[#08111f] p-2"><option value="">{t("Wybierz agenta")}</option>{availableAssignees.map((agent) => <option key={agent.id} value={agent.id}>{agent.displayName}{agent.ignoreWeight === 2 ? t(" · głos ignorowania ×2") : ""}</option>)}</select></label>}
         {actionError && <p role="alert" className="mt-3 text-sm text-red-400">{userError(actionError)}</p>}
         <div data-case-action-region aria-busy={actionPending} className="mt-5 flex flex-wrap justify-end gap-2"><button type="button" onClick={() => { setActionDialog(null); setActionError(null); workflowActionKey.current = null }} disabled={actionPending} className="rounded-lg border border-white/10 px-4 py-2 text-sm disabled:opacity-50">{t("Anuluj")}</button>{actionDialog === "admin" ? <>{record?.availableActions?.includes("ASSIGN") && <button type="button" onClick={() => void performAdminAction("assign")} disabled={actionPending || !validAssignee} className="rounded-lg bg-violet-700 px-4 py-2 text-sm disabled:opacity-50">{t("Przypisz")}</button>}{record?.availableActions?.includes("REASSIGN") && <button type="button" onClick={() => void performAdminAction("reassign")} disabled={actionPending || !validAssignee} className="rounded-lg bg-violet-700 px-4 py-2 text-sm disabled:opacity-50">{t("Przypisz ponownie")}</button>}{record?.availableActions?.includes("UNASSIGN") && <button type="button" onClick={() => void performAdminAction("unassign")} disabled={actionPending} className="rounded-lg border border-amber-400/30 px-4 py-2 text-sm text-amber-200 disabled:opacity-50">{t("Cofnij przypisanie")}</button>}{record?.availableActions?.includes("FORCE_RESOLVE") && <button type="button" onClick={() => void performAdminAction("forceResolve")} disabled={actionPending} className="rounded-lg bg-red-700 px-4 py-2 text-sm disabled:opacity-50">{t("Wymuś rozwiązanie")}</button>}</> : <button type="button" onClick={() => void performAction()} disabled={actionPending} className="rounded-lg bg-violet-700 px-4 py-2 text-sm disabled:opacity-50">{actionPending ? t("Zapisywanie…") : actionDialog === "reopen" ? t("Cofnij rozwiązanie") : t("Zatwierdź")}</button>}</div>
@@ -1036,11 +1048,6 @@ function ActivityDescription({ event }: { event: InboxActivity }) {
 function FilterSelect({ label, value, onChange, options }: { label: string; value: string; onChange: (value: string) => void; options: Array<{ value: string; label: string }> }) {
   const t = useT()
   return <label className="grid grid-cols-[88px_1fr] items-center gap-2 text-[11px] text-[#aeb8c8]"><span>{t(label)}</span><select aria-label={label} value={value} onChange={(event) => onChange(event.target.value)} className="min-w-0 rounded-md border border-white/10 bg-[#08111f] px-2 py-1.5 text-xs text-[#e8eaf0]"><option value="">{t("Wszystkie")}</option>{options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
-}
-
-function localDateTime(value: Date): string {
-  const offset = value.getTimezoneOffset() * 60_000
-  return new Date(value.getTime() - offset).toISOString().slice(0, 16)
 }
 
 function DeliveryNotice({ message, canManageIntegrations }: { message: InboxMessage; canManageIntegrations: boolean }) {

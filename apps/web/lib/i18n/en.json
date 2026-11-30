@@ -252,7 +252,15 @@
     "Message mutation failed": "Message mutation failed",
     "Message mutation awaiting confirmation": "Message mutation awaiting confirmation",
     "Ta wiadomość nie ma edytowalnego zasobu tekstowego.": "This message has no editable text resource.",
-    "Wybierz integrację": "Choose an integration"
+    "Wybierz integrację": "Choose an integration",
+    "1 minuta": "1 minute",
+    "5 minut": "5 minutes",
+    "15 minut": "15 minutes",
+    "30 minut": "30 minutes",
+    "W przyszłym tygodniu": "Next week",
+    "Własna data i godzina": "Custom date and time",
+    "Czas odłożenia": "Snooze duration",
+    "Odłożenie musi trwać od 1 minuty do 30 dni.": "Snooze must last from 1 minute to 30 days."
   },
   "auth": {
     "Bezpieczna aktywacja konta": "Secure account activation",

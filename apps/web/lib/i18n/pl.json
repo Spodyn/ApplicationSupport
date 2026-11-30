@@ -252,7 +252,15 @@
     "Message mutation failed": "Zmiana wiadomości nie powiodła się",
     "Message mutation awaiting confirmation": "Zmiana wiadomości oczekuje na potwierdzenie",
     "Ta wiadomość nie ma edytowalnego zasobu tekstowego.": "Ta wiadomość nie ma edytowalnego zasobu tekstowego.",
-    "Wybierz integrację": "Wybierz integrację"
+    "Wybierz integrację": "Wybierz integrację",
+    "1 minuta": "1 minuta",
+    "5 minut": "5 minut",
+    "15 minut": "15 minut",
+    "30 minut": "30 minut",
+    "W przyszłym tygodniu": "W przyszłym tygodniu",
+    "Własna data i godzina": "Własna data i godzina",
+    "Czas odłożenia": "Czas odłożenia",
+    "Odłożenie musi trwać od 1 minuty do 30 dni.": "Odłożenie musi trwać od 1 minuty do 30 dni."
   },
   "auth": {
     "Bezpieczna aktywacja konta": "Bezpieczna aktywacja konta",

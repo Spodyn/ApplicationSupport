@@ -16,6 +16,10 @@ export interface InboxResolveInput {
   idempotencyKey?: string
 }
 
+export type InboxSnoozeInput = string | ((
+  { until: string; durationMinutes?: never } | { durationMinutes: number; until?: never }
+) & { idempotencyKey?: string })
+
 export type InboxQuickView = "unassigned" | "mine" | "sla" | "all"
 
 export interface InboxListQuery {
@@ -121,7 +125,7 @@ export interface InboxRepository {
   claim(caseId: string): Promise<void>
   ignore(caseId: string, input: InboxIgnoreInput): Promise<void>
   resolve(caseId: string, input: InboxResolveInput): Promise<void>
-  snooze(caseId: string, until: string): Promise<void>
+  snooze(caseId: string, input: InboxSnoozeInput): Promise<void>
   cancelSnooze(caseId: string): Promise<void>
   listAssignees(caseId: string): Promise<InboxAssignee[]>
   assign(caseId: string, userId: string, reassign: boolean): Promise<void>
@@ -394,13 +398,20 @@ export const mockInboxRepository: InboxRepository = {
     )
   },
 
-  async snooze(caseId, until) {
+  async snooze(caseId, input) {
     await wait(undefined, 180)
     const record = getRecord(caseId)
     if (record.status === "ignored" || record.status === "resolved") {
       throw new Error(t("Nie możesz odłożyć tego case’u."))
     }
-    const createdAt = new Date().toISOString()
+    const now = Date.now()
+    const until = typeof input === "string" ? input : "until" in input ? input.until!
+      : new Date(now + input.durationMinutes * 60_000).toISOString()
+    const duration = Date.parse(until) - now
+    if (!Number.isFinite(duration) || duration < 60_000 || duration > 30 * 86_400_000) {
+      throw new Error(t("Odłożenie musi trwać od 1 minuty do 30 dni."))
+    }
+    const createdAt = new Date(now).toISOString()
     record.snoozedUntilByUser[mockCurrentUser.id] = until
     record.snoozedForCurrentUserAt = createdAt
     record.activity.unshift({ id: createId("mock-snooze"), action: "CASE_SNOOZE", label: "Case snoozed",

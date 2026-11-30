@@ -35,7 +35,7 @@ This is the human-readable index. `decision-registry.yaml` is the machine-readab
 | DEC-ASK-002 | waiting | Superseded by DEC-OPERATIONAL-SLA-001 | USI-37 / E09 |
 | DEC-RESOLVE-001 | normal resolve | current owner from VERIFICATION | USI-35 |
 | DEC-RESOLVE-002 | force resolve | ADMIN+force_resolve, any nonterminal | USI-35 |
-| DEC-SNOOZE-001 | snooze | per-user, any visible nonterminal, 5m-30d | USI-37 / E09 |
+| DEC-SNOOZE-001 | snooze | per-user, any visible nonterminal, 1m-30d (owner override 2026-11-29) | USI-37 / E09 |
 | DEC-READ-001 | unread | per-user sparse state; customer inbound makes eligible users unread | USI-37 / E10 |
 | DEC-MSG-001 | message body | safe plain text/Markdown; no raw executable HTML | E08 |
 | DEC-MSG-002 | delivery | SENT=provider accepted; retry 8/24h | E08 |

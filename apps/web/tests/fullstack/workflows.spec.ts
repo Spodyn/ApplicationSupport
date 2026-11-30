@@ -1255,12 +1255,15 @@ test('Snooze history is personal and timezone-aware while SLA follows workflow',
     const slaOf = async () => (await (await a.request.get(path)).json()).sla
     const slaBefore = await slaOf()
     await panel(a).getByRole('button', {name: 'Odłóż', exact: true}).click()
-    await a.getByRole('dialog').getByRole('button', {name: '1h', exact: true}).click()
+    const requestedAt = Date.now()
+    await a.getByRole('dialog').getByRole('button', {name: '1 minuta', exact: true}).click()
     await a.getByRole('dialog').getByRole('button', {name: 'Zatwierdź'}).click()
     const localTime = panel(a).locator('[data-active-snooze] time')
     const mirrorTime = panel(mirror).locator('[data-active-snooze] time')
-    await expect(localTime).toContainText(/Odłożono do .* · (1 godz|[56][0-9] min)/)
+    await expect(localTime).toContainText(/Odłożono do .* · 1 min/)
     const deadline = (await localTime.getAttribute('datetime'))!
+    expect(Date.parse(deadline)).toBeGreaterThanOrEqual(requestedAt + 60_000)
+    expect(Date.parse(deadline)).toBeLessThanOrEqual(Date.now() + 60_000)
     await expect(mirrorTime).toHaveAttribute('datetime', deadline)
     const expected = await mirror.evaluate(value => new Intl.DateTimeFormat('en-GB', {
       dateStyle: 'short', timeStyle: 'short',
@@ -1269,10 +1272,29 @@ test('Snooze history is personal and timezone-aware while SLA follows workflow',
     await expect(panel(other).locator('[data-active-snooze]')).toHaveCount(0)
     expect(await slaOf()).toEqual(slaBefore)
     expect(await activity(other)).toEqual([])
+
+    // Reload retains the durable short deadline. Only this synthetic fixture's
+    // clock is advanced; the real scheduler/outbox/STOMP/UI chain wakes it.
+    await a.reload()
+    await expect(localTime).toHaveAttribute('datetime', deadline)
+    expect((await a.request.post('/__test/expire-snooze', {data: {caseId: id, userId: admin.userId}})).status()).toBe(200)
+    await expect(localTime).toHaveCount(0, {timeout: 5_000})
+    await expect(mirrorTime).toHaveCount(0, {timeout: 5_000})
+    await expect.poll(async () => (await activity(a)).map((item: {action: string}) => item.action))
+      .toEqual(['CASE_SNOOZE_DUE', 'CASE_SNOOZE'])
+    expect(await slaOf()).toEqual(slaBefore)
+    expect(await activity(other)).toEqual([])
+    for (const invalid of [{}, {durationMinutes: 0}, {durationMinutes: 43_201},
+      {durationMinutes: 1, until: new Date(Date.now() + 60_000).toISOString()},
+      {until: new Date(Date.now() + 59_000).toISOString()}]) {
+      expect((await command(a, `${path}/snooze`, invalid)).status()).toBe(400)
+    }
+    expect((await command(a, `${path}/snooze`, {durationMinutes: 5})).status()).toBe(200)
+    await expect(mirrorTime).toBeVisible()
     await panel(a).getByRole('button', {name: 'Anuluj odłożenie'}).click()
     await expect(mirrorTime).toHaveCount(0)
     await expect.poll(async () => (await activity(a)).map((item: {action: string}) => item.action))
-      .toEqual(['CASE_SNOOZE_CANCELLED', 'CASE_SNOOZE'])
+      .toEqual(['CASE_SNOOZE_CANCELLED', 'CASE_SNOOZE', 'CASE_SNOOZE_DUE', 'CASE_SNOOZE'])
     expect(await activity(other)).toEqual([])
 
     expect((await command(a, `${path}/claim`, undefined)).status()).toBe(200)
