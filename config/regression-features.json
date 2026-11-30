@@ -1190,7 +1190,8 @@
       "expected": "Timezone/DST; next opening; one OOO per closure; no first-human response credit",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/sla/internal/BusinessHoursIntegrationTests.java",
-        "apps/web/tests/unit/api-business-hours-adapter.test.ts"
+        "apps/web/tests/unit/api-business-hours-adapter.test.ts",
+        "apps/api/src/test/java/com/unifiedsupportinbox/sla/BusinessTimeCalculatorTests.java"
       ],
       "gap": "Some settings UI work remains in separate draft PRs",
       "sources": [
@@ -1209,7 +1210,7 @@
         },
         "boundary": {
           "id": "SCHEDULE-BOUNDARY",
-          "expected": "CLOSED/OPEN/OVERRIDE, holidays, DST and no future opening"
+          "expected": "CLOSED/OPEN/OVERRIDE, holidays, DST and no future opening; exact exclusive 24:00, last-minute continuity and 23/25-hour local DST days"
         }
       },
       "testIdentifiers": [
@@ -1225,6 +1226,13 @@
           "identifier": "apps/web/tests/unit/api-business-hours-adapter.test.ts",
           "layer": "frontend",
           "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/sla/BusinessTimeCalculatorTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/sla/BusinessTimeCalculatorTests.java",
+          "layer": "backend",
+          "ci": "backend",
           "kind": "suite"
         }
       ],
