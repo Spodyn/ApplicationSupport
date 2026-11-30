@@ -4,7 +4,7 @@ const port = Number(process.env.USI_TEST_PORT ?? 3190)
 const batch = process.env.USI_FULLSTACK_BATCH
 if (batch && !/^repetition-[1-9][0-9]*-batch-[1-9][0-9]*-of-[1-9][0-9]*$/.test(batch)) throw Error('Invalid full-stack batch identity')
 const evidence = batch ? `test-results/fullstack/${batch}` : 'test-results/fullstack'
-const html = batch ? `playwright-report/fullstack/${batch}` : 'playwright-report'
+const html = batch ? `playwright-report/fullstack/${batch}` : 'playwright-report/fullstack/direct'
 export default defineConfig({
   testDir: './tests/fullstack', outputDir: evidence,
   globalTeardown: '../../scripts/testing/fullstack-teardown.mjs',
