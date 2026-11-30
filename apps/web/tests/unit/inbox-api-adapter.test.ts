@@ -238,6 +238,13 @@ describe("real inbox API adapter", () => {
     await expect(repository.list()).rejects.toBe(failure)
   })
 
+  it("sends short Snooze presets as server-relative durations without a rounded client deadline", async () => {
+    const { repository, requests } = fixture()
+    await repository.snooze(caseId, { durationMinutes: 1 })
+    expect(requests[0]).toMatchObject({ method: "POST", body: { durationMinutes: 1 } })
+    expect(requests[0].body).not.toHaveProperty("until")
+  })
+
   it("maps only the stable already-claimed conflict", async () => {
     const conflict = new ApiHttpError(409, { code: "CASE_ALREADY_CLAIMED", title: "Claimed", status: 409, detail: "Claimed", correlationId: "test" })
     const repository = createApiInboxRepository({ request: vi.fn().mockRejectedValue(conflict) } as ApiTransport)

@@ -141,11 +141,12 @@ decisions:
   - id: DEC-SNOOZE-001
     area: personal_state
     status: frozen
-    source: [USI-37, E09, E10]
+    source: [USI-37, E09, E10, owner_request_2026_11_29_short_snooze]
+    owner_override_date: '2026-11-29'
     decision:
       scope: per_user
       allowed_for_any_visible_nonterminal_case: true
-      min_minutes: 5
+      min_minutes: 1
       max_days: 30
       changes_case_status: false
       changes_owner: false

@@ -1156,6 +1156,8 @@ export type SendMessageResponse = {
 
 export type SnoozeRequest = {
   "until": string
+} | {
+  "durationMinutes": number
 }
 
 export type SnoozeResponse = {

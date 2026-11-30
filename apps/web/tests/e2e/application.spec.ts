@@ -360,6 +360,65 @@ test("a unified provider filter clears a selected conversation from another plat
   expect(fixture.requests.some(url => url.searchParams.get("provider") === "TEAMS")).toBe(true)
 })
 
+for (const english of [true, false]) {
+  test(`short Snooze presets and custom validation preserve intent through failure in ${english ? "English" : "Polish"}`, async ({ page }) => {
+    await preparePage(page, true, { english, snooze: true })
+    const requests: Array<{body: unknown; key: string | undefined}> = []
+    await page.route(`**/api/v1/cases/${caseId}/snooze`, async route => {
+      requests.push({body: route.request().postDataJSON(), key: route.request().headers()["idempotency-key"]})
+      return route.fulfill({status: requests.length === 1 ? 503 : 200, json: requests.length === 1
+        ? {code: "PROVIDER_FAILURE", title: "Unavailable", status: 503}
+        : {caseId, snoozedUntil: new Date(Date.now() + 60_000).toISOString()}})
+    })
+    await page.goto("/cases")
+    await page.getByRole("button", {name: english ? "Snooze" : "Odłóż", exact: true}).click()
+    const dialog = page.getByRole("dialog")
+    for (const label of english ? ["1 minute", "5 minutes", "15 minutes", "30 minutes", "1 hour", "Tomorrow", "Next week", "Custom date and time"]
+      : ["1 minuta", "5 minut", "15 minut", "30 minut", "1 godzina", "Jutro", "W przyszłym tygodniu", "Własna data i godzina"]) {
+      await expect(dialog.getByRole("button", {name: label, exact: true})).toBeVisible()
+    }
+    await dialog.getByRole("button", {name: english ? "Custom date and time" : "Własna data i godzina"}).click()
+    await dialog.getByLabel(english ? "Snooze end date and time" : "Data i godzina zakończenia odłożenia").fill("2020-01-01T12:00")
+    const confirm = dialog.getByRole("button", {name: english ? "Confirm" : "Zatwierdź", exact: true})
+    await confirm.click()
+    await expect(dialog.getByRole("alert")).toContainText(english ? "Snooze must last from 1 minute to 30 days." : "Odłożenie musi trwać od 1 minuty do 30 dni.")
+    expect(requests).toHaveLength(0)
+    await dialog.getByRole("button", {name: english ? "1 minute" : "1 minuta", exact: true}).click()
+    await confirm.click()
+    await expect(dialog.getByRole("alert")).toBeVisible()
+    expect(requests[0].body).toEqual({durationMinutes: 1})
+    await confirm.click()
+    await expect(dialog).toHaveCount(0)
+    expect(requests).toHaveLength(2)
+    expect(requests[1]).toEqual(requests[0])
+    expect(requests[0].key).toBeTruthy()
+  })
+}
+
+test.describe("Snooze uses the viewer's civil calendar", () => {
+  test.use({timezoneId: "Europe/Warsaw"})
+  for (const [time, nextDay, elapsedHours] of [["2026-03-28T11:34:56Z", "2026-03-29T12:34:56", 23], ["2026-10-24T10:34:56Z", "2026-10-25T12:34:56", 25]] as const) {
+    test(`Tomorrow preserves wall time across ${elapsedHours}-hour DST day`, async ({page}) => {
+      await preparePage(page, true, {english: true, snooze: true})
+      await page.clock.setFixedTime(new Date(time))
+      await page.goto("/cases")
+      await page.getByRole("button", {name: "Snooze", exact: true}).click()
+      const dialog = page.getByRole("dialog")
+      await dialog.getByRole("button", {name: "Tomorrow", exact: true}).click()
+      const input = dialog.getByLabel("Snooze end date and time")
+      await expect(input).toHaveValue(nextDay)
+      expect(await input.evaluate(element => new Date((element as HTMLInputElement).value).getTime() - Date.now())).toBe(elapsedHours * 3_600_000)
+      await dialog.getByRole("button", {name: "Next week", exact: true}).click()
+      expect(await input.inputValue()).toMatch(/T12:34:56$/)
+      if (elapsedHours === 23) {
+        await input.fill("2026-03-29T02:30")
+        await dialog.getByRole("button", {name: "Confirm", exact: true}).click()
+        await expect(dialog.getByRole("alert")).toContainText("Snooze must last from 1 minute to 30 days.")
+      }
+    })
+  }
+})
+
 test("failed preference writes restore the saved mode and display a localized error", async ({ page }) => {
   await preparePlatformInbox(page)
   await page.route("**/api/v1/users/me/inbox-preferences", (route) => route.request().method() === "PUT"
@@ -374,6 +433,7 @@ async function preparePage(page: Page, initiallyAuthenticated = true, options: {
   incomingBody?: string; customerName?: string; sendGate?: Promise<void>; english?: boolean; fileName?: string;
   caseActions?: boolean; recoverySource?: "manual" | "automatic"; operationalDeadline?: CaseOperationalDeadline;
   provider?: "SLACK" | "TEAMS" | "TELEGRAM"; channelName?: string; customerId?: string;
+  snooze?: boolean;
   activeIgnoreVote?: boolean;
 } = {}) {
   const incomingMessage = { ...inboundMessage, recoverySource: options.recoverySource, body: options.incomingBody ?? inboundMessage.body }
@@ -503,7 +563,7 @@ async function preparePage(page: Page, initiallyAuthenticated = true, options: {
         integration: { id: "integration", provider: listItem.provider, displayName: "TestApp", workspaceExternalId: "team", workspaceName: "TestApp" },
         relatedCase: { id: null, reference: null }, personalState: { lastReadMessageId: read ? inboundMessageId : null, lastReadAt: null, snoozedUntil: null },
         sla: null, ignoreScore: options.activeIgnoreVote ? 1 : 0, currentUserHasActiveIgnoreVote: options.activeIgnoreVote ?? false,
-        availableActions: options.activeIgnoreVote ? ["MARK_READ", "SNOOZE"] : claimed ? ["REPLY", "MARK_READ", ...(options.caseActions ? ["RESOLVE", "REASSIGN"] : [])] : ["CLAIM", "MARK_READ"],
+        availableActions: options.activeIgnoreVote ? ["MARK_READ", "SNOOZE"] : [...(claimed ? ["REPLY", "MARK_READ", ...(options.caseActions ? ["RESOLVE", "REASSIGN"] : [])] : ["CLAIM", "MARK_READ"]), ...(options.snooze ? ["SNOOZE"] : [])],
         claimedAt: null, waitingUntil: null, resolvedAt: null, ignoredAt: null, resolutionCategory: null,
         createdAt: listItem.createdAt, updatedAt: listItem.updatedAt, lastActivityAt: listItem.lastActivityAt,
         version: claimed ? 2 : 1, operationalDeadline: options.operationalDeadline,
