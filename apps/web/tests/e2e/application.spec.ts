@@ -1749,6 +1749,34 @@ test("selection limit is explicit and never silently truncates loaded rows or ch
   await expect(page.locator('input[type="checkbox"]:checked')).toHaveCount(1000)
 })
 
+for (const english of [true, false]) {
+  for (const [code, expected] of [
+    ["TEAMS_HISTORY_BOT_ROUTE_MISSING", english ? /authenticated bot route.*public callback.*run resync again/ : /uwierzytelnionej trasy bota.*publiczny callback.*resync ponownie/],
+    ["TEAMS_BOT_NOT_INSTALLED", english ? /removed from the selected Teams team.*Reinstall.*RSC/ : /usunięty z wybranego zespołu Teams.*Zainstaluj ponownie.*RSC/],
+    ["TEAMS_TEAM_NOT_SELECTED", english ? /selected Teams team.*refresh the channel list/ : /wybranego zespołu Teams.*odśwież listę kanałów/],
+  ] as const) {
+    test(`Teams resync explains ${code} and the repair action in ${english ? "English" : "Polish"}`, async ({page}) => {
+      await preparePage(page, true, {english})
+      await prepareSettingsApi(page, {provider: "TEAMS"})
+      const writes: string[] = []
+      await page.route("**/api/v1/admin/integrations/*/resync", async route => {
+        if (route.request().method() !== "GET") writes.push(route.request().method())
+        await route.fulfill({json: {settings: {enabled: true, automatic: false, intervalMinutes: 30, lookbackMinutes: 60},
+          runs: [{id: "run", source: "manual", until: "2026-11-19T12:00:00Z", channels: [{channelId: "channel", channelName: "support-test",
+            status: "INCOMPLETE", added: 0, scanned: 1, pending: 0, errorCode: code}]}]}})
+      })
+      for (let view = 0; view < 2; view++) {
+        if (view === 0) await page.goto("/settings")
+        else await page.reload()
+        await page.getByRole("tab", {name: english ? "Integrations" : "Integracje", exact: true}).click()
+        const panel = page.getByRole("region", {name: english ? "Message recovery (resync)" : "Odzyskiwanie wiadomości (resync)", exact: true})
+        await expect(panel.getByText(expected)).toContainText(code)
+      }
+      expect(writes).toEqual([])
+    })
+  }
+}
+
 for (const provider of ["SLACK", "TEAMS"] as const) {
   test(`${provider} resync settings, manual ranges and partial channel result`, async ({ page }) => {
     await preparePage(page)

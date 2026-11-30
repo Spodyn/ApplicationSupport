@@ -268,7 +268,10 @@
     "Cały dzień": "Cały dzień",
     "{{value0}}: początek": "{{value0}}: początek",
     "{{value0}}: koniec": "{{value0}}: koniec",
-    "Zamknięte": "Zamknięte"
+    "Zamknięte": "Zamknięte",
+    "Brak uwierzytelnionej trasy bota dla wybranego zespołu Teams. Sprawdź instalację aplikacji i publiczny callback; po odebraniu zdarzenia instalacji uruchom resync ponownie.": "Brak uwierzytelnionej trasy bota dla wybranego zespołu Teams. Sprawdź instalację aplikacji i publiczny callback; po odebraniu zdarzenia instalacji uruchom resync ponownie.",
+    "Bot został usunięty z wybranego zespołu Teams. Zainstaluj ponownie aplikację z wymaganymi uprawnieniami RSC, potwierdź odbiór zdarzenia instalacji i uruchom resync ponownie.": "Bot został usunięty z wybranego zespołu Teams. Zainstaluj ponownie aplikację z wymaganymi uprawnieniami RSC, potwierdź odbiór zdarzenia instalacji i uruchom resync ponownie.",
+    "Kanał nie należy do wybranego zespołu Teams. Sprawdź wybór zespołu i odśwież listę kanałów.": "Kanał nie należy do wybranego zespołu Teams. Sprawdź wybór zespołu i odśwież listę kanałów."
   },
   "auth": {
     "Bezpieczna aktywacja konta": "Bezpieczna aktywacja konta",

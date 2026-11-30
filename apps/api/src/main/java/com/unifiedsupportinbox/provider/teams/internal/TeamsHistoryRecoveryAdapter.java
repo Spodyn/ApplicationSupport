@@ -18,6 +18,9 @@ class TeamsHistoryRecoveryAdapter implements HistoryRecoveryAdapter {
     private com.unifiedsupportinbox.integration.ProviderConnectionConfiguration connections;
     @org.springframework.beans.factory.annotation.Autowired
     void connectionConfiguration(com.unifiedsupportinbox.integration.ProviderConnectionConfiguration connections){this.connections=connections;}
+    private TeamsInstallationRouteStore installationRoutes;
+    @org.springframework.beans.factory.annotation.Autowired
+    void installationRoutes(TeamsInstallationRouteStore installationRoutes){this.installationRoutes=installationRoutes;}
     private final TeamsAccessTokens tokens;
     private final TeamsInboundDeliveryService inbound;
     private final JdbcTemplate jdbc;
@@ -95,12 +98,25 @@ class TeamsHistoryRecoveryAdapter implements HistoryRecoveryAdapter {
         return context.equals("groupChat")?"chats/"+enc(task.externalChannelId())+"/messages":
                 "teams/"+team(task)+"/channels/"+enc(task.externalChannelId())+"/messages";
     }
+    @org.springframework.transaction.annotation.Transactional
     public UUID enqueue(Task task,JsonNode message) {
         String context=task.metadata().path("teamsContextType").asText();
-        var routes=jdbc.query("SELECT * FROM teams_conversation_routes WHERE integration_id=? AND external_channel_id=? ORDER BY updated_at DESC LIMIT 1",
-                (rs,n)->new TeamsRouteStore.Route(rs.getString("connector_conversation_id"),rs.getString("service_url"),rs.getString("bot_id"),rs.getString("context_type")),task.integrationId(),task.externalChannelId());
-        if(routes.isEmpty())throw new Unavailable("TEAMS_HISTORY_BOT_ROUTE_MISSING",null);
-        var route=routes.getFirst();String id=message.path("id").asText();
+        if(!Set.of("standardChannel","groupChat").contains(context))throw new Unavailable("TEAMS_UNSUPPORTED_HISTORY_CONTEXT",null);
+        TeamsInstallationRouteStore.Reference installed=null;
+        if(connections!=null) {
+            UUID team=UUID.fromString(team(task));
+            if(!"standardChannel".equals(context) || connections.teamScope(task.integrationId()).filter(s->s.teamId().equals(team)).isEmpty())
+                throw new Unavailable("TEAMS_TEAM_NOT_SELECTED",null);
+            connections.lockTeam(task.integrationId(),team);
+            if(installationRoutes!=null)installed=installationRoutes.find(task.integrationId(),team);
+        }
+        if(installed!=null&&!installed.active())throw new Unavailable("TEAMS_BOT_NOT_INSTALLED",null);
+        var routes=jdbc.query("SELECT service_url,bot_id FROM teams_conversation_routes WHERE integration_id=? AND external_channel_id=? AND context_type=? ORDER BY updated_at DESC LIMIT 1",
+                (rs,n)->new HistoryRoute(rs.getString("service_url"),rs.getString("bot_id")),task.integrationId(),task.externalChannelId(),context);
+        HistoryRoute route=installed!=null?new HistoryRoute(installed.serviceUrl(),installed.botId()):routes.stream().findFirst().orElse(null);
+        if(route==null)throw new Unavailable("TEAMS_HISTORY_BOT_ROUTE_MISSING",null);
+        if(!TeamsJwtAuthenticator.safeServiceUrl(route.serviceUrl()))throw new Unavailable("TEAMS_UNTRUSTED_SERVICE_URL",null);
+        String id=message.path("id").asText();
         String thread=task.thread().isEmpty()?id:task.thread();
         ObjectNode activity=json.createObjectNode().put("type","message").put("id",id).put("channelId","msteams")
                 .put("timestamp",message.path("createdDateTime").asText()).put("serviceUrl",route.serviceUrl())
@@ -120,5 +136,6 @@ class TeamsHistoryRecoveryAdapter implements HistoryRecoveryAdapter {
         String key="resync:"+UUID.nameUUIDFromBytes((task.id()+":"+id).getBytes(StandardCharsets.UTF_8));
         return inbound.persistAndWake(task.integrationId(),key,json.writeValueAsString(activity),"resync:"+task.runId()).id();
     }
+    private record HistoryRoute(String serviceUrl,String botId) { }
     private static String enc(String text){return URLEncoder.encode(text,StandardCharsets.UTF_8).replace("+","%20");}
 }
