@@ -15,7 +15,7 @@ export function TeamsConversationModeControl({ id, selection, effective, integra
     <Label htmlFor={`teams-mode-${id}`}>{integration ? t("Domyślny tryb konwersacji") : t("Tryb konwersacji")}</Label>
     <Select value={selection} disabled={pending} onValueChange={(value) => onChange(value as TeamsConversationSelection)}>
       <SelectTrigger id={`teams-mode-${id}`} aria-describedby={`teams-mode-help-${id}`}><SelectValue>{labels[selection]}</SelectValue></SelectTrigger>
-      <SelectContent>
+      <SelectContent className="w-max min-w-(--anchor-width)">
         {!integration && <SelectItem value="INHERIT">{labels.INHERIT}</SelectItem>}
         <SelectItem value="THREAD_BASED">{labels.THREAD_BASED}</SelectItem>
         <SelectItem value="CHANNEL_BASED">{labels.CHANNEL_BASED}</SelectItem>
