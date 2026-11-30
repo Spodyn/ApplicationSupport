@@ -39,6 +39,26 @@ function open(language: "en" | "pl" = "en") {
 describe("Settings shows authoritative names and valid configuration choices", () => {
   beforeEach(() => { fixture.data = settings(); fixture.save.mockReset().mockResolvedValue(undefined) })
 
+  it.each(["en", "pl"] as const)("offers Closed, Custom and All day and can configure all seven days in %s", async language => {
+    fixture.data!.schedule.days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((key, index) => ({
+      key: key as AdministrationSettings["schedule"]["days"][number]["key"],
+      label: ["Poniedziałek", "Wtorek", "Środa", "Czwartek", "Piątek", "Sobota", "Niedziela"][index],
+      enabled: index < 5, start: "09:00", end: "17:00", breakEnabled: false, breakStart: "12:00", breakEnd: "13:00",
+    }))
+    open(language)
+    fireEvent.click(screen.getByRole("tab", {name: language === "en" ? "Business hours" : "Godziny pracy"}))
+    const panel = await screen.findByRole("tabpanel", {name: language === "en" ? "Business hours" : "Godziny pracy"})
+    const monday = within(panel).getByRole("combobox", {name: language === "en" ? "Monday: day mode" : "Poniedziałek: tryb dnia"})
+    expect(monday).toHaveTextContent(language === "en" ? "Custom working hours" : "Własne godziny pracy")
+    fireEvent.click(within(panel).getByRole("button", {name: language === "en" ? "Set all days to All day (24/7)" : "Ustaw wszystkie dni na Cały dzień (24/7)"}))
+    expect(monday).toHaveTextContent(language === "en" ? "All day" : "Cały dzień")
+    fireEvent.click(within(panel).getByRole("button", {name: language === "en" ? "Save changes" : "Zapisz zmiany"}))
+    await waitFor(() => expect(fixture.save).toHaveBeenCalledWith({key: "schedule", value: expect.objectContaining({
+      days: expect.arrayContaining([expect.objectContaining({key: "sun", enabled: true, start: "00:00", end: "24:00", breakEnabled: false})]),
+    })}))
+    expect(fixture.save.mock.calls[0][0].value.days).toHaveLength(7)
+  })
+
   it.each(["en", "pl"] as const)("shows mapped and unmapped customer names before opening a selector in %s", async language => {
     open(language)
     fireEvent.click(screen.getByRole("tab", {name: language === "en" ? "Channels" : "Kanały"}))

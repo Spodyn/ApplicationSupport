@@ -45,6 +45,21 @@ class BusinessTimeCalculatorTests {
                 .isEqualTo(Instant.parse("2026-12-26T22:00:00Z"));
     }
 
+    @Test void allDayWithBreakHasOnlyTheDeclaredClosureAndNoMidnightGap() {
+        var split = new BusinessHoursScheduleView(UUID.randomUUID(), "UTC", true,
+                List.of(new BusinessHoursScheduleView.Interval(1, "00:00", "12:00"),
+                        new BusinessHoursScheduleView.Interval(1, "13:00", "24:00"),
+                        new BusinessHoursScheduleView.Interval(2, "00:00", "24:00")),
+                List.of(), "test", Instant.EPOCH);
+        Instant start = Instant.parse("2026-11-30T11:30:00Z");
+        Instant end = Instant.parse("2026-12-01T00:30:00Z");
+        assertThat(calculator.measure(split, start, end)).isEqualTo(Duration.ofHours(12));
+        assertThat(calculator.add(split, start, Duration.ofHours(12))).isEqualTo(end);
+        assertThat(calculator.opening(split, Instant.parse("2026-11-30T12:30:00Z")))
+                .isEqualTo(new BusinessTimeCalculator.Opening(false, null, Instant.parse("2026-11-30T13:00:00Z")));
+        assertThat(calculator.opening(split, Instant.parse("2026-12-01T00:00:00Z")).open()).isTrue();
+    }
+
     @Test void skipsWeekendAndMeasuresOnlyOpenTime() {
         Instant friday = Instant.parse("2026-03-06T15:00:00Z"); // 16:00 Warsaw
         assertThat(calculator.add(schedule, friday, Duration.ofHours(2))).isEqualTo(Instant.parse("2026-03-09T10:00:00Z"));

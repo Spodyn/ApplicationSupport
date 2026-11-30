@@ -6,6 +6,73 @@ import { expect, request, test, type Page } from '@playwright/test'
 type SlackFixture = { channelId: string; externalChannelId: string; workspaceId: string }
 const fixtures = new WeakMap<Page, SlackFixture>()
 
+test('Business hours All day persists exact midnight through the real UI, API and PostgreSQL', async ({page}) => {
+  await login(page, undefined, true)
+  const previous = await (await page.request.get('/api/v1/admin/business-hours')).json()
+  try {
+    await page.goto('/settings')
+    await page.getByRole('tab', {name: 'Business hours'}).click()
+    await page.getByRole('button', {name: 'Set all days to All day (24/7)'}).click()
+    const saved = page.waitForResponse(response => response.url().endsWith('/api/v1/admin/business-hours/exceptions') && response.request().method() === 'PUT')
+    await page.getByRole('button', {name: 'Save changes', exact: true}).click()
+    expect((await saved).status()).toBe(200)
+    const read = await (await page.request.get('/api/v1/admin/business-hours')).json()
+    expect(read.intervals).toEqual([1, 2, 3, 4, 5, 6, 7].map(dayOfWeek => ({dayOfWeek, start: '00:00', end: '24:00'})))
+    expect(read.timezone).toBe(previous.timezone)
+    expect(read.exceptions).toEqual(previous.exceptions)
+    await page.reload()
+    await page.getByRole('tab', {name: 'Business hours'}).click()
+    await expect(page.getByRole('combobox', {name: 'Sunday: day mode'})).toContainText('All day')
+    // A new customer Case uses the real full-day snapshot, including weekends;
+    // changing the current schedule afterwards must not rewrite its FRT.
+    const marker = 'All day SLA ' + randomUUID().slice(0, 8)
+    const policy = await (await page.request.get('/api/v1/admin/sla-policy')).json()
+    const first = await inbound(page, marker)
+    let item: {id: string; operationalDeadline: {startedAt: string; dueAt: string}} | undefined
+    await expect.poll(async () => {
+      item = (await (await page.request.get('/api/v1/cases', {params: {search: fixtures.get(page)!.externalChannelId}})).json()).items
+        .find((value: {lastMessagePreview: string}) => value.lastMessagePreview === marker)
+      return item?.operationalDeadline != null
+    }).toBe(true)
+    const dueAt = item!.operationalDeadline.dueAt
+    expect(Date.parse(dueAt) - Date.parse(item!.operationalDeadline.startedAt)).toBe(policy.firstResponseMinutes * 60_000)
+    await page.getByRole('combobox', {name: 'Monday: day mode'}).click()
+    await page.getByRole('option', {name: 'Closed', exact: true}).click()
+    await page.getByRole('combobox', {name: 'Tuesday: day mode'}).click()
+    await page.getByRole('option', {name: 'Custom working hours', exact: true}).click()
+    await page.getByRole('switch', {name: 'Tuesday: break'}).click()
+    const changed = page.waitForResponse(response => response.url().endsWith('/api/v1/admin/business-hours/exceptions') && response.request().method() === 'PUT')
+    await page.getByRole('button', {name: 'Save changes', exact: true}).click()
+    expect((await changed).status()).toBe(200)
+    const custom = await (await page.request.get('/api/v1/admin/business-hours')).json()
+    expect(custom.intervals.filter((interval: {dayOfWeek: number}) => interval.dayOfWeek === 1)).toEqual([])
+    expect(custom.intervals.filter((interval: {dayOfWeek: number}) => interval.dayOfWeek === 2)).toEqual([
+      {dayOfWeek: 2, start: '09:00', end: '12:00'}, {dayOfWeek: 2, start: '13:00', end: '17:00'},
+    ])
+    expect((await (await page.request.get('/api/v1/cases/' + item!.id)).json()).operationalDeadline.dueAt).toBe(dueAt)
+    const casePath = '/api/v1/cases/' + item!.id
+    expect((await command(page, casePath + '/claim', {})).status()).toBe(200)
+    const sent = await command(page, casePath + '/messages', {body: marker + ' support reply'})
+    expect(sent.status()).toBe(202)
+    const sentId = (await sent.json()).messageId
+    await expect.poll(async () => (await (await page.request.get(casePath + '/messages')).json()).items
+      .find((message: {id: string}) => message.id === sentId)?.deliveryStatus).toBe('SENT')
+    const answered = await (await page.request.get(casePath)).json()
+    expect(answered.operationalDeadline.kind).toBe('FOLLOW_UP')
+    const firstResponseCompletedAt = answered.sla.firstResponseCompletedAt
+    await inbound(page, marker + ' customer follow-up', first.ts)
+    await expect.poll(async () => (await (await page.request.get(casePath)).json()).operationalDeadline.kind).toBe('NRT')
+    const next = await (await page.request.get(casePath)).json()
+    expect(Date.parse(next.operationalDeadline.dueAt) - Date.parse(next.operationalDeadline.startedAt)).toBe(policy.nextResponseMinutes * 60_000)
+    expect(next.sla.firstResponseCompletedAt).toBe(firstResponseCompletedAt)
+    expect(next.owner.id).toBe(answered.owner.id)
+  } finally {
+    await closeFixtureCases(page)
+    expect((await command(page, '/api/v1/admin/business-hours', {timezone: previous.timezone, intervals: previous.intervals}, 'PUT')).status()).toBe(200)
+    expect((await command(page, '/api/v1/admin/business-hours/exceptions', previous.exceptions, 'PUT')).status()).toBe(200)
+  }
+})
+
 test('inbox preferences synchronize across sessions while inactive-platform counters and Case drafts stay scoped', async ({page, browser, baseURL}, testInfo) => {
   await login(page, undefined, true)
   const me = await (await page.request.get('/api/v1/auth/me')).json()

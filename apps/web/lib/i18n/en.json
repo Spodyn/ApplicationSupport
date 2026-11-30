@@ -252,7 +252,15 @@
     "Message mutation failed": "Message mutation failed",
     "Message mutation awaiting confirmation": "Message mutation awaiting confirmation",
     "Ta wiadomość nie ma edytowalnego zasobu tekstowego.": "This message has no editable text resource.",
-    "Wybierz integrację": "Choose an integration"
+    "Wybierz integrację": "Choose an integration",
+    "Ustaw wszystkie dni na Cały dzień (24/7)": "Set all days to All day (24/7)",
+    "Tryb dnia": "Day mode",
+    "{{value0}}: tryb dnia": "{{value0}}: day mode",
+    "Własne godziny pracy": "Custom working hours",
+    "Cały dzień": "All day",
+    "{{value0}}: początek": "{{value0}}: start",
+    "{{value0}}: koniec": "{{value0}}: end",
+    "Zamknięte": "Closed"
   },
   "auth": {
     "Bezpieczna aktywacja konta": "Secure account activation",

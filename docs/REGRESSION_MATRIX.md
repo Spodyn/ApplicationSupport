@@ -1,5 +1,17 @@
 # Feature-to-regression traceability
 
+Business hours All day adds `BusinessTimeCalculatorTests` (exact midnight,
+23/25-hour DST days, holidays and breaks), `BusinessHoursIntegrationTests`
+(actual PostgreSQL save/read, authorization, audit, invalid endpoints and
+overlap), `api-business-hours-adapter.test.ts` (roundtrip with breaks),
+`settings-presentation.test.tsx` (PL/EN 24/7 controls), two All day save/reload
+scenarios in `application.spec.ts`, and the All day real UI/API/PostgreSQL plus
+prospective FRT snapshot scenario in `workflows.spec.ts`. The latter restores
+the original schedule and exceptions. Tests belong to the existing mandatory
+backend/integration/web/fullstack jobs. Exact run evidence is separate from this
+mapping; live staging acceptance is not inferred. See the
+[compatibility and rollback procedure](BUSINESS_HOURS_ALL_DAY.md).
+
 STAGING deployment traceability: [test_staging_deployment.py](../scripts/tests/test_staging_deployment.py)
 checks exact-main CI/image/SSH/archive boundaries and private persistent Compose;
 [test_compose.py](../infra/staging/test_compose.py) and [smoke.py](../infra/staging/smoke.py)

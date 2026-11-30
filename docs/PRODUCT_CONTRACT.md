@@ -199,6 +199,9 @@ Rules:
 - One IANA organization timezone per deployment. Bootstrap default is UTC; production configuration must explicitly choose the intended timezone.
 - Default weekly schedule is Monday-Friday 09:00-17:00 in organization timezone. OOO is OFF by default.
 - Multiple disjoint intervals per day are supported.
+- Closed days have no intervals. All day uses `00:00–24:00`, with an exclusive
+  next-local-midnight end; the final minute is included. Seven All day days
+  configure 24/7. Optional breaks and date exceptions retain their precedence.
 - Overnight hours are represented as two ranges across adjacent days.
 - A date-specific exception entirely overrides the weekly schedule for that date.
 - Active weekly configuration must contain at least one opening interval. If corrupted configuration yields no future opening, return/report `NO_FUTURE_OPENING`; never invent a date.

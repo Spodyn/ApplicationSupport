@@ -72,8 +72,8 @@ class BusinessHoursService implements BusinessHoursScheduleCatalog {
             String type = input.type().strip().toUpperCase(java.util.Locale.ROOT);
             if (!List.of("CLOSED", "OPEN", "OVERRIDE").contains(type)) throw ApiProblemException.validationFailed("Schedule exception type must be CLOSED, OPEN or OVERRIDE.");
             LocalTime start = input.start() == null ? null : parseWallClock(input.start(), "exception start");
-            LocalTime end = input.end() == null ? null : parseWallClock(input.end(), "exception end");
-            if ("CLOSED".equals(type) ? start != null || end != null : start == null || end == null || !start.isBefore(end)) throw ApiProblemException.validationFailed("Schedule exception interval is invalid.");
+            String end = input.end() == null ? null : parseEnd(input.end());
+            if ("CLOSED".equals(type) ? start != null || end != null : start == null || end == null || !beforeEnd(start, end)) throw ApiProblemException.validationFailed("Schedule exception interval is invalid.");
             values.add(new ScheduleExceptionValue(date, type, start, end, input.note()));
         }
         schedules.replaceExceptions(active.id(), List.copyOf(values));
@@ -117,8 +117,8 @@ class BusinessHoursService implements BusinessHoursScheduleCatalog {
                 throw ApiProblemException.validationFailed("Business-hours dayOfWeek must be between 1 and 7.");
             }
             LocalTime start = parseWallClock(input.start(), "start");
-            LocalTime end = parseWallClock(input.end(), "end");
-            if (!start.isBefore(end)) {
+            String end = parseEnd(input.end());
+            if (!beforeEnd(start, end)) {
                 throw ApiProblemException.validationFailed(
                         "Business-hours intervals must end after they start; overnight hours must be split across days.");
             }
@@ -133,7 +133,7 @@ class BusinessHoursService implements BusinessHoursScheduleCatalog {
         for (BusinessHoursIntervalValue current : intervals) {
             if (previous != null
                     && previous.dayOfWeek() == current.dayOfWeek()
-                    && current.start().isBefore(previous.end())) {
+                    && beforeEnd(current.start(), previous.end())) {
                 throw ApiProblemException.validationFailed(
                         "Business-hours intervals for the same day must not overlap.");
             }
@@ -150,6 +150,15 @@ class BusinessHoursService implements BusinessHoursScheduleCatalog {
         return LocalTime.parse(value);
     }
 
+    /** 24:00 is only an exclusive end on this local date, never an opening time. */
+    private static String parseEnd(String value) {
+        return "24:00".equals(value) ? value : parseWallClock(value, "end").toString();
+    }
+
+    private static boolean beforeEnd(LocalTime start, String end) {
+        return "24:00".equals(end) || start.isBefore(LocalTime.parse(end));
+    }
+
     private static void requireManageSchedule(Authentication actor) {
         boolean allowed = actor != null
                 && actor.isAuthenticated()
@@ -164,8 +173,8 @@ class BusinessHoursService implements BusinessHoursScheduleCatalog {
     }
 }
 
-record BusinessHoursIntervalValue(int dayOfWeek, LocalTime start, LocalTime end) {
+record BusinessHoursIntervalValue(int dayOfWeek, LocalTime start, String end) {
 }
 
-record ScheduleExceptionValue(LocalDate date, String type, LocalTime start, LocalTime end, String note) {
+record ScheduleExceptionValue(LocalDate date, String type, LocalTime start, String end, String note) {
 }

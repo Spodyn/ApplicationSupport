@@ -146,6 +146,11 @@ One IANA organization timezone per deployment. Bootstrap default is UTC; product
 
 Multiple intervals/day, date exceptions and DST-safe calculation are supported. A date exception overrides weekly schedule. Active configuration must include at least one weekly opening; corrupted/no-future-opening state reports `NO_FUTURE_OPENING` and never invents a date.
 
+Each weekday offers Closed, Custom working hours and All day. All day spans
+00:00 through the next local midnight (exclusive 24:00), retaining optional
+breaks. The 24/7 shortcut opens all seven days without breaks. Date exceptions
+still override the weekly day, and existing Case SLA snapshots remain unchanged.
+
 OOO is sent at most once per Case per continuous closure period, is retry-safe and does not count as first human response. Templates allow only predefined safe variables.
 
 ## 18. Notifications and escalations
