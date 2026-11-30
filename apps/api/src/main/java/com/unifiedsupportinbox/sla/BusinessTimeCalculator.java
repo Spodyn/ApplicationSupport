@@ -102,20 +102,22 @@ public final class BusinessTimeCalculator {
         if (exceptions.stream().anyMatch(value -> "CLOSED".equals(value.type()))) return List.of();
         List<TimeRange> ranges = exceptions.isEmpty()
                 ? schedule.intervals().stream().filter(value -> value.dayOfWeek() == date.getDayOfWeek().getValue())
-                        .map(value -> new TimeRange(LocalTime.parse(value.start()), LocalTime.parse(value.end()))).toList()
+                        .map(value -> new TimeRange(value.start(), value.end())).toList()
                 : exceptions.stream().filter(value -> "OPEN".equals(value.type()) || "OVERRIDE".equals(value.type()))
-                        .map(value -> new TimeRange(LocalTime.parse(value.start()), LocalTime.parse(value.end()))).toList();
+                        .map(value -> new TimeRange(value.start(), value.end())).toList();
         List<Window> windows = new ArrayList<>();
         for (TimeRange range : ranges) {
-            ZonedDateTime start = LocalDateTime.of(date, range.start()).atZone(zone);
-            ZonedDateTime end = LocalDateTime.of(date, range.end()).atZone(zone);
+            ZonedDateTime start = LocalDateTime.of(date, LocalTime.parse(range.start())).atZone(zone);
+            ZonedDateTime end = "24:00".equals(range.end())
+                    ? date.plusDays(1).atStartOfDay(zone)
+                    : LocalDateTime.of(date, LocalTime.parse(range.end())).atZone(zone);
             if (start.toInstant().isBefore(end.toInstant())) windows.add(new Window(start.toInstant(), end.toInstant()));
         }
         windows.sort(Comparator.comparing(Window::start));
         return windows;
     }
 
-    private record TimeRange(LocalTime start, LocalTime end) {}
+    private record TimeRange(String start, String end) {}
     public record Window(Instant start, Instant end) {}
 
     /** A null nextOpening is the explicit NO_FUTURE_OPENING configuration-fault result. */
