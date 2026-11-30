@@ -65,7 +65,7 @@ class BusinessHoursRepository {
                         day_of_week,
                         start_time,
                         end_time
-                    ) VALUES (?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, CAST(? AS TIME))
                     """, scheduleId, interval.dayOfWeek(), interval.start(), interval.end());
         }
 
@@ -92,7 +92,7 @@ class BusinessHoursRepository {
                 """, (resultSet, rowNumber) -> new BusinessHoursScheduleView.Interval(
                         resultSet.getInt("day_of_week"),
                         formatTime(resultSet.getObject("start_time", LocalTime.class)),
-                        formatTime(resultSet.getObject("end_time", LocalTime.class))), row.id());
+                        formatEnd(resultSet.getString("end_time"))), row.id());
         List<BusinessHoursScheduleView.ScheduleException> exceptions = jdbc.query("""
                 SELECT exception_date, type, start_time, end_time, note
                 FROM schedule_exceptions
@@ -102,7 +102,7 @@ class BusinessHoursRepository {
                         resultSet.getObject("exception_date", LocalDate.class),
                         resultSet.getString("type"),
                         nullableTime(resultSet.getObject("start_time", LocalTime.class)),
-                        nullableTime(resultSet.getObject("end_time", LocalTime.class)),
+                        formatEnd(resultSet.getString("end_time")),
                         resultSet.getString("note")), row.id());
         return new BusinessHoursScheduleView(
                 row.id(),
@@ -133,13 +133,19 @@ class BusinessHoursRepository {
             jdbc.update("""
                     INSERT INTO schedule_exceptions (
                         business_hours_id, exception_date, type, start_time, end_time, note
-                    ) VALUES (?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, CAST(? AS TIME), ?)
                     """, scheduleId, exception.date(), exception.type(), exception.start(), exception.end(), exception.note());
         }
     }
 
     private static String nullableTime(LocalTime value) {
         return value == null ? null : formatTime(value);
+    }
+
+    private static String formatEnd(String value) {
+        // JDBC LocalTime cannot represent PostgreSQL TIME '24:00:00'. Preserve
+        // its exclusive next-midnight meaning rather than rounding to 23:59.
+        return value == null ? null : value.substring(0, 5);
     }
 
     private record ScheduleRow(
