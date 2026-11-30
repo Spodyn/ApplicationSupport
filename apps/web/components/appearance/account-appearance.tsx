@@ -58,7 +58,8 @@ export function AccountAppearanceProvider({ accountId, fallback, children }: {
   const migrated = useRef(false)
   const handled = useRef<typeof preference.data>(undefined)
   const data = preference.data
-  const failed = preference.isError && !data
+  // A repeated request clears the error state until it settles, so remember that one failed.
+  const unavailable = preference.errorUpdateCount > 0 && !data
   const { mutate } = save
   const saveFailed = save.isError
 
@@ -116,7 +117,7 @@ export function AccountAppearanceProvider({ accountId, fallback, children }: {
   )
 
   // Never block the workspace on a preference that cannot be loaded.
-  if (!ready && !failed) return <>{fallback}</>
+  if (!ready && !unavailable) return <>{fallback}</>
   return <AccountAppearanceContext.Provider value={value}>{children}</AccountAppearanceContext.Provider>
 }
 

@@ -80,8 +80,7 @@ describe("signed-in appearance", () => {
     </>
   }
 
-  function open(accountId = "account-a") {
-    const client = new QueryClient()
+  function open(accountId = "account-a", client = new QueryClient()) {
     return render(
       <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false} storageKey={MODE_STORAGE_KEY}>
         <AppearanceProvider initialLook="violet">
@@ -144,6 +143,22 @@ describe("signed-in appearance", () => {
     open()
     expect(await screen.findByRole("status")).toHaveTextContent("violet dark ok")
     expect(service.save).not.toHaveBeenCalled()
+  })
+
+  it("keeps the workspace open while an unreadable preference is requested again", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    service.get.mockRejectedValue(new Error("offline"))
+    open("account-a", client)
+    const workspace = await screen.findByRole("status")
+    service.get.mockReturnValue(new Promise<AccountAppearance>(() => {}))
+    await act(async () => {
+      void client.refetchQueries()
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(service.get.mock.calls.length).toBeGreaterThan(1)
+    expect(screen.queryByText("loading")).not.toBeInTheDocument()
+    // The same mounted workspace stays, so drafts and open panels are not lost.
+    expect(screen.getByRole("status")).toBe(workspace)
   })
 
   it("gives a second account the default instead of the first account's choice", async () => {

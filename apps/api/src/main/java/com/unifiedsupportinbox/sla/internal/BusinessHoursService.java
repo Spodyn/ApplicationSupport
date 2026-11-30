@@ -26,10 +26,13 @@ class BusinessHoursService implements BusinessHoursScheduleCatalog {
 
     private final BusinessHoursRepository schedules;
     private final AuditEventStore auditEvents;
+    private final OpenCaseCalendarService openCases;
 
-    BusinessHoursService(BusinessHoursRepository schedules, AuditEventStore auditEvents) {
+    BusinessHoursService(BusinessHoursRepository schedules, AuditEventStore auditEvents,
+            OpenCaseCalendarService openCases) {
         this.schedules = schedules;
         this.auditEvents = auditEvents;
+        this.openCases = openCases;
     }
 
     @Transactional(readOnly = true)
@@ -45,6 +48,13 @@ class BusinessHoursService implements BusinessHoursScheduleCatalog {
         return schedules.findActive();
     }
 
+    @Override
+    @Transactional
+    public java.util.Optional<BusinessHoursScheduleView> findActiveScheduleForNewCase() {
+        schedules.lockActiveForShare();
+        return schedules.findActive();
+    }
+
     @Transactional
     BusinessHoursScheduleView replaceActive(
             Authentication actor,
@@ -56,12 +66,14 @@ class BusinessHoursService implements BusinessHoursScheduleCatalog {
         BusinessHoursScheduleView updated = schedules.replaceActive(normalizedTimezone, intervals, actor.getName());
         auditEvents.append(AuditActors.type(actor), AuditActors.userId(actor), "SCHEDULE_UPDATED", "SCHEDULE",
                 updated.id(), null, java.util.Map.of("timezone", updated.timezone(), "intervalCount", intervals.size()));
+        openCases.apply(updated);
         return updated;
     }
 
     @Transactional
     BusinessHoursScheduleView replaceExceptions(Authentication actor, List<ExceptionInput> inputs) {
         requireManageSchedule(actor);
+        schedules.lockActive();
         BusinessHoursScheduleView active = schedules.findActive()
                 .orElseThrow(() -> new IllegalStateException("Active business-hours schedule is missing."));
         List<ScheduleExceptionValue> values = new ArrayList<>();
@@ -80,6 +92,7 @@ class BusinessHoursService implements BusinessHoursScheduleCatalog {
         BusinessHoursScheduleView updated = schedules.findActive().orElseThrow();
         auditEvents.append(AuditActors.type(actor), AuditActors.userId(actor), "SCHEDULE_EXCEPTIONS_UPDATED",
                 "SCHEDULE", updated.id(), null, java.util.Map.of("exceptionCount", values.size()));
+        openCases.apply(updated);
         return updated;
     }
 

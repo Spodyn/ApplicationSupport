@@ -185,7 +185,8 @@
   .usi-sl[data-sla-tone="paused"], .usi-slabox[data-sla-tone="paused"] { background: var(--usi-pa); color: var(--usi-pat); }
   .usi-chip.usi-sl { height: 22px; border-radius: 6px; padding: 0 8px; }
   .usi-slabar { display: none; }
-  .usi-slabar > i { display: block; height: 100%; border-radius: 2px; background: var(--usi-okl); }
+  /* The shared clock ticks once a second; a linear transition of the same length keeps the bar moving. */
+  .usi-slabar > i { display: block; height: 100%; border-radius: 2px; background: var(--usi-okl); transform-origin: left; transition: transform 1s linear; }
   .usi-slabar[data-sla-tone="warning"] > i { background: var(--usi-rkl); }
   .usi-slabar[data-sla-tone="breached"] > i { background: var(--usi-brl); }
   .usi-slabar[data-sla-tone="paused"] > i { background: var(--usi-pal); }

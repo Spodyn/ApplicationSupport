@@ -42,7 +42,7 @@ This is the human-readable index. `decision-registry.yaml` is the machine-readab
 | DEC-ATT-001 | attachment limits | 25MiB/file, 10 files, 50MiB/message; public reply accepts text and/or CLEAN files | E08 |
 | DEC-ATT-002 | scan | only CLEAN usable; ClamAV default scanner | E08 / E20 |
 | DEC-SLA-001 | response clocks and resolution time | FRT 15m from provider time, NRT 30m from first durable follow-up, business warning at 25% remaining, two TTR results, legacy aging retained | E13 + owner approval for response SLA |
-| DEC-SLA-002 | snapshot | Case snapshots SLA policy + schedule/timezone | E13 |
+| DEC-SLA-002 | snapshot | Case snapshots SLA policy + schedule/timezone; calendar changes now apply to open Cases (DEC-SLA-OPEN-CALENDAR-001) | E13 |
 | DEC-SCHED-001 | business hours | default Mon-Fri09-17; OOO off; DST aware | E14 |
 | DEC-SCHED-002 | invalid schedule | weekly opening required; NO_FUTURE_OPENING fallback | final freeze |
 | DEC-NOTIFY-001 | defaults | no external rule/destination active by default | E15 |
@@ -129,3 +129,7 @@ DEC-OWNER-APPROVED-INTEGRATION-001 supersedes the USI-247 Jira/external lease re
 ## Teams conversation modes — owner request 2026-11-29
 
 Approved by the explicit 2026-11-29 maintenance request: configurable Thread-based and Channel-based Teams standard-channel handling; inherited integration defaults, per-channel override, atomic one-active-Case routing and safe destination changes. Retain existing selected-team security boundary, roles, provider credentials, Slack grouping, workflow and SLA. Deliver through a routing compatibility stage before enabling settings. See [the mode and rollout contract](TEAMS_CONVERSATION_MODES.md).
+
+## Business calendar changes apply to open Cases, 2026-11-30
+
+**DEC-SLA-OPEN-CALENDAR-001 — owner approved.** The global business calendar applies to every open Case from the moment it is saved: paused response clocks start, running clocks continue, consumed business time and history are preserved. SLA policy snapshots are unchanged. Countdowns show hours and minutes; the progress indicator moves continuously. [Contract](BUSINESS_HOURS_ALL_DAY.md#open-cases-and-calendar-changes).

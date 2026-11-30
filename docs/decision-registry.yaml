@@ -535,6 +535,21 @@ decisions:
       historical_FRT_NRT_TTR: unchanged_business_time_measurements
       reminder_eligibility_and_follow_up_classification: unchanged
 
+  - id: DEC-SLA-OPEN-CALENDAR-001
+    area: business_calendar_changes
+    status: owner_approved
+    source: [OWNER_REQUEST_2026_11_30_LIVE_BUSINESS_HOURS_AND_MINUTE_COUNTDOWNS]
+    decision:
+      supersedes: calendar_part_of_creation_snapshot_in_E13
+      scope: global_calendar_applies_to_every_open_case_from_the_change
+      consumed_business_time: preserved_under_earlier_rules
+      remaining_unexpired_deadlines: counted_under_new_calendar
+      expired_completed_closed_and_historical_measurements: unchanged
+      reopened_and_startup: join_active_calendar
+      sla_policy_changes: new_cases_only
+      countdown_presentation: hours_and_minutes_without_seconds
+      progress_presentation: continuous_from_millisecond_values
+
   - id: DEC-PROVIDER-DELETED-CONTENT-001
     area: provider_message_deletion
     status: owner_approved

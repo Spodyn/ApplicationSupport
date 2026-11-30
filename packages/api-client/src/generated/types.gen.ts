@@ -772,6 +772,7 @@ export type CaseOperationalDeadline = {
   "observedAt": string
   "clockValidUntil": string
   "remainingMillis": number
+  "targetMillis"?: number
   "businessIntervals": Array<BusinessClockInterval> | null
 }
 

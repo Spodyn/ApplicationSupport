@@ -14,8 +14,9 @@ the canonical Case, Message, SLA and audit records.
   deployment's configured IANA organization timezone. DST changes therefore
   make a reporting day 23 or 25 hours when applicable.
 - The event instant selects a date range; the Case's policy and
-  schedule/timezone snapshot selects business-time calculation. A later
-  settings change never rewrites a historical metric.
+  schedule/timezone snapshot selects business-time calculation. The snapshot
+  keeps the rules that applied to each period, so a later settings change never
+  rewrites a historical metric.
 - A range is inclusive by reporting date. The API converts it to an absolute
   half-open interval before querying. Default range is the latest 30 reporting
   dates; interactive ranges are at most 366 dates.

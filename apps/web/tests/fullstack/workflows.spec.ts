@@ -24,7 +24,7 @@ test('Business hours All day persists exact midnight through the real UI, API an
     await page.getByRole('tab', {name: 'Business hours'}).click()
     await expect(page.getByRole('combobox', {name: 'Sunday: day mode'})).toContainText('All day')
     // A new customer Case uses the real full-day snapshot, including weekends;
-    // changing the current schedule afterwards must not rewrite its FRT.
+    // saving the calendar again moves its unexpired FRT onto the new rules.
     const marker = 'All day SLA ' + randomUUID().slice(0, 8)
     const policy = await (await page.request.get('/api/v1/admin/sla-policy')).json()
     const first = await inbound(page, marker)
@@ -49,7 +49,23 @@ test('Business hours All day persists exact midnight through the real UI, API an
     expect(custom.intervals.filter((interval: {dayOfWeek: number}) => interval.dayOfWeek === 2)).toEqual([
       {dayOfWeek: 2, start: '09:00', end: '12:00'}, {dayOfWeek: 2, start: '13:00', end: '17:00'},
     ])
-    expect((await (await page.request.get('/api/v1/cases/' + item!.id)).json()).operationalDeadline.dueAt).toBe(dueAt)
+    const retimed = (await (await page.request.get('/api/v1/cases/' + item!.id)).json()).operationalDeadline
+    // The whole business target is preserved while the due instant follows the new calendar.
+    expect(Math.abs(retimed.targetMillis - policy.firstResponseMinutes * 60_000)).toBeLessThan(2_000)
+    expect(retimed.startedAt).toBe(item!.operationalDeadline.startedAt)
+    expect(Date.parse(retimed.dueAt)).toBeGreaterThanOrEqual(Date.parse(dueAt))
+    // Closing today and tomorrow stops the clock; reopening starts it again with the same time left.
+    const closed = [-1, 0, 1, 2].map(offset => ({date: new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10), type: 'CLOSED'}))
+    expect((await command(page, '/api/v1/admin/business-hours/exceptions', closed, 'PUT')).status()).toBe(200)
+    const paused = (await (await page.request.get('/api/v1/cases/' + item!.id)).json()).operationalDeadline
+    expect(paused.remainingMillis).toBeGreaterThan(0)
+    expect(Date.parse(paused.dueAt)).toBeGreaterThan(Date.now() + 86_400_000)
+    expect((await command(page, '/api/v1/admin/business-hours', {timezone: previous.timezone,
+      intervals: [1, 2, 3, 4, 5, 6, 7].map(dayOfWeek => ({dayOfWeek, start: '00:00', end: '24:00'}))}, 'PUT')).status()).toBe(200)
+    expect((await command(page, '/api/v1/admin/business-hours/exceptions', previous.exceptions, 'PUT')).status()).toBe(200)
+    const resumed = (await (await page.request.get('/api/v1/cases/' + item!.id)).json()).operationalDeadline
+    expect(Math.abs(resumed.remainingMillis - paused.remainingMillis)).toBeLessThan(5_000)
+    expect(Date.parse(resumed.dueAt) - Date.now()).toBeLessThanOrEqual(policy.firstResponseMinutes * 60_000)
     const casePath = '/api/v1/cases/' + item!.id
     expect((await command(page, casePath + '/claim', {})).status()).toBe(200)
     const sent = await command(page, casePath + '/messages', {body: marker + ' support reply'})
@@ -63,6 +79,7 @@ test('Business hours All day persists exact midnight through the real UI, API an
     await inbound(page, marker + ' customer follow-up', first.ts)
     await expect.poll(async () => (await (await page.request.get(casePath)).json()).operationalDeadline.kind).toBe('NRT')
     const next = await (await page.request.get(casePath)).json()
+    // NRT starts under the Case snapshot, which now follows the 24/7 calendar saved above.
     expect(Date.parse(next.operationalDeadline.dueAt) - Date.parse(next.operationalDeadline.startedAt)).toBe(policy.nextResponseMinutes * 60_000)
     expect(next.sla.firstResponseCompletedAt).toBe(firstResponseCompletedAt)
     expect(next.owner.id).toBe(answered.owner.id)
@@ -555,102 +572,112 @@ test('real login → customer mapping → signed intake → Claim → Reply → 
   await expect(page).toHaveURL(/\/login$/)
 })
 
-for (const kind of ['FRT', 'NRT']) {
-  test(`${kind} overdue clock keeps ticking through a closed business calendar on all inbox surfaces`, async ({page}) => {
-    let connected = false
-    const frames: Array<{eventType: string; correlationId: string; payload: {caseId?: string; messageId?: string}}> = []
-    page.on('websocket', socket => socket.on('framereceived', frame => {
-      const payload = String(frame.payload)
-      if (payload.startsWith('CONNECTED')) connected = true
-      if (!payload.startsWith('MESSAGE\n')) return
-      frames.push(JSON.parse(payload.slice(payload.indexOf('\n\n') + 2).replace(/\0$/, '')))
-    }))
-    await page.setViewportSize({width: 1440, height: 900})
-    await page.clock.install()
-    await login(page, undefined, true)
-    await expect.poll(() => connected).toBe(true)
-    const marker = `Closed-calendar ${kind} ${randomUUID().slice(0, 8)}`
-    const source = await inbound(page, marker)
-    const card = page.getByRole('button').filter({hasText: marker})
-    await card.click()
-    const caseId = (await card.getAttribute('data-case-id'))!
-    const path = '/api/v1/cases/' + caseId
-    if (kind === 'NRT') {
-      expect((await command(page, path + '/claim', {})).status()).toBe(200)
-      const queued = await command(page, path + '/messages', {body: 'Synthetic first response'})
-      expect(queued.status()).toBe(202)
-      const messageId = (await queued.json()).messageId
-      await expect.poll(async () => (await (await page.request.get(path + '/messages')).json()).items
-        .find((message: {id: string}) => message.id === messageId)?.deliveryStatus).toBe('SENT')
-      await inbound(page, marker + ' next response', source.ts)
-      // Provider HTTP acceptance precedes durable intake. Expire the established NRT,
-      // rather than the follow-up that this incoming message is about to replace.
-      await expect.poll(async () => (await (await page.request.get(path)).json()).operationalDeadline?.kind).toBe('NRT')
-    }
-    expect(await (await page.request.post('/__test/expire-deadline', {data: {caseId, closeBusinessCalendar: true}})).json())
-      .toEqual({changed: 1})
-    const read = async () => (await (await page.request.get(path)).json()).operationalDeadline
-    await expect.poll(async () => (await read()).state).toBe('BREACHED')
-    const deadline = await read()
-    expect(deadline.kind).toBe(kind)
-    expect(deadline.businessIntervals).toEqual([])
-    // REST timestamps retain PostgreSQL microseconds; Date.parse truncates to milliseconds.
-    expect(Math.abs(deadline.remainingMillis - (Date.parse(deadline.dueAt) - Date.parse(deadline.observedAt))))
-      .toBeLessThanOrEqual(1)
-    // The projection becomes overdue before the scheduler commits its reminder.
-    // Observe that durable effect through realtime before measuring the quiet clock.
-    const reference = (await (await page.request.get(path)).json()).reference
-    const bell = page.getByRole('button', {name: 'Notifications', exact: true})
-    await bell.click()
-    await expect(page.getByRole('button', {name: /Support response is overdue/}).filter({hasText: reference})).toBeVisible()
-    await bell.click()
-    const badges = [page.locator(`button[data-case-id="${caseId}"]`),
-      page.getByRole('region', {name: /^Conversation /}), page.getByRole('complementary', {name: 'Case details'})]
-      .map(surface => surface.locator('[data-sla-countdown]'))
-    for (const badge of badges) await expect(badge).toContainText(kind)
-    for (const badge of badges) await expect(badge).toContainText('overdue')
-    // A visible reminder proves persistence, not receipt of every coalesced Case
-    // hint. Observe the real read acknowledgement and committed signals first.
-    const history = await (await page.request.get(path + '/messages')).json()
-    const root = history.items.find((message: {id: string; body: string}) => message.body === marker)
-    const latest = history.items.find((message: {id: string; body: string}) =>
-      message.body === (kind === 'NRT' ? marker + ' next response' : marker))
-    // History is ordered by provider time. Provider/database clock skew can
-    // leave the already-read support message at the cursor head after ingestion.
-    const readTarget = history.items[0]
-    expect(root?.id).toEqual(expect.any(String))
-    expect(latest?.id).toEqual(expect.any(String))
-    expect(readTarget?.id).toEqual(expect.any(String))
-    const committedSignals = async () => {
-      const signalResponse = await page.request.post('/__test/realtime-signals', {data: {messageId: root.id}})
-      expect(signalResponse.status()).toBe(200)
-      const {signals} = await signalResponse.json() as {signals: Array<{eventType: string; correlationId: string}>}
-      expect(signals).toEqual(expect.arrayContaining([expect.objectContaining({eventType: 'case.sla_changed'})]))
-      for (const signal of signals) {
-        await expect.poll(() => frames.some(event => event.eventType === signal.eventType
-          && event.payload.caseId === caseId && event.correlationId === signal.correlationId)).toBe(true)
+test.describe('closed calendar', () => {
+  // Held requests must reach browser routes; the service worker would forward them past those.
+  test.use({serviceWorkers: 'block'})
+
+  for (const kind of ['FRT', 'NRT']) {
+    test(`${kind} overdue clock keeps ticking through a closed business calendar on all inbox surfaces`, async ({page}) => {
+      let connected = false
+      const frames: Array<{eventType: string; correlationId: string; payload: {caseId?: string; messageId?: string}}> = []
+      page.on('websocket', socket => socket.on('framereceived', frame => {
+        const payload = String(frame.payload)
+        if (payload.startsWith('CONNECTED')) connected = true
+        if (!payload.startsWith('MESSAGE\n')) return
+        frames.push(JSON.parse(payload.slice(payload.indexOf('\n\n') + 2).replace(/\0$/, '')))
+      }))
+      await page.setViewportSize({width: 1440, height: 900})
+      await page.clock.install()
+      await login(page, undefined, true)
+      await expect.poll(() => connected).toBe(true)
+      const marker = `Closed-calendar ${kind} ${randomUUID().slice(0, 8)}`
+      const source = await inbound(page, marker)
+      const card = page.getByRole('button').filter({hasText: marker})
+      await card.click()
+      const caseId = (await card.getAttribute('data-case-id'))!
+      const path = '/api/v1/cases/' + caseId
+      if (kind === 'NRT') {
+        expect((await command(page, path + '/claim', {})).status()).toBe(200)
+        const queued = await command(page, path + '/messages', {body: 'Synthetic first response'})
+        expect(queued.status()).toBe(202)
+        const messageId = (await queued.json()).messageId
+        await expect.poll(async () => (await (await page.request.get(path + '/messages')).json()).items
+          .find((message: {id: string}) => message.id === messageId)?.deliveryStatus).toBe('SENT')
+        await inbound(page, marker + ' next response', source.ts)
+        // Provider HTTP acceptance precedes durable intake. Expire the established NRT,
+        // rather than the follow-up that this incoming message is about to replace.
+        await expect.poll(async () => (await (await page.request.get(path)).json()).operationalDeadline?.kind).toBe('NRT')
       }
-    }
-    // The first batch makes the latest NRT message visible and starts its read
-    // acknowledgement. Its own committed hints form a second, distinct batch.
-    await committedSignals()
-    await page.clock.runFor(1_000)
-    await page.waitForLoadState('networkidle')
-    await expect(page.getByRole('region', {name: /^Conversation /})
-      .getByText(kind === 'NRT' ? marker + ' next response' : marker, {exact: true})).toBeVisible()
-    await expect.poll(() => frames.some(event => event.eventType === 'case.read_position_changed'
-      && event.payload.caseId === caseId && event.payload.messageId === readTarget.id)).toBe(true)
-    await committedSignals()
-    await page.clock.runFor(1_000)
-    await page.waitForLoadState('networkidle')
-    const before = await Promise.all(badges.map(badge => badge.textContent()))
-    const requests: string[] = []
-    page.on('request', event => { if (event.url().includes('/api/v1/')) requests.push(event.url()) })
-    await page.clock.runFor(2_000)
-    for (const [index, badge] of badges.entries()) await expect(badge).not.toHaveText(before[index]!)
-    expect(requests).toHaveLength(0)
-  })
-}
+      expect(await (await page.request.post('/__test/expire-deadline', {data: {caseId, closeBusinessCalendar: true}})).json())
+        .toEqual({changed: 1})
+      const read = async () => (await (await page.request.get(path)).json()).operationalDeadline
+      await expect.poll(async () => (await read()).state).toBe('BREACHED')
+      const deadline = await read()
+      expect(deadline.kind).toBe(kind)
+      expect(deadline.businessIntervals).toEqual([])
+      // REST timestamps retain PostgreSQL microseconds; Date.parse truncates to milliseconds.
+      expect(Math.abs(deadline.remainingMillis - (Date.parse(deadline.dueAt) - Date.parse(deadline.observedAt))))
+        .toBeLessThanOrEqual(1)
+      // The projection becomes overdue before the scheduler commits its reminder.
+      // Observe that durable effect through realtime before measuring the quiet clock.
+      const reference = (await (await page.request.get(path)).json()).reference
+      const bell = page.getByRole('button', {name: 'Notifications', exact: true})
+      await bell.click()
+      await expect(page.getByRole('button', {name: /Support response is overdue/}).filter({hasText: reference})).toBeVisible()
+      await bell.click()
+      const badges = [page.locator(`button[data-case-id="${caseId}"]`),
+        page.getByRole('region', {name: /^Conversation /}), page.getByRole('complementary', {name: 'Case details'})]
+        .map(surface => surface.locator('[data-sla-countdown]'))
+      for (const badge of badges) await expect(badge).toContainText(kind)
+      for (const badge of badges) await expect(badge).toContainText('overdue')
+      // A visible reminder proves persistence, not receipt of every coalesced Case
+      // hint. Observe the real read acknowledgement and committed signals first.
+      const history = await (await page.request.get(path + '/messages')).json()
+      const root = history.items.find((message: {id: string; body: string}) => message.body === marker)
+      const latest = history.items.find((message: {id: string; body: string}) =>
+        message.body === (kind === 'NRT' ? marker + ' next response' : marker))
+      // History is ordered by provider time. Provider/database clock skew can
+      // leave the already-read support message at the cursor head after ingestion.
+      const readTarget = history.items[0]
+      expect(root?.id).toEqual(expect.any(String))
+      expect(latest?.id).toEqual(expect.any(String))
+      expect(readTarget?.id).toEqual(expect.any(String))
+      const committedSignals = async () => {
+        const signalResponse = await page.request.post('/__test/realtime-signals', {data: {messageId: root.id}})
+        expect(signalResponse.status()).toBe(200)
+        const {signals} = await signalResponse.json() as {signals: Array<{eventType: string; correlationId: string}>}
+        expect(signals).toEqual(expect.arrayContaining([expect.objectContaining({eventType: 'case.sla_changed'})]))
+        for (const signal of signals) {
+          await expect.poll(() => frames.some(event => event.eventType === signal.eventType
+            && event.payload.caseId === caseId && event.correlationId === signal.correlationId)).toBe(true)
+        }
+      }
+      // The first batch makes the latest NRT message visible and starts its read
+      // acknowledgement. Its own committed hints form a second, distinct batch.
+      await committedSignals()
+      await page.clock.runFor(1_000)
+      await page.waitForLoadState('networkidle')
+      await expect(page.getByRole('region', {name: /^Conversation /})
+        .getByText(kind === 'NRT' ? marker + ' next response' : marker, {exact: true})).toBeVisible()
+      await expect.poll(() => frames.some(event => event.eventType === 'case.read_position_changed'
+        && event.payload.caseId === caseId && event.payload.messageId === readTarget.id)).toBe(true)
+      await committedSignals()
+      await page.clock.runFor(1_000)
+      await page.waitForLoadState('networkidle')
+      const before = await Promise.all(badges.map(badge => badge.textContent()))
+      for (const text of before) expect(text).not.toMatch(/sec/)
+      const requests: string[] = []
+      page.on('request', event => { if (event.url().includes('/api/v1/')) requests.push(event.url()) })
+      await page.clock.runFor(2_000)
+      expect(requests).toHaveLength(0)
+      // Lateness is shown in whole minutes: move the browser clock past the next one while
+      // refreshes stay unanswered, so no newer server observation can replace this one.
+      await page.route(/\/api\/v1\/cases/, () => {})
+      await page.clock.runFor(61_000)
+      for (const [index, badge] of badges.entries()) await expect(badge).not.toHaveText(before[index]!)
+    })
+  }
+})
 
 test('shared countdown changes without requests and follow-up expiry reaches only the owner', async ({page, baseURL}) => {
   const frames: Array<{eventType: string; entityId: string; correlationId: string; payload: {caseId?: string; messageId?: string; deliveryStatus?: string}}> = []
@@ -708,10 +735,13 @@ test('shared countdown changes without requests and follow-up expiry reaches onl
   const frameIndex = frames.length
   const requestPaths: string[] = []
   page.on('request', event => { if (event.url().includes('/api/v1/')) requestPaths.push(event.url()) })
-  const before = await Promise.all(badges.map(badge => badge.textContent()))
+  // The shared clock moves the progress bar every second without any request.
+  const bar = tile.locator('.usi-slabar > i')
+  const used = await bar.getAttribute('style')
   await page.clock.runFor(2_200)
-  for (const [index, badge] of badges.entries()) await expect(badge).not.toHaveText(before[index]!)
+  await expect(bar).not.toHaveAttribute('style', used!)
   expect(requestPaths, JSON.stringify(frames.slice(frameIndex))).toHaveLength(0)
+  for (const badge of badges) await expect(badge).not.toContainText(/\d\s*(sec|sek|s\b)/)
 
   const reminderPath = '/api/v1/notifications/sla-reminders'
   const reminders = async (tab: Page) => (await (await tab.request.get(reminderPath)).json()).items

@@ -35,25 +35,28 @@ class CaseSlaService implements CaseSlaInitializer, CaseSlaClaimRecorder, CaseSl
     private final NotificationDeliveryQueue notifications;
     private final ObjectMapper json;
     private final OperationalDeadlineService operational;
+    private final OpenCaseCalendarService calendars;
     private final BusinessTimeCalculator businessTime = new BusinessTimeCalculator();
 
     CaseSlaService(
             JdbcTemplate jdbc,
             SlaPolicyRepository policies,
             BusinessHoursScheduleCatalog schedules,
-            NotificationDeliveryQueue notifications, ObjectMapper json, OperationalDeadlineService operational) {
+            NotificationDeliveryQueue notifications, ObjectMapper json, OperationalDeadlineService operational,
+            OpenCaseCalendarService calendars) {
         this.jdbc = jdbc;
         this.policies = policies;
         this.schedules = schedules;
         this.notifications = notifications;
         this.json = json;
         this.operational = operational;
+        this.calendars = calendars;
     }
 
     @Override @Transactional
     public void initialize(UUID caseId, Instant createdAt, Instant customerSentAt) {
         SlaPolicyView policy = policies.active();
-        BusinessHoursScheduleView schedule = schedules.findActiveSchedule()
+        BusinessHoursScheduleView schedule = schedules.findActiveScheduleForNewCase()
                 .orElseThrow(() -> new IllegalStateException("Active business-hours schedule is missing."));
         ResponseDeadline first = responseDeadline(schedule, customerSentAt, policy.firstResponseMinutes());
         Instant unclaimedWarning = dueAt(schedule, createdAt, policy.unclaimedWarningMinutes());
@@ -354,6 +357,8 @@ class CaseSlaService implements CaseSlaInitializer, CaseSlaClaimRecorder, CaseSl
             closedBusiness = businessTime.measure(json.readValue(closure.schedule(), BusinessHoursScheduleView.class),
                     from, restartedAt).toSeconds();
         }
+        // The organization calendar may have changed while the Case was closed.
+        calendars.retime(caseId, schedule, restartedAt, true);
         jdbc.update("""
                 UPDATE case_sla
                 SET first_response_stopped_at = NULL, resolved_pause_seconds = resolved_pause_seconds + ?,

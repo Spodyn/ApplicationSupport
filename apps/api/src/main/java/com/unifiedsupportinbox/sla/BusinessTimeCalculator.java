@@ -22,6 +22,13 @@ public final class BusinessTimeCalculator {
         Objects.requireNonNull(duration, "duration");
         if (duration.isNegative()) throw new IllegalArgumentException("duration must not be negative");
         if (duration.isZero()) return start;
+        var previous = schedule.previous();
+        if (previous != null && start.isBefore(previous.until())) {
+            Duration earlier = measure(previous.schedule(), start, previous.until());
+            if (earlier.compareTo(duration) >= 0) return add(previous.schedule(), start, duration);
+            duration = duration.minus(earlier);
+            start = previous.until();
+        }
         ZoneId zone = ZoneId.of(schedule.timezone());
         Instant cursor = start;
         Duration remaining = duration;
@@ -42,6 +49,11 @@ public final class BusinessTimeCalculator {
 
     public Duration measure(BusinessHoursScheduleView schedule, Instant from, Instant to) {
         if (to.isBefore(from)) throw new IllegalArgumentException("to must not be before from");
+        var previous = schedule.previous();
+        if (previous != null && from.isBefore(previous.until())) {
+            if (!to.isAfter(previous.until())) return measure(previous.schedule(), from, to);
+            return measure(previous.schedule(), from, previous.until()).plus(measure(schedule, previous.until(), to));
+        }
         ZoneId zone = ZoneId.of(schedule.timezone());
         Duration result = Duration.ZERO;
         LocalDate date = from.atZone(zone).toLocalDate();
@@ -63,6 +75,13 @@ public final class BusinessTimeCalculator {
 
     /** UTC intervals, clipped to the requested live-clock horizon. */
     public List<Window> intervals(BusinessHoursScheduleView schedule, Instant from, Instant to) {
+        var previous = schedule.previous();
+        if (previous != null && from.isBefore(previous.until())) {
+            if (!to.isAfter(previous.until())) return intervals(previous.schedule(), from, to);
+            List<Window> combined = new ArrayList<>(intervals(previous.schedule(), from, previous.until()));
+            combined.addAll(intervals(schedule, previous.until(), to));
+            return List.copyOf(combined);
+        }
         ZoneId zone = ZoneId.of(schedule.timezone());
         LocalDate date = from.atZone(zone).toLocalDate();
         LocalDate last = to.atZone(zone).toLocalDate();
@@ -82,6 +101,15 @@ public final class BusinessTimeCalculator {
     public Opening opening(BusinessHoursScheduleView schedule, Instant at) {
         Objects.requireNonNull(schedule, "schedule");
         Objects.requireNonNull(at, "at");
+        var previous = schedule.previous();
+        if (previous != null && at.isBefore(previous.until())) {
+            Opening earlier = opening(previous.schedule(), at);
+            if (earlier.open() || (earlier.nextOpening() != null && earlier.nextOpening().isBefore(previous.until()))) {
+                return earlier;
+            }
+            Opening later = opening(schedule, previous.until());
+            return new Opening(false, null, later.open() ? previous.until() : later.nextOpening());
+        }
         ZoneId zone = ZoneId.of(schedule.timezone());
         Instant cursor = at;
         for (int days = 0; days < MAX_SEARCH_DAYS; days++) {
