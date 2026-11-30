@@ -630,6 +630,7 @@ export type CaseDetail = {
   "resolutionWallSeconds"?: number | null
   "resolutionWorkingSeconds"?: number | null
   "operationalDeadline"?: CaseOperationalDeadline | null
+  "currentUserHasActiveIgnoreVote"?: boolean
 }
 
 export type CaseFilterOption = {

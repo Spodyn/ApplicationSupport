@@ -5,14 +5,14 @@ const baseURL = `http://127.0.0.1:${port}`
 
 export default defineConfig({
   testDir: "./tests/e2e",
-  outputDir: "test-results",
+  outputDir: "test-results/browser",
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
   workers: process.env.CI ? 1 : undefined,
   reporter: process.env.CI
-    ? [["github"], ["html", { open: "never" }], ["junit", {outputFile: "test-results/browser-junit.xml"}]]
-    : [["list"], ["html", { open: "never" }], ["junit", {outputFile: "test-results/browser-junit.xml"}]],
+    ? [["github"], ["html", { open: "never", outputFolder: "playwright-report/browser" }], ["junit", {outputFile: "test-results/browser-junit.xml"}]]
+    : [["list"], ["html", { open: "never", outputFolder: "playwright-report/browser" }], ["junit", {outputFile: "test-results/browser-junit.xml"}]],
   use: {
     baseURL,
     serviceWorkers: "block",

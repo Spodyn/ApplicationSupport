@@ -1,5 +1,9 @@
 # Feature-to-regression traceability
 
+## Ignore command replay — 2026-11-29
+
+`IGNORE`: `CaseWorkflowTransactionsIntegrationTests` now executes actual Ignore commands against PostgreSQL for a new-key duplicate, terminal replay, concurrent same/different voters, immutable weight snapshot, vote reset, inactive-user rejection and unchanged key/payload conflicts. It asserts unchanged Case version, vote/audit/outbox counts for replay. Existing optimistic-lock tests remain. `inbox-api-adapter.test.ts` maps the server's active-vote flag independently of lifetime restrictions; `application.spec.ts` verifies disabled acknowledged voting and reload in EN/PL. `workflows.spec.ts` exercises real-stack CSRF, concurrent replay, threshold and multi-session realtime. [Evidence](IGNORE_REPLAY_VALIDATION.md).
+
 ## Bulk button readability — 2026-11-29
 
 `BULK`: `application.spec.ts` tests actual rendered contrast >=4.5:1 for Assign, Resolve, Ignore, Claim, Select visible, Select all matching and Clear selection in light/dark default, hover, focus, active, disabled and loading states. Keyboard Enter clears selection. Existing Assign, selection and idempotent-retry browser scenarios remain required. [Red/green evidence and measured coverage](BULK_CONTRAST_VALIDATION.md).

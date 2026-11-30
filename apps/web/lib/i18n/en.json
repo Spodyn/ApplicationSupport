@@ -467,7 +467,8 @@
     "Ponów załączniki Teams": "Retry Teams attachments",
     "Zaplanowano ponowienie transferu plików Teams.": "Teams file transfer retries have been scheduled.",
     "Liczba zadań: {{count}}": "Scheduled jobs: {{count}}",
-    "Nie udało się ponowić załączników Teams.": "Could not retry Teams attachments."
+    "Nie udało się ponowić załączników Teams.": "Could not retry Teams attachments.",
+    "Głos oddany": "Vote recorded"
   },
   "settings": {
     "Ogólne": "General",
