@@ -91,8 +91,12 @@ export interface OutOfOfficeSettings {
 
 export type IntegrationStatus = "configuring" | "enabled" | "disabled"
 export type IntegrationHealth = "unknown" | "healthy" | "degraded" | "unavailable"
+export type TeamsConversationMode = "THREAD_BASED" | "CHANNEL_BASED"
+export type TeamsConversationSelection = TeamsConversationMode | "INHERIT"
 
 export interface ManagedIntegration {
+  conversationMode?: TeamsConversationMode
+  conversationRevision?: number
   automaticDiscovery?: boolean
   callbackUrl?: string
   connectionState?: string
@@ -127,6 +131,9 @@ export interface ManagedCustomerOption {
 }
 
 export interface ManagedChannel {
+  conversationSelection?: TeamsConversationSelection
+  effectiveConversationMode?: TeamsConversationMode
+  conversationRevision?: number
   id: string
   platform: Channel
   externalChannelId: string

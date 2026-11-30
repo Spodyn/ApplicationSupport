@@ -770,6 +770,9 @@ async function prepareSettingsApi(page: Page, options: { forbidden?: boolean; pr
     if (path === "/api/v1/admin/integrations/setup") {
       await route.fulfill({json:["SLACK","TEAMS"].map((provider)=>({provider,callbackUrl:`https://instance.example.test/${provider.toLowerCase()}/events`,botConfigured:true,clientId:"33333333-3333-4333-8333-333333333333"}))});return
     }
+    if (path === "/api/v1/admin/teams-conversation-settings") {
+      await route.fulfill({json: integration.provider === "TEAMS" ? [{integrationId: integration.id,defaultMode:"THREAD_BASED",revision:0,channels:[]}] : []});return
+    }
     if (path.endsWith(`/integrations/${integration.id}/onboarding`) || path.endsWith(`/integrations/${integration.id}/onboarding/discover`)) {
       if(method === "PUT") {automaticDiscovery=request.postDataJSON().automaticDiscovery;writes.push({method,path,body:request.postDataJSON()})}
       if(method === "POST") writes.push({method,path})
@@ -863,6 +866,49 @@ const smokeRoutes = [
   { path: "/users", heading: "Użytkownicy" },
   { path: "/settings", heading: "Ustawienia" },
 ] as const
+
+for (const english of [true, false]) {
+  test(`Teams conversation defaults and channel inheritance persist and explain conflicts in ${english ? "English" : "Polish"}`, async ({page}) => {
+    await preparePage(page, true, {english})
+    await prepareSettingsApi(page, {provider: "TEAMS"})
+    const id = "018f0000-0000-7000-8000-000000000301", channel = "018f0000-0000-7000-8000-000000000305"
+    let mode = "THREAD_BASED", selection = "INHERIT", revision = 0, refuse = false
+    const state = () => ({integrationId:id, defaultMode:mode, revision, channels:[{channelId:channel,selection,effectiveMode:selection === "INHERIT" ? mode : selection}]})
+    await page.route("**/api/v1/admin/teams-conversation-settings", route => route.fulfill({json:[state()]}))
+    await page.route("**/api/v1/admin/channels", route => route.fulfill({json:[{id:channel,integrationId:id,provider:"TEAMS",externalChannelId:"stable-source",name:"Teams routing sandbox",customerId:null,customerName:null,ignored:false,groupingStrategy:"TEAMS_ROOT_REPLIES",active:true,lastMessageAt:null}]}))
+    await page.route("**/teams-conversation-mode", async route => {
+      const input = route.request().postDataJSON()
+      expect(input.revision).toBe(revision)
+      if (refuse) { await route.fulfill({status:409,json:{code:"TEAMS_CONVERSATION_MODE_AMBIGUOUS",status:409,title:"Conversation mode conflict",detail:"Multiple active Cases",correlationId:"mode-test"}}); return }
+      if (route.request().url().includes("/integrations/")) mode = input.mode
+      else selection = input.selection
+      revision++
+      await route.fulfill({json:state()})
+    })
+    await page.goto("/settings")
+    await page.getByRole("tab",{name:english?"Integrations":"Integracje",exact:true}).click()
+    const defaults = page.getByRole("combobox",{name:english?"Default conversation mode":"Domyślny tryb konwersacji"})
+    await expect(defaults).toContainText(english?"Thread-based":"Wątki")
+    await defaults.click();await page.getByRole("option",{name:english?"Channel-based":"Cały kanał",exact:true}).click()
+    await expect(defaults).toContainText(english?"Channel-based":"Cały kanał")
+    await expect(page.getByText(english?/One active Case per channel/:/Jeden aktywny Case na kanał/)).toBeVisible()
+    await page.reload();await page.getByRole("tab",{name:english?"Integrations":"Integracje",exact:true}).click()
+    await expect(defaults).toContainText(english?"Channel-based":"Cały kanał")
+    await page.getByRole("tab",{name:english?"Channels":"Kanały",exact:true}).click()
+    const override=page.getByRole("combobox",{name:english?"Conversation mode":"Tryb konwersacji"})
+    await expect(override).toContainText(english?"Inherit integration settings":"Dziedzicz ustawienia integracji")
+    await override.click();await page.getByRole("option",{name:english?"Thread-based":"Wątki",exact:true}).click()
+    await expect.poll(()=>selection).toBe("THREAD_BASED")
+    await page.reload();await page.getByRole("tab",{name:english?"Channels":"Kanały",exact:true}).click()
+    await expect(override).toContainText(english?"Thread-based":"Wątki")
+    await override.click();await page.getByRole("option",{name:english?"Inherit integration settings":"Dziedzicz ustawienia integracji",exact:true}).click()
+    await expect.poll(()=>selection).toBe("INHERIT")
+    refuse=true
+    await override.click();await page.getByRole("option",{name:english?"Channel-based":"Cały kanał",exact:true}).click()
+    await expect(page.getByText(english?"The channel has multiple active Cases. Resolve them before changing conversation mode.":"Kanał ma kilka aktywnych zgłoszeń. Rozwiąż je przed zmianą trybu konwersacji.",{exact:true})).toBeVisible()
+    await expect(override).toContainText(english?"Inherit integration settings":"Dziedzicz ustawienia integracji")
+  })
+}
 
 test("Teams onboarding saves team and customer with automatic discovery on, while Slack shows its callback", async ({page}) => {
   await preparePage(page)

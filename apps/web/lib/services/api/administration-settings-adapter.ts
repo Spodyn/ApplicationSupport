@@ -1,4 +1,5 @@
 import type { IntegrationResyncView as ApiResyncView, IntegrationResyncSettings as ApiResyncSettings,
+  ApiTeamsConversationConfigurationServiceSetting as ApiTeamsConversationSetting,
   ApiConnectionOnboardingControllerView as ApiOnboarding,
   ApiConnectionOnboardingControllerRuntimeView as ApiRuntimeSetup } from "@usi/api-client/generated"
 import { translate as t } from "@/lib/i18n/catalog"
@@ -589,6 +590,11 @@ function mapResyncView(value: ApiResyncView): import("@/lib/domain/administratio
 }
 
 export const apiAdministrationSettingsRepository: AdministrationSettingsRepository = {
+  async setTeamsConversationMode(input) {
+    const path = input.channelId ? `/api/v1/admin/channels/${encodeURIComponent(input.channelId)}/teams-conversation-mode`
+      : `/api/v1/admin/integrations/${encodeURIComponent(input.integrationId ?? "")}/teams-conversation-mode`
+    await browserApiTransport.request({ method: "PUT", path, body: input.channelId ? {selection: input.mode, revision: input.revision} : {mode: input.mode, revision: input.revision} })
+  },
   async getProviderSetup() {
     const values = await browserApiTransport.request<ApiRuntimeSetup[]>({ method: "GET", path: "/api/v1/admin/integrations/setup" })
     return values.filter((v) => v.provider === "SLACK" || v.provider === "TEAMS").map((v) => ({ platform: v.provider!.toLowerCase() as "slack" | "teams", callbackUrl: v.callbackUrl ?? "", botConfigured: v.botConfigured, clientId: v.clientId,
@@ -611,6 +617,17 @@ export const apiAdministrationSettingsRepository: AdministrationSettingsReposito
       getOutOfOfficePreview(),
       getSlaPolicy(),
     ])
+    if (integrations.some((integration) => integration.platform === "teams")) {
+      const modes = await browserApiTransport.request<ApiTeamsConversationSetting[]>({ method: "GET", path: "/api/v1/admin/teams-conversation-settings" })
+      for (const mode of modes) {
+        const integration = integrations.find((entry) => entry.id === mode.integrationId)
+        if (integration) { integration.conversationMode = mode.defaultMode; integration.conversationRevision = mode.revision }
+        for (const setting of mode.channels) {
+          const channel = channels.find((entry) => entry.id === setting.channelId)
+          if (channel) { channel.conversationSelection = setting.selection; channel.effectiveConversationMode = setting.effectiveMode; channel.conversationRevision = mode.revision }
+        }
+      }
+    }
     return {
       general: organization.general,
       rolePermissions: organization.rolePermissions,

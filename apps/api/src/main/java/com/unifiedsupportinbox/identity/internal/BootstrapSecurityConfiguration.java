@@ -148,7 +148,7 @@ class BootstrapSecurityConfiguration {
                                 .hasAuthority(PermissionCatalog.MANAGE_USERS)
                         .requestMatchers(HttpMethod.GET, "/api/v1/admin/users").hasRole("ADMIN")
                         .requestMatchers("/api/v1/admin/customers/**").hasRole("ADMIN")
-                        .requestMatchers("/api/v1/admin/integrations/**", "/api/v1/admin/channels/**")
+                        .requestMatchers("/api/v1/admin/integrations/**", "/api/v1/admin/channels/**", "/api/v1/admin/teams-conversation-settings")
                                 .access(AuthorizationManagers.allOf(
                                         AuthorityAuthorizationManager.hasRole("ADMIN"),
                                         AuthorityAuthorizationManager.hasAuthority(PermissionCatalog.MANAGE_INTEGRATIONS)))

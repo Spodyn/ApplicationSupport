@@ -461,6 +461,10 @@ export function useAdministrationSettingsActions() {
       serviceRegistry.administrationSettings.configureChannel(id, customerId, ignored, groupingStrategy),
     onSuccess: invalidate,
   })
+  const setTeamsConversationMode = useMutation({
+    mutationFn: (input: Parameters<typeof serviceRegistry.administrationSettings.setTeamsConversationMode>[0]) => serviceRegistry.administrationSettings.setTeamsConversationMode(input),
+    onSuccess: invalidate,
+  })
   const saveCustomer = useMutation({
     mutationFn: ({ id, name, externalRef }: { id?: string; name: string; externalRef?: string }) =>
       serviceRegistry.administrationSettings.saveCustomer({ name, externalRef }, id),
@@ -489,6 +493,7 @@ export function useAdministrationSettingsActions() {
     retryTeamsAttachments,
     setAutomaticDiscovery,
     configureChannel,
+    setTeamsConversationMode,
     saveCustomer,
     deactivateCustomer,
     toggleNotification,

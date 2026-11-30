@@ -45,6 +45,7 @@ export interface CredentialActionToken {
 }
 
 export interface AdministrationSettingsRepository {
+  setTeamsConversationMode(input: { integrationId?: string; channelId?: string; mode: import("@/lib/domain/administration").TeamsConversationSelection; revision: number }): Promise<void>
   getProviderSetup(): Promise<import("@/lib/domain/administration").ProviderRuntimeSetup[]>
   setAutomaticDiscovery(id: string, automatic: boolean): Promise<void>
   getResync(id: string): Promise<import("@/lib/domain/administration").IntegrationResyncView>
@@ -217,6 +218,22 @@ export const mockAdministrationUserRepository: AdministrationUserRepository = {
 
 const mockResync = new Map<string, import("@/lib/domain/administration").IntegrationResyncSettings>()
 export const mockAdministrationSettingsRepository: AdministrationSettingsRepository = {
+  async setTeamsConversationMode(input) {
+    requireCurrentAdministrationPermission("manage_integrations")
+    const integration = settingsState.integrations.find((i) => i.id === input.integrationId || input.channelId && settingsState.channels.find((c) => c.id === input.channelId)?.platform === i.platform)
+    if (!integration || integration.platform !== "teams") throw new Error("Teams integration was not found.")
+    if ((integration.conversationRevision ?? 0) !== input.revision) throw new Error(t("Ustawienia konwersacji uległy zmianie. Odśwież i spróbuj ponownie."))
+    if (input.channelId) {
+      const channel = settingsState.channels.find((c) => c.id === input.channelId)
+      if (!channel) throw new Error("Teams channel was not found.")
+      channel.conversationSelection = input.mode
+    } else if (input.mode !== "INHERIT") integration.conversationMode = input.mode
+    integration.conversationRevision = input.revision + 1
+    for (const channel of settingsState.channels.filter((c) => c.platform === "teams")) {
+      channel.effectiveConversationMode = channel.conversationSelection && channel.conversationSelection !== "INHERIT" ? channel.conversationSelection : integration.conversationMode ?? "THREAD_BASED"
+      channel.conversationRevision = integration.conversationRevision
+    }
+  },
   async getProviderSetup() { return ["slack", "teams"].map((platform) => ({ platform: platform as "slack" | "teams", callbackUrl: `https://example.invalid/api/v1/${platform === "slack" ? "providers/slack/events" : "provider-callbacks/teams"}`, botConfigured: false })) },
   async setAutomaticDiscovery(id, automatic) { requireCurrentAdministrationPermission("manage_integrations"); const integration = settingsState.integrations.find((i) => i.id === id); if (integration) integration.automaticDiscovery = automatic },
   async getResync(id) { return { settings: mockResync.get(id) ?? { enabled: false, automatic: false, intervalMinutes: 30, lookbackMinutes: 2880 }, runs: [] } },

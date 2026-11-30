@@ -732,7 +732,17 @@
     "Nowe kanały standardowe otrzymają tego klienta. Indywidualne ustawienia istniejących kanałów zostaną zachowane.": "New standard channels will use this customer. Existing channel settings will be preserved.",
     "Zaawansowane": "Advanced",
     "Opcjonalnie: inna referencja magazynu serwera. Puste pole zachowuje istniejącą lub domyślną konfigurację.": "Optional: another server secret reference. Leave blank to retain the existing or default configuration.",
-    "Brakuje konfiguracji bota na VPS. Możesz zapisać połączenie i dokończyć konfigurację serwera przed testem i włączeniem integracji.": "Bot configuration is missing on the VPS. You can save the connection and finish server setup before testing and enabling it."
+    "Brakuje konfiguracji bota na VPS. Możesz zapisać połączenie i dokończyć konfigurację serwera przed testem i włączeniem integracji.": "Bot configuration is missing on the VPS. You can save the connection and finish server setup before testing and enabling it.",
+    "Domyślny tryb konwersacji": "Default conversation mode",
+    "Tryb konwersacji": "Conversation mode",
+    "Wątki": "Thread-based",
+    "Cały kanał": "Channel-based",
+    "Dziedzicz ustawienia integracji": "Inherit integration settings",
+    "Efektywny tryb": "Effective mode",
+    "Jeden aktywny Case na kanał. Odpowiedzi supportu są nowymi wiadomościami na kanale.": "One active Case per channel. Support replies are new top-level channel messages.",
+    "Każdy główny post tworzy osobny Case. Odpowiedzi supportu trafiają do jego wątku.": "Each new root post creates a separate Case. Support replies stay in its thread.",
+    "Nie udało się zapisać trybu konwersacji.": "Could not save conversation mode.",
+    "Ustawienia konwersacji uległy zmianie. Odśwież i spróbuj ponownie.": "Conversation settings changed. Refresh and try again."
   },
   "statistics": {
     "Odsetek spraw z pierwszą odpowiedzią w terminie wśród spraw z rozstrzygniętym wynikiem SLA pierwszej odpowiedzi.": "Share of Cases with an on-time first response among Cases with a measured first-response outcome.",
@@ -986,7 +996,10 @@
     "Pobierz oryginał": "Download original",
     "Podgląd obrazu jest niedostępny.": "Image preview is unavailable.",
     "Brakujące uprawnienie Slacka: {{scope}}": "Missing Slack scope: {{scope}}",
-    "Typ pliku nie zgadza się z jego zawartością.": "The file type does not match its contents."
+    "Typ pliku nie zgadza się z jego zawartością.": "The file type does not match its contents.",
+    "Kanał ma kilka aktywnych zgłoszeń. Rozwiąż je przed zmianą trybu konwersacji.": "The channel has multiple active Cases. Resolve them before changing conversation mode.",
+    "Rozwiąż aktywne zgłoszenie kanału przed przejściem na tryb wątków.": "Resolve the active channel Case before switching to thread-based mode.",
+    "Zakończ oczekujące wysyłki wiadomości przed zmianą trybu konwersacji.": "Complete pending message deliveries before changing conversation mode."
   },
   "inboxPreferences": {
     "Preferencje skrzynki": "Inbox preferences",

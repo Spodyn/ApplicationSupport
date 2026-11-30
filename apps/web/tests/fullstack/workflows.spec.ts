@@ -1935,13 +1935,72 @@ for (const visibility of ['public', 'private'] as const) {
   })
 }
 
-for (const provider of ['Slack', 'Teams'] as const) {
+test('Teams channel mode keeps distinct roots in one Case, sends channel posts, persists settings and synchronizes another session', async ({page,browser,baseURL}) => {
+  await login(page,undefined,true)
+  const marker='Channel mode '+randomUUID().slice(0,8)
+  const created=await page.request.post('/__test/teams-mutation-fixture',{data:{marker}})
+  expect(created.status()).toBe(200)
+  const fixture=await created.json() as {caseId:string;channelId:string;integrationId:string;channel:string}
+  const path='/api/v1/cases/'+fixture.caseId
+  const peerContext=await browser.newContext({baseURL}),peer=await peerContext.newPage()
+  const frames:string[]=[]
+  peer.on('websocket',socket=>socket.on('framereceived',frame=>frames.push(String(frame.payload))))
+  try {
+    await page.goto('/settings');await page.getByRole('tab',{name:'Channels',exact:true}).click()
+    const row=page.getByRole('row').filter({hasText:marker})
+    await row.getByRole('combobox',{name:'Conversation mode'}).click()
+    await page.getByRole('option',{name:'Channel-based',exact:true}).click()
+    await expect(row).toContainText('Effective mode: Channel-based')
+    await page.reload();await page.getByRole('tab',{name:'Channels',exact:true}).click()
+    await expect(row.getByRole('combobox',{name:'Conversation mode'})).toContainText('Channel-based')
+    await page.goto('/cases?caseId='+fixture.caseId)
+    await page.getByRole('button',{name:'Claim',exact:true}).click()
+    await login(peer,undefined,true);await peer.goto('/cases?caseId='+fixture.caseId)
+    await expect.poll(()=>frames.some(f=>f.startsWith('CONNECTED'))).toBe(true)
+    for(let i=0;i<2;i++) {
+      const text=marker+' support '+i
+      await page.getByRole('textbox',{name:'Reply text'}).fill(text);await page.getByRole('button',{name:'Send',exact:true}).click()
+      await expect.poll(async()=>((await (await page.request.get(path+'/messages')).json()).items as Array<{body:string;deliveryStatus:string}>).find(m=>m.body===text)?.deliveryStatus).toBe('SENT')
+      await expect(peer.getByText(text,{exact:true})).toBeVisible({timeout:2000})
+      const observed=await (await page.request.get('/__test/observed')).json()
+      const post=observed.teamsPosts.find((p:{activity:{activity?:{text?:string}}})=>p.activity.activity?.text===text)
+      expect(post.path).toMatch(/\/v3\/conversations$/)
+      expect(post.activity.channelData.channel.id).toBe(fixture.channel)
+      expect(post.activity.activity.replyToId).toBeUndefined()
+    }
+    const before=await (await page.request.get(path)).json()
+    for(const thread of ['independent-root','independent-root','third-root']) {
+      const messageId=randomUUID()
+      const received=await page.request.post('/__test/teams-mode-inbound',{data:{caseId:fixture.caseId,messageId,thread,body:marker+' customer '+messageId}})
+      expect(received.status()).toBe(200);expect((await received.json()).caseId).toBe(fixture.caseId)
+      const duplicate=await page.request.post('/__test/teams-mode-inbound',{data:{caseId:fixture.caseId,messageId,thread,body:'duplicate'}})
+      expect((await duplicate.json()).created).toBe(false)
+    }
+    const after=await (await page.request.get(path)).json()
+    expect(after.owner).toEqual(before.owner)
+    expect(before.sla.firstResponseStartedAt).toEqual(expect.any(String))
+    expect(after.sla.firstResponseStartedAt).toEqual(before.sla.firstResponseStartedAt)
+    expect((await (await page.request.get('/api/v1/cases',{params:{search:marker}})).json()).items).toHaveLength(1)
+    expect((await command(page,'/api/v1/admin/cases/'+fixture.caseId+'/force-resolve',{resolutionCategory:'OTHER'})).status()).toBe(200)
+    const next=await page.request.post('/__test/teams-mode-inbound',{data:{caseId:fixture.caseId,messageId:randomUUID(),thread:'fresh-root',body:marker+' fresh generation'}})
+    const generation=await next.json();expect(generation.caseId).not.toBe(fixture.caseId)
+    expect((await (await page.request.get('/api/v1/cases/'+generation.caseId)).json()).relatedCase.id).toBe(fixture.caseId)
+    expect((await command(page,'/api/v1/admin/cases/'+generation.caseId+'/force-resolve',{resolutionCategory:'OTHER'})).status()).toBe(200)
+  } finally {
+    await peerContext.close()
+    if((await (await page.request.get(path)).json()).status!=='RESOLVED')expect((await command(page,'/api/v1/admin/cases/'+fixture.caseId+'/force-resolve',{resolutionCategory:'OTHER'})).status()).toBe(200)
+    expect((await page.request.delete('/__test/teams-mutation-fixture',{data:{caseId:fixture.caseId}})).status()).toBe(200)
+    await closeFixtureCases(page)
+  }
+})
+
+for (const provider of ['Slack', 'Teams', 'Teams channel'] as const) {
   test(`${provider} confirmed message mutations reach the controlled provider and another browser without changing SLA`, async ({page, browser, baseURL}, testInfo) => {
     await login(page, undefined, true)
     const marker = `Mutation ${provider} ${randomUUID().slice(0, 8)}`
     let teams: {caseId: string; channel: string; conversation: string} | undefined
-    if (provider === 'Teams') {
-      const response = await page.request.post('/__test/teams-mutation-fixture', {data: {marker}})
+    if (provider !== 'Slack') {
+      const response = await page.request.post('/__test/teams-mutation-fixture', {data: {marker,channelMode:provider === 'Teams channel'}})
       expect(response.status()).toBe(200)
       teams = await response.json()
     } else await inbound(page, marker)
@@ -1963,6 +2022,7 @@ for (const provider of ['Slack', 'Teams'] as const) {
       await page.getByRole('button', {name: 'Send', exact: true}).click()
       await expect.poll(async () => (await history()).find((m: {body: string}) => m.body === marker + ' original')?.deliveryStatus).toBe('SENT')
       const sent = (await history()).find((m: {body: string}) => m.body === marker + ' original')
+      if(provider === 'Teams channel') teams!.conversation = 'synthetic-conversation-' + sent.id
       expect(sent.mutation).toMatchObject({isAuthor: true, canEdit: true, canDelete: true, revision: 0})
       const snapshot = await (await page.request.get(path)).json()
       await login(second, undefined, true)

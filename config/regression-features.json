@@ -316,7 +316,8 @@
         "apps/web/tests/unit/inbox-api-adapter.test.ts",
         "apps/web/tests/e2e/application.spec.ts",
         "apps/web/tests/unit/settings-presentation.test.tsx",
-        "apps/api/src/test/java/com/unifiedsupportinbox/channel/internal/TeamsConversationConfigurationIntegrationTests.java"
+        "apps/api/src/test/java/com/unifiedsupportinbox/channel/internal/TeamsConversationConfigurationIntegrationTests.java",
+        "apps/web/tests/unit/teams-conversation-mode.test.tsx"
       ],
       "gap": "Live private/Connect membership acceptance external",
       "sources": [
@@ -400,6 +401,13 @@
           "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/channel/internal/TeamsConversationConfigurationIntegrationTests.java",
           "layer": "integration",
           "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/teams-conversation-mode.test.tsx",
+          "identifier": "apps/web/tests/unit/teams-conversation-mode.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
           "kind": "suite"
         }
       ],
