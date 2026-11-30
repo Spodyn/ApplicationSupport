@@ -183,6 +183,31 @@
   background: #08111f;
 }
 
+/* The accepted inbox has dark surfaces in both themes. Shared outline buttons
+   must not inherit light-theme card backgrounds with the inbox's pale text. */
+.bulk-case-toolbar [data-slot="button"] {
+  color: #f4f4f5;
+  background-color: #202d43;
+  border-color: #526179;
+}
+.bulk-case-toolbar [data-slot="button"]:enabled:hover {
+  color: #ffffff;
+  background-color: #2c3c56;
+}
+.bulk-case-toolbar [data-slot="button"]:focus-visible {
+  outline: 2px solid #c4b5fd;
+  outline-offset: 2px;
+}
+.bulk-case-toolbar [data-slot="button"]:enabled:active {
+  background-color: #354b6b;
+}
+.bulk-case-toolbar [data-slot="button"]:disabled {
+  color: #a6b0c1;
+  background-color: #151d32;
+  border-color: #38445b;
+  opacity: 1;
+}
+
 .cases-scrollbar {
   scrollbar-width: thin;
   scrollbar-color: rgba(148, 163, 184, 0.16) transparent;

@@ -480,7 +480,7 @@ function CaseWorkspace({
             <Button type="button" size="sm" variant="ghost" disabled={matching.isPending || records.length > MAX_BULK_SELECTION} aria-describedby="bulk-selection-limit" onClick={() => setSelection({ scope, ids: records.map((item) => item.id) })}>
               {t("Zaznacz widoczne (")}{records.length})
             </Button>
-            <Button type="button" size="sm" variant="ghost" disabled={matching.isPending} onClick={selectAllMatching}>
+            <Button type="button" size="sm" variant="ghost" disabled={matching.isPending} aria-busy={matching.isPending} onClick={selectAllMatching}>
               {matching.isPending ? t("Wczytywanie…") : t("Zaznacz wszystkie pasujące (do 1000)")}
             </Button>
             {(records.length > MAX_BULK_SELECTION || selectionIds.length >= MAX_BULK_SELECTION) && <p id="bulk-selection-limit" role="status" className="w-full text-[#b9c2d0]">{t("Limit zaznaczenia: 1000 spraw. Usuń zaznaczenie lub zawęź filtry.")}</p>}
