@@ -892,9 +892,12 @@
       "feature": "Ignore votes",
       "status": "IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "Threshold two; immutable vote snapshot; reset history; lifetime Claim/Reply ban",
+      "expected": "Threshold two; immutable weight; active-vote replay success without duplicate effects; server voting availability; reset history; lifetime Claim/Reply ban",
       "tests": [
-        "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseWorkflowTransactionsIntegrationTests.java"
+        "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseWorkflowTransactionsIntegrationTests.java",
+        "apps/web/tests/unit/inbox-api-adapter.test.ts",
+        "apps/web/tests/e2e/application.spec.ts",
+        "apps/web/tests/fullstack/workflows.spec.ts"
       ],
       "gap": "Existing PostgreSQL invariants retained",
       "sources": [
@@ -909,11 +912,11 @@
         },
         "negative": {
           "id": "IGNORE-NEGATIVE",
-          "expected": "Lifetime claim restriction and duplicate vote rejection"
+          "expected": "Inactive actor/CSRF/lifetime Claim denial; different payload on same idempotency key conflicts; duplicate vote is successful without increment"
         },
         "boundary": {
           "id": "IGNORE-BOUNDARY",
-          "expected": "Concurrent threshold, terminal state and successor"
+          "expected": "Concurrent same and different voters, terminal retry, weight snapshot and vote reset"
         }
       },
       "testIdentifiers": [
@@ -922,6 +925,27 @@
           "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseWorkflowTransactionsIntegrationTests.java",
           "layer": "integration",
           "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/inbox-api-adapter.test.ts",
+          "identifier": "apps/web/tests/unit/inbox-api-adapter.test.ts",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "apps/web/tests/e2e/application.spec.ts",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/fullstack/workflows.spec.ts",
+          "identifier": "apps/web/tests/fullstack/workflows.spec.ts",
+          "layer": "fullstack",
+          "ci": "fullstack",
           "kind": "suite"
         }
       ],
@@ -939,12 +963,16 @@
       "feature": "Personal Snooze",
       "status": "IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "No CaseStatus expansion; per-user due/cancel/wakeup cleanup; viewer-scoped history and due/cancel/wake timestamps",
+      "expected": "No CaseStatus expansion; per-user due/cancel/wakeup cleanup; viewer-scoped history and due/cancel/wake timestamps; 1-minute server-anchored presets and exact custom boundaries",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/readstate/internal/CaseSnoozeIntegrationTests.java",
-        "apps/web/tests/fullstack/workflows.spec.ts"
+        "apps/web/tests/fullstack/workflows.spec.ts",
+        "apps/web/tests/unit/snooze-options.test.tsx",
+        "apps/web/tests/unit/inbox-api-adapter.test.ts",
+        "apps/web/tests/e2e/application.spec.ts",
+        "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseTransitionPolicyTests.java"
       ],
-      "gap": "Controlled-clock duration/replay, personal cancel and due worker covered; live push delivery remains separate",
+      "gap": "Controlled-clock minute boundaries/replay/restart, bounded concurrent worker batches, PL/EN browser validation and real scheduled outbox/realtime expiry covered; live staging acceptance remains separate",
       "sources": [
         "docs/PRODUCT_CONTRACT.md",
         "apps/api/src/main/java/com/unifiedsupportinbox/readstate",
@@ -957,11 +985,11 @@
         },
         "negative": {
           "id": "SNOOZE-NEGATIVE",
-          "expected": "Other user cannot change personal state"
+          "expected": "Inactive viewers, terminal Cases, missing or ambiguous intent and durations outside 1 minute to 30 days fail without effects; other users personal state remains unchanged"
         },
         "boundary": {
           "id": "SNOOZE-BOUNDARY",
-          "expected": "DST, exact expiry, replay and scheduler deduplication"
+          "expected": "1 minute and 5 minutes, 30 days, second precision, calendar DST, exact expiry, restart/replay and concurrent bounded scheduler deduplication"
         }
       },
       "testIdentifiers": [
@@ -979,6 +1007,34 @@
           "ci": "fullstack",
           "scope": "Shared suite reference; feature-specific scenario coverage remains to be reviewed.",
           "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/snooze-options.test.tsx",
+          "identifier": "apps/web/tests/unit/snooze-options.test.tsx",
+          "kind": "suite",
+          "layer": "frontend",
+          "ci": "web"
+        },
+        {
+          "source": "apps/web/tests/unit/inbox-api-adapter.test.ts",
+          "identifier": "apps/web/tests/unit/inbox-api-adapter.test.ts",
+          "kind": "suite",
+          "layer": "frontend",
+          "ci": "web"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "apps/web/tests/e2e/application.spec.ts",
+          "kind": "suite",
+          "layer": "browser",
+          "ci": "web"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseTransitionPolicyTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseTransitionPolicyTests.java",
+          "kind": "suite",
+          "layer": "backend",
+          "ci": "backend"
         }
       ],
       "verification": {
@@ -2372,7 +2428,9 @@
         "scripts/tests/test_changed_coverage.py",
         "scripts/tests/owner_integration.test.mjs",
         "scripts/tests/test_maven_container_cache.py",
-        "apps/web/tests/fullstack/workflows.spec.ts"
+        "apps/web/tests/fullstack/workflows.spec.ts",
+        "scripts/tests/fullstack_suite.test.mjs",
+        "scripts/tests/test_ubuntu_container_archive.py"
       ],
       "gap": "Unattended merging stays disabled; production approval and branch-deletion retention remain protected",
       "sources": [
@@ -2392,7 +2450,7 @@
         },
         "boundary": {
           "id": "CI-BOUNDARY",
-          "expected": "Push/PR/merge-group parity and first-branch validation base"
+          "expected": "Push/PR/merge-group parity and first-branch validation base; exact full-stack shard union, fresh-stack repetitions, preserved batch reports and fail-closed teardown/results"
         }
       },
       "testIdentifiers": [
@@ -2465,6 +2523,20 @@
           "kind": "suite",
           "layer": "fullstack",
           "ci": "fullstack"
+        },
+        {
+          "source": "scripts/tests/fullstack_suite.test.mjs",
+          "identifier": "scripts/tests/fullstack_suite.test.mjs",
+          "layer": "configuration",
+          "ci": "configuration",
+          "kind": "suite"
+        },
+        {
+          "source": "scripts/tests/test_ubuntu_container_archive.py",
+          "identifier": "scripts/tests/test_ubuntu_container_archive.py",
+          "layer": "configuration",
+          "ci": "configuration",
+          "kind": "suite"
         }
       ],
       "verification": {

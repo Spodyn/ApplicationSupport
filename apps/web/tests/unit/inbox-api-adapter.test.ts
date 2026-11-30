@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest"
-import type { ApiTransport, ApiTransportRequest, CaseMessage } from "@usi/api-client/generated"
+import type { ApiTransport, ApiTransportRequest, CaseMessage, CaseDetail } from "@usi/api-client/generated"
 import { ApiHttpError } from "@/lib/services/api/http-transport"
 import { InboxConflictError } from "@/lib/services/inbox"
-import { createApiInboxRepository, mapCaseMessage } from "@/lib/services/api/inbox-adapter"
+import { createApiInboxRepository, mapCaseMessage, mapCaseDetail } from "@/lib/services/api/inbox-adapter"
 
 const caseId = "01a10d64-2d99-7627-813d-2bad1ab9ab55"
 const messageId = "01a10d64-2da1-7555-a8cf-a27e56abbc35"
@@ -16,7 +16,7 @@ const listItem = {
   ignoreScore: 0, waitingUntil: null, createdAt: "2026-10-05T10:00:00Z",
   updatedAt: "2026-10-05T10:00:00Z", lastActivityAt: "2026-10-05T10:00:00Z",
 }
-const detail = {
+const detail: CaseDetail = {
   id: caseId, reference: listItem.reference, status: "NEW",
   customer: { id: "customer", name: listItem.customerName, externalRef: "slack-test" },
   owner: { id: null, displayName: null },
@@ -71,6 +71,13 @@ function fixture() {
 }
 
 describe("real inbox API adapter", () => {
+  it("maps the server active Ignore vote without confusing lifetime restrictions and current voting", () => {
+    const input = { ...detail, status: "PARTIALLY_IGNORED" as const, ignoreScore: 1, currentUserHasActiveIgnoreVote: true, availableActions: ["MARK_READ", "SNOOZE"] }
+    expect(mapCaseDetail(input)).toMatchObject({ currentUserHasActiveIgnoreVote: true, availableActions: ["MARK_READ", "SNOOZE"] })
+    expect(mapCaseDetail({ ...input, currentUserHasActiveIgnoreVote: false, availableActions: ["IGNORE"] }))
+      .toMatchObject({ currentUserHasActiveIgnoreVote: false, availableActions: ["IGNORE"] })
+    expect(mapCaseDetail(detail).currentUserHasActiveIgnoreVote).toBe(false)
+  })
   it.each([
     ["SLACK", " support ", "#support"], ["SLACK", "#support", "#support"],
     ["TEAMS", "support-test", "support-test"], ["TELEGRAM", "Group / Topic", "Group / Topic"],
@@ -229,6 +236,13 @@ describe("real inbox API adapter", () => {
     const failure = new ApiHttpError(503)
     const repository = createApiInboxRepository({ request: vi.fn().mockRejectedValue(failure) } as ApiTransport)
     await expect(repository.list()).rejects.toBe(failure)
+  })
+
+  it("sends short Snooze presets as server-relative durations without a rounded client deadline", async () => {
+    const { repository, requests } = fixture()
+    await repository.snooze(caseId, { durationMinutes: 1 })
+    expect(requests[0]).toMatchObject({ method: "POST", body: { durationMinutes: 1 } })
+    expect(requests[0].body).not.toHaveProperty("until")
   })
 
   it("maps only the stable already-claimed conflict", async () => {

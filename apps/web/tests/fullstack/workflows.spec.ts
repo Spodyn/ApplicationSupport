@@ -73,6 +73,56 @@ test('Business hours All day persists exact midnight through the real UI, API an
   }
 })
 
+test('Ignore retries are idempotent while current votes and a second voter synchronize across browsers', async ({page, browser, baseURL}) => {
+  await login(page, undefined, true)
+  const me = await (await page.request.get('/api/v1/auth/me')).json()
+  const agent = await testAccount(page)
+  const contexts = await Promise.all([browser.newContext({baseURL}), browser.newContext({baseURL})])
+  const [mirror, other] = await Promise.all(contexts.map(context => context.newPage()))
+  const frames: string[] = []
+  mirror.on('websocket', socket => socket.on('framereceived', frame => frames.push(String(frame.payload))))
+  try {
+    await login(mirror, me.email, true)
+    await login(other, agent.email, true)
+    const marker = 'Ignore replay ' + randomUUID().slice(0, 8)
+    await inbound(page, marker)
+    const tile = page.locator('button[data-case-id]').filter({hasText: marker})
+    await expect(tile).toBeVisible()
+    const id = (await tile.getAttribute('data-case-id'))!
+    const path = '/api/v1/cases/' + id
+    await Promise.all([page, mirror, other].map(tab => tab.goto('/cases?caseId=' + id)))
+    await expect.poll(() => frames.some(frame => frame.startsWith('CONNECTED'))).toBe(true)
+    await expect(other.getByRole('button', {name: 'Ignore 0/2', exact: true})).toBeEnabled()
+    await page.getByRole('button', {name: 'Ignore 0/2', exact: true}).click()
+    await page.getByRole('button', {name: 'Confirm', exact: true}).click()
+    await expect(mirror.getByRole('button', {name: 'Vote recorded 1/2', exact: true})).toBeDisabled({timeout: 2_000})
+    await expect(other.getByRole('button', {name: 'Ignore 1/2', exact: true})).toBeEnabled()
+    const before = await (await page.request.get(path)).json()
+    const history = (await (await page.request.get(path + '/activity')).json()).items
+    const results = await Promise.all([command(page, path + '/ignore', {}), command(page, path + '/ignore', {})])
+    for (const result of results) {
+      expect(result.status()).toBe(200)
+      expect(await result.json()).toMatchObject({status: 'PARTIALLY_IGNORED', ignoreScore: 1, version: before.version})
+    }
+    expect((await (await page.request.get(path + '/activity')).json()).items).toEqual(history)
+    expect((await command(page, path + '/claim', undefined)).status()).toBe(409)
+    expect((await page.request.post(path + '/ignore', {data: {}})).status()).toBe(403)
+    await mirror.reload()
+    await expect(mirror.getByRole('button', {name: 'Vote recorded 1/2', exact: true})).toBeDisabled()
+    expect((await command(other, path + '/ignore', {})).status()).toBe(200)
+    await expect(mirror.getByRole('button', {name: 'Vote recorded 2/2', exact: true})).toBeDisabled({timeout: 2_000})
+    await expect(other.getByRole('button', {name: 'Vote recorded 2/2', exact: true})).toBeDisabled()
+    const terminal = await (await page.request.get(path)).json()
+    expect(terminal).toMatchObject({status: 'IGNORED', ignoreScore: 2, version: before.version + 1})
+    expect((await command(page, path + '/ignore', {})).status()).toBe(200)
+    expect((await (await page.request.get(path)).json()).version).toBe(terminal.version)
+    expect((await (await page.request.get(path + '/activity')).json()).items.filter((item: {action: string}) => item.action === 'CASE_IGNORE')).toHaveLength(2)
+    expect(frames.some(frame => frame.includes('case.updated'))).toBe(true)
+  } finally {
+    await Promise.all(contexts.map(context => context.close()))
+  }
+})
+
 test('inbox preferences synchronize across sessions while inactive-platform counters and Case drafts stay scoped', async ({page, browser, baseURL}, testInfo) => {
   await login(page, undefined, true)
   const me = await (await page.request.get('/api/v1/auth/me')).json()
@@ -1322,12 +1372,15 @@ test('Snooze history is personal and timezone-aware while SLA follows workflow',
     const slaOf = async () => (await (await a.request.get(path)).json()).sla
     const slaBefore = await slaOf()
     await panel(a).getByRole('button', {name: 'Odłóż', exact: true}).click()
-    await a.getByRole('dialog').getByRole('button', {name: '1h', exact: true}).click()
+    const requestedAt = Date.now()
+    await a.getByRole('dialog').getByRole('button', {name: '1 minuta', exact: true}).click()
     await a.getByRole('dialog').getByRole('button', {name: 'Zatwierdź'}).click()
     const localTime = panel(a).locator('[data-active-snooze] time')
     const mirrorTime = panel(mirror).locator('[data-active-snooze] time')
-    await expect(localTime).toContainText(/Odłożono do .* · (1 godz|[56][0-9] min)/)
+    await expect(localTime).toContainText(/Odłożono do .* · 1 min/)
     const deadline = (await localTime.getAttribute('datetime'))!
+    expect(Date.parse(deadline)).toBeGreaterThanOrEqual(requestedAt + 60_000)
+    expect(Date.parse(deadline)).toBeLessThanOrEqual(Date.now() + 60_000)
     await expect(mirrorTime).toHaveAttribute('datetime', deadline)
     const expected = await mirror.evaluate(value => new Intl.DateTimeFormat('en-GB', {
       dateStyle: 'short', timeStyle: 'short',
@@ -1336,10 +1389,29 @@ test('Snooze history is personal and timezone-aware while SLA follows workflow',
     await expect(panel(other).locator('[data-active-snooze]')).toHaveCount(0)
     expect(await slaOf()).toEqual(slaBefore)
     expect(await activity(other)).toEqual([])
+
+    // Reload retains the durable short deadline. Only this synthetic fixture's
+    // clock is advanced; the real scheduler/outbox/STOMP/UI chain wakes it.
+    await a.reload()
+    await expect(localTime).toHaveAttribute('datetime', deadline)
+    expect((await a.request.post('/__test/expire-snooze', {data: {caseId: id, userId: admin.userId}})).status()).toBe(200)
+    await expect(localTime).toHaveCount(0, {timeout: 5_000})
+    await expect(mirrorTime).toHaveCount(0, {timeout: 5_000})
+    await expect.poll(async () => (await activity(a)).map((item: {action: string}) => item.action))
+      .toEqual(['CASE_SNOOZE_DUE', 'CASE_SNOOZE'])
+    expect(await slaOf()).toEqual(slaBefore)
+    expect(await activity(other)).toEqual([])
+    for (const invalid of [{}, {durationMinutes: 0}, {durationMinutes: 43_201},
+      {durationMinutes: 1, until: new Date(Date.now() + 60_000).toISOString()},
+      {until: new Date(Date.now() + 59_000).toISOString()}]) {
+      expect((await command(a, `${path}/snooze`, invalid)).status()).toBe(400)
+    }
+    expect((await command(a, `${path}/snooze`, {durationMinutes: 5})).status()).toBe(200)
+    await expect(mirrorTime).toBeVisible()
     await panel(a).getByRole('button', {name: 'Anuluj odłożenie'}).click()
     await expect(mirrorTime).toHaveCount(0)
     await expect.poll(async () => (await activity(a)).map((item: {action: string}) => item.action))
-      .toEqual(['CASE_SNOOZE_CANCELLED', 'CASE_SNOOZE'])
+      .toEqual(['CASE_SNOOZE_CANCELLED', 'CASE_SNOOZE', 'CASE_SNOOZE_DUE', 'CASE_SNOOZE'])
     expect(await activity(other)).toEqual([])
 
     expect((await command(a, `${path}/claim`, undefined)).status()).toBe(200)

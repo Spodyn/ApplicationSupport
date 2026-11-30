@@ -101,7 +101,7 @@ RESOLVED/IGNORED are immutable. The first later customer message for the same pr
 
 ## 13. Personal Snooze
 
-Snooze is per-user, not a workflow status. Any active user who can view a nonterminal Case may Snooze it for 5 minutes to 30 days. Snooze marks the Case read for that user but changes neither owner/status nor SLA.
+Snooze is per-user, not a workflow status. Any active user who can view a nonterminal Case may Snooze it for 1 minute to 30 days. Snooze marks the Case read for that user but changes neither owner/status nor SLA.
 
 It ends when due, manually canceled, on a new customer message, terminal closure, or a new Claim that makes the reminder stale.
 

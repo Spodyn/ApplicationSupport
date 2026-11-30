@@ -630,6 +630,7 @@ export type CaseDetail = {
   "resolutionWallSeconds"?: number | null
   "resolutionWorkingSeconds"?: number | null
   "operationalDeadline"?: CaseOperationalDeadline | null
+  "currentUserHasActiveIgnoreVote"?: boolean
 }
 
 export type CaseFilterOption = {
@@ -1155,6 +1156,8 @@ export type SendMessageResponse = {
 
 export type SnoozeRequest = {
   "until": string
+} | {
+  "durationMinutes": number
 }
 
 export type SnoozeResponse = {

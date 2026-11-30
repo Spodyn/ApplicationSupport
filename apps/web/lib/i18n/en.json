@@ -253,6 +253,14 @@
     "Message mutation awaiting confirmation": "Message mutation awaiting confirmation",
     "Ta wiadomość nie ma edytowalnego zasobu tekstowego.": "This message has no editable text resource.",
     "Wybierz integrację": "Choose an integration",
+    "1 minuta": "1 minute",
+    "5 minut": "5 minutes",
+    "15 minut": "15 minutes",
+    "30 minut": "30 minutes",
+    "W przyszłym tygodniu": "Next week",
+    "Własna data i godzina": "Custom date and time",
+    "Czas odłożenia": "Snooze duration",
+    "Odłożenie musi trwać od 1 minuty do 30 dni.": "Snooze must last from 1 minute to 30 days.",
     "Ustaw wszystkie dni na Cały dzień (24/7)": "Set all days to All day (24/7)",
     "Tryb dnia": "Day mode",
     "{{value0}}: tryb dnia": "{{value0}}: day mode",
@@ -475,7 +483,8 @@
     "Ponów załączniki Teams": "Retry Teams attachments",
     "Zaplanowano ponowienie transferu plików Teams.": "Teams file transfer retries have been scheduled.",
     "Liczba zadań: {{count}}": "Scheduled jobs: {{count}}",
-    "Nie udało się ponowić załączników Teams.": "Could not retry Teams attachments."
+    "Nie udało się ponowić załączników Teams.": "Could not retry Teams attachments.",
+    "Głos oddany": "Vote recorded"
   },
   "settings": {
     "Ogólne": "General",
