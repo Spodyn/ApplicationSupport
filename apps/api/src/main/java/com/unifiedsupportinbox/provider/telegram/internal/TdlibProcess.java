@@ -36,7 +36,12 @@ final class TdlibProcess implements AutoCloseable {
         this.listener = listener;
         var builder = new ProcessBuilder(python.toString(), "-I", bridge.toString(), library.toString(), session.toString());
         builder.environment().clear();
-        if (System.getenv("SystemRoot") != null) builder.environment().put("SystemRoot", System.getenv("SystemRoot"));
+        if (System.getProperty("os.name").startsWith("Windows")) {
+            for (String name : new String[]{"SystemRoot", "SystemDrive", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP"}) {
+                String value = System.getenv(name);
+                if (value != null) builder.environment().put(name, value);
+            }
+        }
         builder.redirectError(ProcessBuilder.Redirect.DISCARD);
         try {
             process = builder.start();
