@@ -56,7 +56,16 @@ for (const theme of ["light", "dark"]) {
     const gate = new Promise<void>(resolve => { release = resolve })
     await page.goto("/cases")
     await expect(page.locator("html")).toHaveClass(theme === "dark" ? /dark/ : /light/)
-    await page.getByRole("button", {name: "Bulk Actions", exact: true}).click()
+    const toggle = page.getByRole("button", {name: "Bulk Actions", exact: true})
+    // The header toggle must stay readable while hovered, both off and pressed.
+    for (const pressed of ["false", "true"]) {
+      await expect(toggle).toHaveAttribute("aria-pressed", pressed)
+      await toggle.hover()
+      // Measure the settled hover colors, not a frame of the color transition.
+      await toggle.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)))
+      expect(await textContrast(toggle), `hovered toggle, pressed=${pressed}`).toBeGreaterThanOrEqual(4.5)
+      if (pressed === "false") await toggle.click()
+    }
     const toolbar = page.getByRole("group", {name: "Bulk Actions", exact: true})
     const resolve = toolbar.getByRole("button", {name: "Resolve", exact: true})
     await expect(resolve).toBeDisabled()
@@ -978,7 +987,17 @@ for (const english of [true, false]) {
     await expect.poll(()=>selection).toBe("THREAD_BASED")
     await page.reload();await page.getByRole("tab",{name:english?"Channels":"Kanały",exact:true}).click()
     await expect(override).toContainText(english?"Thread-based":"Wątki")
-    await override.click();await page.getByRole("option",{name:english?"Inherit integration settings":"Dziedzicz ustawienia integracji",exact:true}).click()
+    // The longest label must remain fully visible while the current value is short.
+    await override.click()
+    const inherit=page.getByRole("option",{name:english?"Inherit integration settings":"Dziedzicz ustawienia integracji",exact:true})
+    await expect(inherit).toBeVisible()
+    await inherit.evaluate(node=>Promise.all(node.closest('[data-slot="select-content"]')!.getAnimations().map(animation=>animation.finished)))
+    expect(await inherit.evaluate(option=>{
+      const popup=option.closest('[data-slot="select-content"]')!.getBoundingClientRect()
+      const text=document.createRange();text.selectNodeContents(option)
+      return Math.ceil(text.getBoundingClientRect().right-popup.right)
+    })).toBeLessThanOrEqual(0)
+    await inherit.click()
     await expect.poll(()=>selection).toBe("INHERIT")
     refuse=true
     await override.click();await page.getByRole("option",{name:english?"Channel-based":"Cały kanał",exact:true}).click()

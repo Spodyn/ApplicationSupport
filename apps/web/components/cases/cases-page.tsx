@@ -384,7 +384,7 @@ function CaseWorkspace({
               variant="outline"
               aria-pressed={bulkMode}
               onClick={toggleBulkMode}
-              className="ml-auto border-white/10 bg-[#111b29] text-[#d8dce4] aria-pressed:border-violet-500/60 aria-pressed:bg-violet-500/20"
+              className="ml-auto border-white/10 bg-[#111b29] text-[#d8dce4] hover:bg-[#202d43] hover:text-white aria-pressed:border-violet-500/60 aria-pressed:bg-violet-500/20 aria-pressed:hover:bg-violet-500/30"
             >
               <ListChecks />{t("Operacje zbiorcze")}
             </Button>

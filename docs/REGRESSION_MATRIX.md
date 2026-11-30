@@ -233,3 +233,10 @@ The scenario numbers match the owner’s maintenance request. This is a mapping 
 | 26 | Realtime for two browser sessions | `workflows.spec.ts` |
 | 27 | Data boundaries and denied access | `TeamsConversationIsolationIntegrationTests`, `TeamsTeamMembershipTests`, `ApiSurfaceIntegrationTests` |
 | 28 | Slack regression | Existing provider, recovery, mutation and full-stack Slack scenarios |
+
+## Hovered Bulk Actions toggle and Teams mode list width — 2026-11-30
+
+`BULK` / `CHANNELS`: staging acceptance on `7c3f0525` found two presentation defects. `application.spec.ts` first reproduced both:
+the hovered, pressed Bulk Actions header toggle measured 1.04:1 in the light theme, and the "Inherit integration settings" option
+overflowed its list by 35 px (English) / 66 px (Polish) while a shorter mode was selected. The same scenarios now require
+>=4.5:1 for the hovered toggle (off and pressed) in light and dark, and the complete option label inside the list.
