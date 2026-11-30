@@ -2372,7 +2372,8 @@
         "scripts/tests/test_changed_coverage.py",
         "scripts/tests/owner_integration.test.mjs",
         "scripts/tests/test_maven_container_cache.py",
-        "apps/web/tests/fullstack/workflows.spec.ts"
+        "apps/web/tests/fullstack/workflows.spec.ts",
+        "scripts/tests/fullstack_suite.test.mjs"
       ],
       "gap": "Unattended merging stays disabled; production approval and branch-deletion retention remain protected",
       "sources": [
@@ -2392,7 +2393,7 @@
         },
         "boundary": {
           "id": "CI-BOUNDARY",
-          "expected": "Push/PR/merge-group parity and first-branch validation base"
+          "expected": "Push/PR/merge-group parity and first-branch validation base; exact full-stack shard union, fresh-stack repetitions, preserved batch reports and fail-closed teardown/results"
         }
       },
       "testIdentifiers": [
@@ -2465,6 +2466,13 @@
           "kind": "suite",
           "layer": "fullstack",
           "ci": "fullstack"
+        },
+        {
+          "source": "scripts/tests/fullstack_suite.test.mjs",
+          "identifier": "scripts/tests/fullstack_suite.test.mjs",
+          "layer": "configuration",
+          "ci": "configuration",
+          "kind": "suite"
         }
       ],
       "verification": {
