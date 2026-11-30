@@ -260,7 +260,15 @@
     "W przyszłym tygodniu": "Next week",
     "Własna data i godzina": "Custom date and time",
     "Czas odłożenia": "Snooze duration",
-    "Odłożenie musi trwać od 1 minuty do 30 dni.": "Snooze must last from 1 minute to 30 days."
+    "Odłożenie musi trwać od 1 minuty do 30 dni.": "Snooze must last from 1 minute to 30 days.",
+    "Ustaw wszystkie dni na Cały dzień (24/7)": "Set all days to All day (24/7)",
+    "Tryb dnia": "Day mode",
+    "{{value0}}: tryb dnia": "{{value0}}: day mode",
+    "Własne godziny pracy": "Custom working hours",
+    "Cały dzień": "All day",
+    "{{value0}}: początek": "{{value0}}: start",
+    "{{value0}}: koniec": "{{value0}}: end",
+    "Zamknięte": "Closed"
   },
   "auth": {
     "Bezpieczna aktywacja konta": "Secure account activation",

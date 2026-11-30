@@ -1,5 +1,19 @@
 # Feature-to-regression traceability
 
+## Business hours All day
+
+Business hours All day adds `BusinessTimeCalculatorTests` (exact midnight,
+23/25-hour DST days, holidays and breaks), `BusinessHoursIntegrationTests`
+(actual PostgreSQL save/read, authorization, audit, invalid endpoints and
+overlap), `api-business-hours-adapter.test.ts` (roundtrip with breaks),
+`settings-presentation.test.tsx` (PL/EN 24/7 controls), two All day save/reload
+scenarios in `application.spec.ts`, and the All day real UI/API/PostgreSQL plus
+prospective FRT snapshot scenario in `workflows.spec.ts`. The latter restores
+the original schedule and exceptions. Tests belong to the existing mandatory
+backend/integration/web/fullstack jobs. Exact run evidence is separate from this
+mapping; live staging acceptance is not inferred. See the
+[compatibility and rollback procedure](BUSINESS_HOURS_ALL_DAY.md).
+
 ## Ignore command replay — 2026-11-29
 
 `IGNORE`: `CaseWorkflowTransactionsIntegrationTests` now executes actual Ignore commands against PostgreSQL for a new-key duplicate, terminal replay, concurrent same/different voters, immutable weight snapshot, vote reset, inactive-user rejection and unchanged key/payload conflicts. It asserts unchanged Case version, vote/audit/outbox counts for replay. Existing optimistic-lock tests remain. `inbox-api-adapter.test.ts` maps the server's active-vote flag independently of lifetime restrictions; `application.spec.ts` verifies disabled acknowledged voting and reload in EN/PL. `workflows.spec.ts` exercises real-stack CSRF, concurrent replay, threshold and multi-session realtime. [Evidence](IGNORE_REPLAY_VALIDATION.md).

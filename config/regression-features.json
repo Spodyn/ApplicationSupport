@@ -1215,7 +1215,10 @@
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/sla/internal/BusinessHoursIntegrationTests.java",
         "apps/web/tests/unit/api-business-hours-adapter.test.ts",
-        "apps/api/src/test/java/com/unifiedsupportinbox/sla/BusinessTimeCalculatorTests.java"
+        "apps/api/src/test/java/com/unifiedsupportinbox/sla/BusinessTimeCalculatorTests.java",
+        "apps/web/tests/unit/settings-presentation.test.tsx",
+        "apps/web/tests/e2e/application.spec.ts",
+        "apps/web/tests/fullstack/workflows.spec.ts"
       ],
       "gap": "Some settings UI work remains in separate draft PRs",
       "sources": [
@@ -1226,11 +1229,11 @@
       "scenarios": {
         "positive": {
           "id": "SCHEDULE-POSITIVE",
-          "expected": "Weekly split/overnight intervals and date exceptions"
+          "expected": "Weekly split/overnight intervals and date exceptions; All day per weekday and seven-day 24/7 save/reload, with optional break"
         },
         "negative": {
           "id": "SCHEDULE-NEGATIVE",
-          "expected": "Overlapping invalid schedules and permission denial"
+          "expected": "Overlapping invalid schedules and permission denial; 24:00 start and 24:01 end rejected, full-day overlap rejected"
         },
         "boundary": {
           "id": "SCHEDULE-BOUNDARY",
@@ -1258,6 +1261,27 @@
           "layer": "backend",
           "ci": "backend",
           "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/settings-presentation.test.tsx",
+          "identifier": "offers Closed, Custom and All day and can configure all seven days in %s",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "test"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "business hours preserves All day, Closed and Custom across save and reload in",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "test"
+        },
+        {
+          "source": "apps/web/tests/fullstack/workflows.spec.ts",
+          "identifier": "Business hours All day persists exact midnight through the real UI, API and PostgreSQL",
+          "layer": "fullstack",
+          "ci": "fullstack",
+          "kind": "test"
         }
       ],
       "verification": {

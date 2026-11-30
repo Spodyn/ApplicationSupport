@@ -13,7 +13,7 @@ cannot represent 24:00. Calculations resolve that exclusive end to the next loca
 date's start of day, preserving the last minute, timezone/DST and exception
 precedence. Existing times and historical snapshots keep their meaning.
 
-This first stage only adds compatible readers. The administration write validator
+The first stage only adds compatible readers. The administration write validator
 and UI continue to reject/not offer `24:00`. Deploy this stage before enabling
 All day. The subsequent feature release can safely roll back to this reader
 release while keeping full-day schedules and Case snapshots. Rolling back to an
@@ -36,6 +36,43 @@ new calculator tests first failed twice on the previous `24:00` parser. No
 assertions or security controls were removed. Full eight-job push/PR CI must
 still qualify the exact published revision; these scoped checks are not a CI
 substitute.
+
+## All day feature stage
+
+Settings → Business hours offers Closed, Custom working hours and All day for
+each weekday, plus Set all days to All day (24/7). All day preserves the existing
+break control; the 24/7 shortcut explicitly removes breaks from all seven days.
+Saving uses the existing schedule API, permission and audit path. All day writes
+`00:00–24:00`; custom ranges may also end at `24:00`. Starts must remain between
+00:00 and 23:59, ends between 00:00 and 24:00, and weekly ranges cannot overlap.
+Date-specific CLOSED/OPEN/OVERRIDE behavior and schedule snapshots remain
+authoritative. An entirely closed weekly schedule is still rejected.
+
+Existing schedules require no migration. Configuration changes apply to new
+Cases, preserving their snapshotted SLA policy/schedule and historical metrics.
+Support replies and elapsed customer follow-up semantics are unchanged. OOO
+uses the same business-time calculator and is suppressed while support is open.
+
+The feature release requires the exact-midnight compatibility stage as its
+deployed predecessor and rollback floor. Rollback to that image keeps native
+PostgreSQL values and Case snapshots readable. Never roll back below that floor
+after enabling full-day intervals, and never rewrite historical deadlines.
+
+Additional regressions cover PL/EN component controls, adapter roundtrips with
+breaks, browser save/reload, real full-stack UI/API/PostgreSQL persistence and
+restoration, authorization, invalid endpoints, overlap, audit and date exceptions.
+The full-stack scenario also creates a Case under 24/7, checks its FRT, changes
+the current weekly calendar, delivers a support reply and customer follow-up,
+then checks NRT, the retained owner and unchanged first-response history against
+the original full-day snapshot.
+
+Local feature evidence: 349 backend tests plus packaging, 8 focused actual
+PostgreSQL integration tests, 157 frontend tests, lint, strict TypeScript,
+production build, 72 isolated browser scenarios, OpenAPI generation/lint/client
+checks and additive compatibility passed. Scoped V8 coverage remains 87.05%
+lines, 84.90% statements, 83.87% functions and 84.84% branches; it is not whole-app
+coverage. npm audit reported no known vulnerabilities. Complete exact-HEAD CI
+and deployment outcomes remain the integration gate.
 
 Live staging configuration and SLA acceptance are separate; no live settings
 were changed during implementation. Exact CI and deployment evidence belongs to

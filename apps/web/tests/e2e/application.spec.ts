@@ -941,6 +941,48 @@ const smokeRoutes = [
   { path: "/settings", heading: "Ustawienia" },
 ] as const
 
+for (const english of [true, false]) {
+  test(`business hours preserves All day, Closed and Custom across save and reload in ${english ? "English" : "Polish"}`, async ({page}) => {
+    await preparePage(page, true, {english})
+    await prepareSettingsApi(page)
+    let schedule = {id: "schedule", timezone: "Europe/Warsaw", active: true,
+      intervals: [1, 2, 3, 4, 5].map(dayOfWeek => ({dayOfWeek, start: "09:00", end: "17:00"})),
+      exceptions: [], updatedBy: authenticatedSession.id, updatedAt: "2026-11-29T00:00:00Z"}
+    await page.route("**/api/v1/admin/business-hours{,/exceptions}", async route => {
+      if (route.request().method() === "PUT" && !route.request().url().endsWith("/exceptions")) {
+        schedule = {...schedule, ...route.request().postDataJSON()}
+      }
+      await route.fulfill({json: schedule})
+    })
+    await page.goto("/settings")
+    await page.getByRole("tab", {name: english ? "Business hours" : "Godziny pracy"}).click()
+    const monday = page.getByRole("combobox", {name: english ? "Monday: day mode" : "Poniedziałek: tryb dnia"})
+    await expect(monday).toContainText(english ? "Custom working hours" : "Własne godziny pracy")
+    await page.getByRole("button", {name: english ? "Set all days to All day (24/7)" : "Ustaw wszystkie dni na Cały dzień (24/7)"}).click()
+    await page.getByRole("button", {name: english ? "Save changes" : "Zapisz zmiany", exact: true}).click()
+    await expect.poll(() => schedule.intervals).toEqual([1, 2, 3, 4, 5, 6, 7].map(dayOfWeek => ({dayOfWeek, start: "00:00", end: "24:00"})))
+    await page.reload()
+    await page.getByRole("tab", {name: english ? "Business hours" : "Godziny pracy"}).click()
+    await expect(monday).toContainText(english ? "All day" : "Cały dzień")
+    await monday.click()
+    await page.getByRole("option", {name: english ? "Closed" : "Zamknięte", exact: true}).click()
+    const tuesday = page.getByRole("combobox", {name: english ? "Tuesday: day mode" : "Wtorek: tryb dnia"})
+    await tuesday.click()
+    await page.getByRole("option", {name: english ? "Custom working hours" : "Własne godziny pracy"}).click()
+    await page.getByRole("switch", {name: english ? "Tuesday: break" : "Wtorek: przerwa"}).click()
+    await page.getByRole("button", {name: english ? "Save changes" : "Zapisz zmiany", exact: true}).click()
+    await expect.poll(() => schedule.intervals.filter(interval => interval.dayOfWeek === 2)).toEqual([
+      {dayOfWeek: 2, start: "09:00", end: "12:00"}, {dayOfWeek: 2, start: "13:00", end: "17:00"},
+    ])
+    expect(schedule.intervals.some(interval => interval.dayOfWeek === 1)).toBe(false)
+    await page.reload()
+    await page.getByRole("tab", {name: english ? "Business hours" : "Godziny pracy"}).click()
+    await expect(monday).toContainText(english ? "Closed" : "Zamknięte")
+    await expect(tuesday).toContainText(english ? "Custom working hours" : "Własne godziny pracy")
+    await expect(page.getByRole("combobox", {name: english ? "Sunday: day mode" : "Niedziela: tryb dnia"})).toContainText(english ? "All day" : "Cały dzień")
+  })
+}
+
 test("Teams onboarding saves team and customer with automatic discovery on, while Slack shows its callback", async ({page}) => {
   await preparePage(page)
   const {writes}=await prepareSettingsApi(page)

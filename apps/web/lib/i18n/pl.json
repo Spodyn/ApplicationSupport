@@ -260,7 +260,15 @@
     "W przyszłym tygodniu": "W przyszłym tygodniu",
     "Własna data i godzina": "Własna data i godzina",
     "Czas odłożenia": "Czas odłożenia",
-    "Odłożenie musi trwać od 1 minuty do 30 dni.": "Odłożenie musi trwać od 1 minuty do 30 dni."
+    "Odłożenie musi trwać od 1 minuty do 30 dni.": "Odłożenie musi trwać od 1 minuty do 30 dni.",
+    "Ustaw wszystkie dni na Cały dzień (24/7)": "Ustaw wszystkie dni na Cały dzień (24/7)",
+    "Tryb dnia": "Tryb dnia",
+    "{{value0}}: tryb dnia": "{{value0}}: tryb dnia",
+    "Własne godziny pracy": "Własne godziny pracy",
+    "Cały dzień": "Cały dzień",
+    "{{value0}}: początek": "{{value0}}: początek",
+    "{{value0}}: koniec": "{{value0}}: koniec",
+    "Zamknięte": "Zamknięte"
   },
   "auth": {
     "Bezpieczna aktywacja konta": "Bezpieczna aktywacja konta",
