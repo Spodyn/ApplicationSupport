@@ -1,5 +1,9 @@
 # Feature-to-regression traceability
 
+## Teams history service references — 2026-11-30
+
+`HISTORY_RECOVERY`: `TeamsWebhookIntegrationTests` reproduces signed installation → recovery in another discovered channel with no human route, then checks deduplication, selected-team/integration isolation, unsafe URL rejection, removal/reinstall ordering, bot-only membership and atomic rollback. `TeamsInstallationRoutesMigrationIntegrationTests` covers V59 → V61 backfill, malformed/foreign/group-chat/unsafe context exclusion and source-event retention. Existing Graph 401/403/429/5xx/continuation tests remain. Six EN/PL component and six browser scenarios assert specific Settings repair guidance, reload and no diagnostic writes; both provider resync browser flows remain. [Validation and rollback](TEAMS_HISTORY_ROUTING_VALIDATION.md).
+
 STAGING deployment traceability: [test_staging_deployment.py](../scripts/tests/test_staging_deployment.py)
 checks exact-main CI/image/SSH/archive boundaries and private persistent Compose;
 [test_compose.py](../infra/staging/test_compose.py) and [smoke.py](../infra/staging/smoke.py)

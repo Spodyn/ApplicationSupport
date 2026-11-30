@@ -14,13 +14,21 @@ class TeamsInboundDeliveryService {
     @org.springframework.beans.factory.annotation.Autowired
     void connectionConfiguration(com.unifiedsupportinbox.integration.ProviderConnectionConfiguration connections){this.connections=connections;}
     @Transactional InboundEvent persistTeamAndWake(UUID integration,UUID team,String key,String payload,String correlation) {
-        connections.lockTeam(integration,team);return persistAndWake(integration,key,payload,correlation);
+        connections.lockTeam(integration,team);
+        var event=persistAndWake(integration,key,payload,correlation);
+        installationRoutes.remember(integration,team,event.id(),json.readTree(event.payloadJson()));
+        return event;
     }
     private final InboundEventStore events;
     private final OutboxEventStore outbox;
     private final com.unifiedsupportinbox.integration.IntegrationHealthReporter health;
+    private final TeamsInstallationRouteStore installationRoutes;
+    private final tools.jackson.databind.ObjectMapper json;
     TeamsInboundDeliveryService(InboundEventStore events, OutboxEventStore outbox,
-            com.unifiedsupportinbox.integration.IntegrationHealthReporter health) { this.events=events; this.outbox=outbox; this.health=health; }
+            com.unifiedsupportinbox.integration.IntegrationHealthReporter health,
+            TeamsInstallationRouteStore installationRoutes,tools.jackson.databind.ObjectMapper json) {
+        this.events=events; this.outbox=outbox; this.health=health; this.installationRoutes=installationRoutes; this.json=json;
+    }
     @Transactional InboundEvent persistAndWake(UUID integration,String key,String payload,String correlation) {
         var event=events.persistAuthenticated("TEAMS",integration,key,payload,correlation);
         health.providerEventReceived(integration,java.time.Instant.now());

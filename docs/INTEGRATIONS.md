@@ -308,6 +308,13 @@ bounded to eight attempts and 24 hours, respecting provider Retry-After.
 
 ## 6. Provider-neutral guarantees
 
+Teams history recovery can use an authenticated selected-team installation service
+reference before a human posts in a discovered channel. Identity is still scoped
+by integration, selected team and exact Graph channel/thread IDs; removal and
+selected-team changes fail closed. No permission grant or automatic import is
+introduced. See [history routing validation](TEAMS_HISTORY_ROUTING_VALIDATION.md)
+and [recovery configuration/diagnostics](HISTORY_RECOVERY.md).
+
 Provider adapters must not decide:
 
 - who may Claim/Reply/Resolve;
