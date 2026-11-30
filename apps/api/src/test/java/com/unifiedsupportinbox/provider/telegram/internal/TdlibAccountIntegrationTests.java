@@ -11,6 +11,11 @@ import com.unifiedsupportinbox.messaging.MessageBodyFormat;
 import com.unifiedsupportinbox.messaging.MessageDeliveryProvider.DeliveryCommand;
 import com.unifiedsupportinbox.messaging.MessageDeliveryProvider.Outcome;
 import com.unifiedsupportinbox.testing.TestInfrastructure;
+import com.unifiedsupportinbox.storage.AttachmentMetadata;
+import com.unifiedsupportinbox.storage.AttachmentObjectStorage;
+import com.unifiedsupportinbox.storage.AttachmentScanStatus;
+import com.unifiedsupportinbox.storage.AttachmentSecurityService;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -45,6 +50,8 @@ class TdlibAccountIntegrationTests {
     @Autowired private TdlibAccountController controller;
     @Autowired private TdlibMessageDeliveryProvider delivery;
     @Autowired private TelegramInboundWorker inbound;
+    @MockitoBean private AttachmentObjectStorage objects;
+    @MockitoBean private AttachmentSecurityService scanner;
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -118,6 +125,39 @@ class TdlibAccountIntegrationTests {
         var sent = delivery.deliver(first);
         assertThat(sent.outcome()).isEqualTo(Outcome.SENT);
         assertThat(delivery.deliver(first).providerMessageRef()).isEqualTo(sent.providerMessageRef());
+
+        org.mockito.Mockito.doAnswer(invocation -> {
+            try (var contents = invocation.<java.io.InputStream>getArgument(1)) {
+                assertThat(contents.readAllBytes()).isEqualTo("fixture bytes".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            return null;
+        }).when(objects).put(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.eq(13L), org.mockito.ArgumentMatchers.eq("text/plain"));
+        org.mockito.Mockito.when(scanner.scan(org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
+            UUID id = invocation.getArgument(0);
+            jdbc.update("UPDATE attachments SET scan_status='CLEAN' WHERE id=? AND storage_key IS NOT NULL", id);
+            var scanned = org.mockito.Mockito.mock(AttachmentMetadata.class);
+            org.mockito.Mockito.when(scanned.scanStatus()).thenReturn(AttachmentScanStatus.CLEAN);
+            return scanned;
+        });
+        inject(integration, """
+                {"kind":"updateNewMessage","message":{"id":504,"chat_id":700,"date":1700000000,
+                  "sender_id":{"@type":"messageSenderUser","user_id":700},
+                  "content":{"@type":"messageDocument","document":{"file_name":"sample.txt","mime_type":"text/plain",
+                    "document":{"id":801,"remote":{"unique_id":"synthetic-provider-file"}}},
+                    "caption":{"text":"synthetic document"}}}}
+                """);
+        String attachmentEvent = "account:700:504:create";
+        await().atMost(Duration.ofSeconds(6)).until(() -> jdbc.queryForObject("""
+                SELECT count(*) FROM inbound_events WHERE integration_id=? AND external_event_id=?
+                """, Integer.class, integration, attachmentEvent) == 1);
+        inbound.process(jdbc.queryForObject("SELECT id FROM inbound_events WHERE integration_id=? AND external_event_id=?",
+                UUID.class, integration, attachmentEvent));
+        await().atMost(Duration.ofSeconds(10)).until(() -> jdbc.queryForObject("""
+                SELECT count(*) FROM attachments WHERE case_id=? AND scan_status='CLEAN' AND size_bytes=13
+                """, Integer.class, caseId) == 1);
+        org.mockito.Mockito.verify(objects).put(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.eq(13L), org.mockito.ArgumentMatchers.eq("text/plain"));
 
         var previous = account.requireReady(integration);
         previous.transport.close();

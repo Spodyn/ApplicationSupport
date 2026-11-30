@@ -235,6 +235,17 @@ class ChannelRepository {
                 """, integrationId, externalChannelId);
     }
 
+    void markMissingInactive(UUID integrationId, java.util.Set<String> externalChannelIds) {
+        if (externalChannelIds.isEmpty()) {
+            markAllInactive(integrationId);
+            return;
+        }
+        new NamedParameterJdbcTemplate(jdbc).update("""
+                UPDATE channels SET active = FALSE
+                WHERE integration_id = :integration AND active AND external_channel_id NOT IN (:known)
+                """, Map.of("integration", integrationId, "known", externalChannelIds));
+    }
+
     void markAllInactive(UUID integrationId) {
         Objects.requireNonNull(integrationId, "integrationId");
         jdbc.update("UPDATE channels SET active = FALSE WHERE integration_id = ?", integrationId);

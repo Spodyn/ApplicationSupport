@@ -7,7 +7,12 @@ import type { AdministrationSettings } from "@/lib/domain/administration"
 const fixture = vi.hoisted(() => ({ data: null as AdministrationSettings | null, save: vi.fn() }))
 vi.mock("@/lib/services/queries", () => ({
   useAdministrationSettings: () => ({ data: fixture.data, isLoading: false, isError: false, isFetching: false, refetch: vi.fn() }),
-  useAdministrationSettingsActions: () => ({ saveSection: {isPending: false, mutateAsync: fixture.save}, setTeamsConversationMode: {isPending: false, mutateAsync: fixture.save} }),
+  useAdministrationSettingsActions: () => ({
+    saveSection: { isPending: false, mutateAsync: fixture.save },
+    setTeamsConversationMode: { isPending: false, mutateAsync: fixture.save },
+    setTelegramMonitoring: { isPending: false, mutateAsync: fixture.save },
+  }),
+  useTelegramAccountAvailability: () => ({ data: { available: false, credentialsConfigured: false } }),
   useProviderSetup: () => ({data: []}),
 }))
 

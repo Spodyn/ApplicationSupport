@@ -360,6 +360,19 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
                 case "updateChatTitle" -> changeChat(chatId, "title", update);
                 case "updateChatMessageAutoDeleteTime" -> changeChat(chatId, "message_auto_delete_time", update);
                 case "updateChatHasProtectedContent" -> changeChat(chatId, "has_protected_content", update);
+                case "updateChatPosition" -> {
+                    var position = update.path("position");
+                    var lists = membership.computeIfAbsent(chatId, id -> ConcurrentHashMap.newKeySet());
+                    String list = type(position.path("list"));
+                    if ("0".equals(position.path("order").asText())) lists.remove(list);
+                    else lists.add(list);
+                    project(chatId);
+                }
+                case "updateChatLastMessage" -> {
+                    var lists = ConcurrentHashMap.<String>newKeySet();
+                    update.path("positions").forEach(position -> lists.add(type(position.path("list"))));
+                    if (!lists.equals(membership.put(chatId, lists))) project(chatId);
+                }
                 case "updateChatAddedToList", "updateChatRemovedFromList" -> {
                     var lists = membership.computeIfAbsent(chatId, id -> ConcurrentHashMap.newKeySet());
                     String list = type(update.path("chat_list"));
@@ -529,6 +542,7 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
             discoveryAttemptAt = Instant.now();
             Thread.ofVirtual().name("telegram-discovery").start(() -> {
                 try {
+                    var snapshot = new java.util.HashMap<Long, java.util.Set<String>>();
                     for (String listType : new String[]{"chatListMain", "chatListArchive"}) {
                         while (current == this && "READY".equals(state)) {
                             var request = payloads.command("loadChats").put("limit", 100);
@@ -539,10 +553,29 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
                                 break;
                             }
                         }
+                        if (current != this || !"READY".equals(state)) return;
+                        var listing = payloads.command("getChats").put("limit", 20_000);
+                        listing.set("chat_list", payloads.command(listType));
+                        var result = call(listing);
+                        if (!"chats".equals(type(result))) return;
+                        result.path("chat_ids").forEach(id -> snapshot
+                                .computeIfAbsent(id.asLong(), key -> ConcurrentHashMap.newKeySet()).add(listType));
+                        // Never make existing chats unavailable based on a truncated catalog.
+                        if (result.path("chat_ids").size() >= 20_000) return;
                     }
                     if (current == this && "READY".equals(state)) {
                         transport.awaitUpdates();
-                        chats.keySet().forEach(this::project);
+                        membership.keySet().retainAll(snapshot.keySet());
+                        snapshot.forEach(membership::put);
+                        var known = new java.util.HashSet<String>();
+                        for (long id : snapshot.keySet()) {
+                            var route = channel(id);
+                            if (route != null) {
+                                known.add(route.externalChannelId());
+                                project(id);
+                            }
+                        }
+                        channels.markMissingInactive(reference.integrationId(), known);
                         discoveredAt = Instant.now();
                     }
                 } catch (TdlibProcess.Unavailable unavailable) {

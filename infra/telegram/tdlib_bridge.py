@@ -61,6 +61,8 @@ def run_client(library):
                 response["chat"] = {key: chat[key] for key in
                                     ("id", "type", "title", "chat_lists", "positions",
                                      "message_auto_delete_time", "has_protected_content") if key in chat}
+            if kind == "updateChatLastMessage":
+                response.pop("last_message", None)
             if kind == "updateUser":
                 user = response["user"]
                 response["user"] = {key: user[key] for key in ("id", "first_name", "last_name", "type") if key in user}
@@ -71,7 +73,7 @@ def run_client(library):
                                              "is_direct_messages_group") if key in group}
             if "@extra" in response or kind in {
                 "updateAuthorizationState", "updateConnectionState", "updateNewChat", "updateChatTitle",
-                "updateChatAddedToList", "updateChatRemovedFromList", "updateChatMessageAutoDeleteTime",
+                "updateChatAddedToList", "updateChatRemovedFromList", "updateChatPosition", "updateChatLastMessage", "updateChatMessageAutoDeleteTime",
                 "updateChatHasProtectedContent", "updateSupergroup", "updateBasicGroup", "updateUser", "updateNewMessage",
                 "updateMessageEdited", "updateDeleteMessages", "updateMessageSendSucceeded", "updateMessageSendFailed",
             }:

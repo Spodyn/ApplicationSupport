@@ -10,6 +10,13 @@ lock = threading.Lock()
 closed = threading.Event()
 counter = 100
 loaded = set()
+file_directory = None
+document = {
+    "id": 504, "chat_id": 700, "date": 1700000000, "sender_id": {"@type": "messageSenderUser", "user_id": 700},
+    "content": {"@type": "messageDocument", "document": {"file_name": "sample.txt", "mime_type": "text/plain",
+                 "document": {"id": 801, "remote": {"unique_id": "synthetic-provider-file"}}},
+                "caption": {"text": "synthetic document"}},
+}
 
 
 def emit(kind, **fields):
@@ -45,6 +52,7 @@ for line in sys.stdin:
     name = request["@type"]
     extra = {"@extra": request["@extra"]}
     if name == "setTdlibParameters":
+        file_directory = Path(request["files_directory"])
         assert request["use_test_dc"]
         for flag in ("use_message_database", "use_chat_info_database", "use_file_database", "use_secret_chats"):
             assert request[flag] is False
@@ -73,11 +81,28 @@ for line in sys.stdin:
             if kind == "chatListMain":
                 emit("updateNewChat", chat={
                     "id": 700, "title": "Synthetic support",
-                    "chat_lists": [{"@type": kind}],
+                    "chat_lists": [],
                     "type": {"@type": "chatTypePrivate", "user_id": 700},
                     "last_message": {"content": "discovery must not save this"},
                 })
             emit("ok", **extra)
+    elif name == "getChats":
+        ids = [700] if request["chat_list"]["@type"] == "chatListMain" else []
+        emit("chats", total_count=len(ids), chat_ids=ids, **extra)
+    elif name == "getMessage":
+        if request["message_id"] == 504:
+            emit("message", **document, **extra)
+        else:
+            emit("error", code=404, **extra)
+    elif name == "downloadFile":
+        assert request["file_id"] == 801
+        file_directory.mkdir(parents=True, exist_ok=True)
+        target = file_directory / "sample.txt"
+        target.write_bytes(b"fixture bytes")
+        emit("file", id=801, size=13, local={"path": str(target), "is_downloading_completed": True}, **extra)
+    elif name == "deleteFile":
+        (file_directory / "sample.txt").unlink(missing_ok=True)
+        emit("ok", **extra)
     elif name == "sendMessage":
         counter += 1
         pending = {"chat_id": request["chat_id"], "id": counter, "is_outgoing": True}
