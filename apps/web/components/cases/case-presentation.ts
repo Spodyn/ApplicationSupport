@@ -1,6 +1,6 @@
 import { locale } from "@/lib/i18n/catalog"
 import { slackMessagePreview } from "@/lib/security/external-message"
-import { formatDeadlineDuration, operationalClock } from "@/lib/domain/operational-sla"
+import { deadlineProgress, formatDeadlineDuration, operationalClock } from "@/lib/domain/operational-sla"
 import type { InboxCase } from "@/lib/domain/inbox"
 import { inboxStatusLabels, inboxWorkflowStatusLabels } from "@/lib/domain/inbox"
 import type { Channel } from "@/lib/domain/shared"
@@ -88,7 +88,7 @@ export function toPresentation(record: InboxCase, t: Translate, now: number): Ca
   const clock = followUp ? t("Kontakt z klientem") : operational?.kind ?? record.sla.kind ?? "SLA"
   // English uses the compact "h / min / sec" units that fit the queue cards.
   const countdown = formatDeadlineDuration(reading?.seconds ?? Math.ceil(Math.max(0, overdue ? -remaining : remaining)),
-    locale() === "en-GB" ? "en" : locale())
+    locale() === "en-GB" ? "en" : locale(), overdue)
   const slaTone: SlaTone = terminal || paused || !dueAt ? "paused" : overdue ? followUp ? "warning" : "breached"
     : warning ? "warning" : followUp ? "paused" : "ok"
   const company = record.customer.id === "unassigned" ? record.sourceChannel : record.customer.name
@@ -96,14 +96,8 @@ export function toPresentation(record: InboxCase, t: Translate, now: number): Ca
   const preview = record.lastMessageDeleted ? t("Wiadomość została usunięta.") : bodyPreview
     ? record.platform === "slack" ? slackMessagePreview(bodyPreview) : bodyPreview
     : record.lastMessageFile ? t("Plik: {{value0}}", { value0: record.lastMessageFile }) : ""
-  let slaProgress: number | undefined
-  if (!terminal && operational?.startedAt !== undefined && operational.dueAt > operational.startedAt) {
-    const estimatedNow = operational.observedAt + Math.max(0, now - operational.receivedAt)
-    slaProgress = overdue ? 100 : Math.round(Math.min(100, Math.max(0,
-      (estimatedNow - operational.startedAt) / (operational.dueAt - operational.startedAt) * 100)))
-  } else if (!terminal && dueAt) {
-    slaProgress = overdue ? 100 : undefined
-  }
+  const used = operational ? deadlineProgress(operational, now) : overdue ? 1 : undefined
+  const slaProgress = terminal || used === undefined ? undefined : used * 100
   return {
     id: record.id,
     reference: record.reference,

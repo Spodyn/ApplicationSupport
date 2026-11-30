@@ -31,7 +31,7 @@ function deadline(kind: "FRT" | "NRT", seconds: number, elapsedShare: number) {
   const iso = (value: number) => new Date(value).toISOString()
   return {
     id: id(900 + Math.abs(seconds)), kind, state: overdue ? "BREACHED" : elapsedShare > 0.75 ? "WARNING" : "ON_TRACK",
-    startedAt: iso(due - total * 1_000), warningAt: iso(due - total * 250), dueAt: iso(due), observedAt: now.toISOString(),
+    startedAt: iso(due - total * 1_000), targetMillis: total * 1_000, warningAt: iso(due - total * 250), dueAt: iso(due), observedAt: now.toISOString(),
     clockValidUntil: iso(now.getTime() + 86_400_000), remainingMillis: seconds * 1_000,
     businessIntervals: overdue ? [] : [{ start: iso(now.getTime() - 3_600_000), end: iso(now.getTime() + 86_400_000) }],
   }

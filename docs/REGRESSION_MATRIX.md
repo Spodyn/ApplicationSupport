@@ -8,7 +8,7 @@ Business hours All day adds `BusinessTimeCalculatorTests` (exact midnight,
 overlap), `api-business-hours-adapter.test.ts` (roundtrip with breaks),
 `settings-presentation.test.tsx` (PL/EN 24/7 controls), two All day save/reload
 scenarios in `application.spec.ts`, and the All day real UI/API/PostgreSQL plus
-prospective FRT snapshot scenario in `workflows.spec.ts`. The latter restores
+open-Case calendar scenario in `workflows.spec.ts`. The latter restores
 the original schedule and exceptions. Tests belong to the existing mandatory
 backend/integration/web/fullstack jobs. Exact run evidence is separate from this
 mapping; live staging acceptance is not inferred. See the
@@ -241,3 +241,9 @@ The scenario numbers match the owner’s maintenance request. This is a mapping 
 the hovered, pressed Bulk Actions header toggle measured 1.04:1 in the light theme, and the "Inherit integration settings" option
 overflowed its list by 35 px (English) / 66 px (Polish) while a shorter mode was selected. The same scenarios now require
 >=4.5:1 for the hovered toggle (off and pressed) in light and dark, and the complete option label inside the list.
+
+## Calendar changes on open Cases and minute countdowns — 2026-11-30
+
+Reported defect: a response clock opened outside business hours stayed at its full target after the calendar became All day. `ScheduleChangeOpenCaseIntegrationTests` reproduces it on PostgreSQL (the four original scenarios failed before the change) and covers paused and running clocks, date exceptions, untouched history, startup reconciliation and reopening. `BusinessTimeCalculatorTests` covers snapshots that keep earlier rules, and reading them with an older field set. `operational-sla.test.ts` covers hour/minute rounding and continuous progress; `application.spec.ts` and `workflows.spec.ts` check that no surface shows seconds, that the progress bar moves between minute changes and stands still during closures, and the real UI/API calendar change. Live staging acceptance is not inferred.
+
+`appearance.test.tsx` also covers a defect found in the same change: while an unreadable appearance preference was requested again, the workspace was replaced by the session check, losing drafts. The workspace now stays mounted.

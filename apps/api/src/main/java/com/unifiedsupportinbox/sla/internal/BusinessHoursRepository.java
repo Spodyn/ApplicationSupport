@@ -36,6 +36,15 @@ class BusinessHoursRepository {
                 .map(this::toView);
     }
 
+    /** Held while a schedule changes, so no Case takes a snapshot of rules that are being replaced. */
+    void lockActive() {
+        jdbc.query("SELECT id FROM business_hours WHERE active = TRUE FOR UPDATE", rs -> { });
+    }
+
+    void lockActiveForShare() {
+        jdbc.query("SELECT id FROM business_hours WHERE active = TRUE FOR SHARE", rs -> { });
+    }
+
     BusinessHoursScheduleView replaceActive(
             String timezone,
             List<BusinessHoursIntervalValue> intervals,

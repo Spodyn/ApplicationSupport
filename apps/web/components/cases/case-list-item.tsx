@@ -50,7 +50,7 @@ export function CaseListItem({ item, selected, currentUserId, onSelect }: {
       </span>
       {!item.terminal && (
         <span className="usi-slabar" data-sla-tone={item.slaTone} aria-hidden="true">
-          <i style={{ width: `${item.slaProgress ?? 0}%` }} />
+          <i style={{ transform: `scaleX(${(item.slaProgress ?? 0) / 100})` }} />
         </span>
       )}
     </button>

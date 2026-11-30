@@ -90,4 +90,66 @@ class BusinessTimeCalculatorTests {
                 new BusinessTimeCalculator.Window(Instant.parse("2026-03-10T23:00:00Z"), end));
         assertThat(calculator.measure(overnight, start, end)).isEqualTo(Duration.ofMinutes(63));
     }
+
+    @Test void aSnapshotKeepsEarlierRulesUntilTheChangeAndTheNewRulesAfterwards() {
+        var daytime = utc(new BusinessHoursScheduleView.Interval(1, "09:00", "17:00"));
+        var always = utc(java.util.stream.IntStream.rangeClosed(1, 7)
+                .mapToObj(day -> new BusinessHoursScheduleView.Interval(day, "00:00", "24:00"))
+                .toArray(BusinessHoursScheduleView.Interval[]::new));
+        Instant change = Instant.parse("2026-03-09T20:00:00Z"); // Monday evening, closed under the old rules
+        var snapshot = daytime.followedBy(always, change);
+        Instant start = Instant.parse("2026-03-09T16:50:00Z");
+
+        // Ten minutes were consumed before closing; the remaining five continue from the change.
+        assertThat(calculator.add(snapshot, start, Duration.ofMinutes(15))).isEqualTo(change.plusSeconds(300));
+        assertThat(calculator.add(snapshot, start, Duration.ofMinutes(10))).isEqualTo(Instant.parse("2026-03-09T17:00:00Z"));
+        assertThat(calculator.measure(snapshot, start, change.plusSeconds(300))).isEqualTo(Duration.ofMinutes(15));
+        assertThat(calculator.measure(snapshot, change.plusSeconds(60), change.plusSeconds(120)))
+                .isEqualTo(Duration.ofMinutes(1));
+        assertThat(calculator.intervals(snapshot, start, change.plusSeconds(60))).containsExactly(
+                new BusinessTimeCalculator.Window(start, Instant.parse("2026-03-09T17:00:00Z")),
+                new BusinessTimeCalculator.Window(change, change.plusSeconds(60)));
+        assertThat(calculator.nextOpening(snapshot, Instant.parse("2026-03-09T18:00:00Z"))).isEqualTo(change);
+        assertThat(calculator.opening(snapshot, start).open()).isTrue();
+        // A later change keeps both earlier periods: nothing more is consumed until the next Monday.
+        var twice = snapshot.followedBy(daytime, change.plusSeconds(120));
+        assertThat(calculator.add(twice, start, Duration.ofMinutes(15))).isEqualTo(Instant.parse("2026-03-16T09:03:00Z"));
+    }
+
+    @Test void snapshotsForgetUnusedHistoryAndCompareRulesWithoutNotes() {
+        var first = utc(new BusinessHoursScheduleView.Interval(1, "09:00", "17:00"));
+        var second = utc(new BusinessHoursScheduleView.Interval(2, "09:00", "17:00"));
+        Instant change = Instant.parse("2026-03-09T20:00:00Z");
+        var snapshot = first.followedBy(second, change);
+
+        assertThat(snapshot.sameRules(second)).isTrue();
+        assertThat(snapshot.sameRules(first)).isFalse();
+        assertThat(snapshot.forgetBefore(change.minusSeconds(1))).isEqualTo(snapshot);
+        assertThat(snapshot.forgetBefore(change).previous()).isNull();
+        assertThat(holiday(first, "a").sameRules(holiday(first, "b"))).isTrue();
+        assertThat(holiday(first, "a").sameRules(first)).isFalse();
+    }
+
+    @Test void snapshotJsonOmitsMissingHistoryAndOlderReadersIgnoreUnknownFields() {
+        var mapper = tools.jackson.databind.json.JsonMapper.builder().build();
+        var first = utc(new BusinessHoursScheduleView.Interval(1, "09:00", "17:00"));
+        assertThat(mapper.writeValueAsString(first)).doesNotContain("previous");
+        var snapshot = first.followedBy(first, Instant.parse("2026-03-09T20:00:00Z"));
+        assertThat(mapper.readValue(mapper.writeValueAsString(snapshot), BusinessHoursScheduleView.class))
+                .isEqualTo(snapshot);
+        // The previous application version reads a newer snapshot the same way after a rollback.
+        String newer = mapper.writeValueAsString(first).replaceFirst("[{]", "{\"addedLater\":{\"x\":1},");
+        assertThat(mapper.readValue(newer, BusinessHoursScheduleView.class)).isEqualTo(first);
+    }
+
+    private static BusinessHoursScheduleView utc(BusinessHoursScheduleView.Interval... intervals) {
+        return new BusinessHoursScheduleView(UUID.randomUUID(), "UTC", true, List.of(intervals), List.of(), "test",
+                Instant.EPOCH);
+    }
+
+    private static BusinessHoursScheduleView holiday(BusinessHoursScheduleView base, String note) {
+        return new BusinessHoursScheduleView(base.id(), base.timezone(), true, base.intervals(), List.of(
+                new BusinessHoursScheduleView.ScheduleException(LocalDate.parse("2026-12-25"), "CLOSED", null, null,
+                        note)), "test", Instant.EPOCH);
+    }
 }

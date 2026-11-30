@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { formatDeadlineDuration, operationalClock, type OperationalDeadline } from "@/lib/domain/operational-sla"
+import { deadlineProgress, formatDeadlineDuration, operationalClock, type OperationalDeadline } from "@/lib/domain/operational-sla"
 
 const instant = (value: string) => Date.parse(value)
 
@@ -85,12 +85,33 @@ describe("operational countdown", () => {
     const horizon = deadline.clockValidUntil - deadline.observedAt + deadline.receivedAt
     expect(operationalClock(beforeDue, horizon + 30_000)).toEqual(operationalClock(beforeDue, horizon))
     expect(operationalClock(beforeDue, horizon)).toEqual({ seconds: 60, overdue: false, warning: true })
-    expect(formatDeadlineDuration(3_662, "en")).toBe("1 hr 1 min 2 sec")
-    expect(formatDeadlineDuration(3_662, "pl")).toMatch(/1.*1.*2/)
   })
 
-  it.each([[0, "0 sec"], [59, "59 sec"], [60, "1 min 0 sec"], [3_600, "1 hr 0 min 0 sec"]] as const)(
-    "formats the %s-second boundary without losing seconds", (seconds, expected) => {
-      expect(formatDeadlineDuration(seconds, "en")).toBe(expected)
-    })
+  it.each([
+    [0, "0 min"], [1, "1 min"], [59, "1 min"], [60, "1 min"], [61, "2 min"], [899, "15 min"], [900, "15 min"],
+    [3_599, "1 hr 0 min"], [3_600, "1 hr 0 min"], [3_662, "1 hr 2 min"],
+  ] as const)("shows %s seconds left as %s, never with seconds and never early at zero", (seconds, expected) => {
+    expect(formatDeadlineDuration(seconds, "en")).toBe(expected)
+  })
+
+  it.each([
+    [0, "<1 min"], [59, "<1 min"], [60, "1 min"], [119, "1 min"], [3_662, "1 hr 1 min"],
+  ] as const)("shows %s seconds of lateness as %s, counting completed minutes", (seconds, expected) => {
+    expect(formatDeadlineDuration(seconds, "en", true)).toBe(expected)
+    expect(formatDeadlineDuration(seconds, "pl", true)).not.toMatch(/sek|sec/)
+  })
+
+  it("advances progress with every fraction of a second the business clock counts", () => {
+    const deadline = { ...fixture(), targetMillis: 8_000 }
+    // Four of eight seconds were used before the observation; two more pass before closing.
+    expect(deadlineProgress(deadline, 300)).toBe(0.5)
+    expect(deadlineProgress(deadline, 550)).toBeCloseTo(0.53125)
+    expect(deadlineProgress(deadline, 1_300)).toBeCloseTo(0.625)
+    const weekend = instant("2026-03-29T10:00:00Z") - deadline.observedAt + deadline.receivedAt
+    expect(deadlineProgress(deadline, weekend)).toBe(0.75)
+    expect(deadlineProgress(deadline, weekend + 60_000)).toBe(0.75)
+    const overdue = deadline.dueAt - deadline.observedAt + deadline.receivedAt
+    expect(deadlineProgress(deadline, overdue)).toBe(1)
+    expect(deadlineProgress({ ...deadline, targetMillis: undefined }, 300)).toBeUndefined()
+  })
 })

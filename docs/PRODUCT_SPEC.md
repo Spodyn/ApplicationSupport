@@ -134,11 +134,11 @@ Three core measurements use business time:
 - Unclaimed: warning 5m, breach 15m.
 - In progress: warning 30m, breach 60m.
 
-`pause_waiting=true` by default. A Case snapshots SLA policy plus business-hours schedule/timezone version at creation, so later configuration changes do not retroactively move its deadlines.
+`pause_waiting=true` by default. A Case snapshots SLA policy and business calendar at creation. Later policy changes do not move its deadlines. Saving the global business calendar applies it to every open Case from that moment, keeping consumed business time and all history (owner decision, 2026-11-30).
 
 Historical FRT and NRT preserve their original response-cycle anchors and outcomes. The operational clock starts or restarts on every accepted customer message and uses 15 business minutes for FRT and 30 for NRT by default. Provider-confirmed human delivery switches it to a configurable follow-up clock. The Case snapshots the response policy and business calendar. Response clocks warn with 25% remaining. Overdue responses and due follow-ups create distinct internal reminders. Resolution and Ignore end the active deadline. Reports retain unclaimed and in-progress data and provide elapsed and working TTR where the calendar is known.
 
-The operational response countdown pauses outside business hours until its deadline. After that deadline, visible overdue duration grows in elapsed time even during closures. This presentation does not change historical business-time measurements or support/follow-up breach classification (owner clarification, 2026-11-28).
+The operational response countdown pauses outside business hours until its deadline. After that deadline, visible overdue duration grows in elapsed time even during closures. This presentation does not change historical business-time measurements or support/follow-up breach classification (owner clarification, 2026-11-28). Countdowns show hours and minutes without seconds, while the progress indicator moves continuously (owner clarification, 2026-11-30).
 
 ## 17. Business hours and OOO
 
@@ -149,7 +149,7 @@ Multiple intervals/day, date exceptions and DST-safe calculation are supported. 
 Each weekday offers Closed, Custom working hours and All day. All day spans
 00:00 through the next local midnight (exclusive 24:00), retaining optional
 breaks. The 24/7 shortcut opens all seven days without breaks. Date exceptions
-still override the weekly day, and existing Case SLA snapshots remain unchanged.
+still override the weekly day. Saved changes apply to open Cases from the moment of saving; earlier time keeps the earlier rules.
 
 OOO is sent at most once per Case per continuous closure period, is retry-safe and does not count as first human response. Templates allow only predefined safe variables.
 

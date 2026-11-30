@@ -723,10 +723,11 @@ for (const [kind, warningSeconds] of [["FRT", 225], ["NRT", 450]] as const) {
     const deadline: CaseOperationalDeadline = {
       id: caseId, kind, state: "ON_TRACK", startedAt: iso(observed - 60_000),
       observedAt: iso(observed), warningAt: iso(observed + 3_000),
-      dueAt: iso(open + (warningSeconds - 3) * 1_000), clockValidUntil: iso(open + 3_600_000),
-      remainingMillis: (warningSeconds + 3) * 1_000,
+      dueAt: iso(open + 230_000), clockValidUntil: iso(open + 3_600_000),
+      // Twenty seconds above four minutes, with thirty business seconds left before closing.
+      remainingMillis: 260_000, targetMillis: warningSeconds * 4_000,
       businessIntervals: [
-        { start: iso(observed), end: iso(observed + 6_000) },
+        { start: iso(observed), end: iso(observed + 30_000) },
         { start: iso(open), end: iso(open + 3_600_000) },
       ],
     }
@@ -736,17 +737,29 @@ for (const [kind, warningSeconds] of [["FRT", 225], ["NRT", 450]] as const) {
     await expect(tile).toContainText(kind)
     const browserNow = await page.evaluate(() => Date.now())
     await page.clock.pauseAt(browserNow + 500)
+    // Unanswered refreshes keep this observation, so only the browser clock can move it.
+    await page.route(/\/api\/v1\/cases/, () => {})
+    await page.clock.runFor(1_000)
     const before = await tile.textContent()
     await expect(tile).toHaveAttribute("data-sla-tone", "ok")
     const onTrack = await tile.evaluate(node => getComputedStyle(node).color)
-    await page.clock.runFor(5_000)
-    await expect(tile).not.toHaveText(before!)
+    expect(before).not.toMatch(/sec/)
+    const bar = page.locator(`button[data-case-id="${caseId}"] .usi-slabar > i`)
+    const used = () => bar.evaluate(node => Number(/scaleX\(([^)]+)\)/.exec((node as HTMLElement).style.transform)![1]))
+    const usedBefore = await used()
+    await page.clock.runFor(1_000)
+    expect(await used()).toBeGreaterThan(usedBefore)
+    await page.clock.runFor(4_000)
     await expect(tile).toHaveAttribute("data-sla-tone", "warning")
     expect(await tile.evaluate(node => getComputedStyle(node).color)).not.toBe(onTrack)
-    await page.clock.runFor(3_000)
+    await page.clock.runFor(30_000)
+    await expect(tile).not.toHaveText(before!)
+    await expect(tile).toContainText("4 min")
     const afterClose = await tile.textContent()
-    await page.clock.runFor(3_000)
+    const usedAfterClose = await used()
+    await page.clock.runFor(120_000)
     await expect(tile).toHaveText(afterClose!)
+    expect(await used()).toBe(usedAfterClose)
   })
 }
 
@@ -798,16 +811,20 @@ for (const kind of ["FRT", "NRT"] as const) {
       const browserNow = await page.evaluate(() => Date.now())
       await page.clock.pauseAt(browserNow + 500)
       await page.clock.runFor(1_000)
-      const seconds = (text: string) => text.match(/\d+/g)!.map(Number).reduce((total, part) => total * 60 + part, 0)
-      const before = await Promise.all(badges.map(async badge => seconds((await badge.textContent())!)))
+      for (const badge of badges) await expect(badge).not.toContainText(/\d\s*(sec|sek|s\b)/)
+      const minutes = (text: string) => text.match(/\d+/g)!.map(Number).reduce((total, part) => total * 60 + part, 0)
+      const before = await Promise.all(badges.map(async badge => minutes((await badge.textContent())!)))
       const requests: string[] = []
       page.on("request", request => { if (request.url().includes("/api/v1/")) requests.push(request.url()) })
       await page.clock.runFor(3_000)
+      expect(requests).toHaveLength(0)
+      // Unanswered refreshes keep this observation, so only the browser clock can move it.
+      await page.route(/\/api\/v1\/cases/, () => {})
+      await page.clock.runFor(180_000)
       for (const [index, badge] of badges.entries()) {
-        expect(seconds((await badge.textContent())!)).toBe(before[index] + 3)
+        await expect.poll(async () => minutes((await badge.textContent())!)).toBe(before[index] + 3)
         await expect(badge).toContainText(english ? "overdue" : "Po terminie")
       }
-      expect(requests).toHaveLength(0)
     })
   }
 }
