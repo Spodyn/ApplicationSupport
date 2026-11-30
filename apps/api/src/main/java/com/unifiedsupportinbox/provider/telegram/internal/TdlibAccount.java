@@ -1,0 +1,557 @@
+package com.unifiedsupportinbox.provider.telegram.internal;
+
+import static com.unifiedsupportinbox.provider.telegram.internal.TdlibPayloads.type;
+
+import com.unifiedsupportinbox.ApiProblemException;
+import com.unifiedsupportinbox.channel.ChannelDiscovery;
+import com.unifiedsupportinbox.channel.DiscoveredChannel;
+import com.unifiedsupportinbox.integration.IntegrationProvider;
+import com.unifiedsupportinbox.integration.ProviderIntegrationCredentialLookup;
+import com.unifiedsupportinbox.integration.ProviderIntegrationCredentialLookup.CredentialReference;
+import com.unifiedsupportinbox.provider.internal.ConfiguredProviderSecretResolver;
+import jakarta.annotation.PreDestroy;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
+
+@Service
+@ConditionalOnProperty(name = "usi.providers.telegram.account.enabled", havingValue = "true")
+class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccountRuntime {
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(15);
+
+    private final ProviderIntegrationCredentialLookup integrations;
+    private final ConfiguredProviderSecretResolver secrets;
+    private final ChannelDiscovery channels;
+    private final com.unifiedsupportinbox.channel.ChannelIngestionPolicy policy;
+    private final TelegramInboundDeliveryService inbound;
+    private final JdbcTemplate jdbc;
+    private final ObjectMapper json;
+    private final TdlibPayloads payloads;
+    private final Path python;
+    private final Path bridge;
+    private final Path library;
+    private final Path storage;
+    private final boolean testDc;
+    private final TdlibCredentialVault vault;
+    private volatile Session current;
+    private boolean stopped;
+
+    TdlibAccount(ProviderIntegrationCredentialLookup integrations, ConfiguredProviderSecretResolver secrets,
+            ChannelDiscovery channels, com.unifiedsupportinbox.channel.ChannelIngestionPolicy policy,
+            TelegramInboundDeliveryService inbound, JdbcTemplate jdbc, ObjectMapper json,
+            @Value("${usi.providers.telegram.account.python:/usr/bin/python3}") Path python,
+            @Value("${usi.providers.telegram.account.bridge:/opt/usi/tdlib_bridge.py}") Path bridge,
+            @Value("${usi.providers.telegram.account.library:/opt/usi/libtdjson.so}") Path library,
+            @Value("${usi.providers.telegram.account.storage:/run/usi-telegram}") Path storage,
+            @Value("${usi.providers.telegram.account.test-dc:false}") boolean testDc,
+            @Value("${usi.pagination.cursor-signing-key}") String instanceKey) {
+        this.integrations = integrations;
+        this.secrets = secrets;
+        this.channels = channels;
+        this.policy = policy;
+        this.inbound = inbound;
+        this.jdbc = jdbc;
+        this.json = json;
+        this.payloads = new TdlibPayloads(json);
+        this.python = python;
+        this.bridge = bridge;
+        this.library = library;
+        this.storage = storage;
+        this.testDc = testDc;
+        this.vault = new TdlibCredentialVault(storage, instanceKey, json);
+    }
+
+    @Override public boolean available() {
+        return java.nio.file.Files.isExecutable(python) && java.nio.file.Files.isRegularFile(bridge)
+                && java.nio.file.Files.isRegularFile(library);
+    }
+
+    @Override public void provision(int apiId, String apiHash) {
+        if (!available() || configured() || vault.exists()) {
+            throw ApiProblemException.conflict("Telegram application credentials cannot be provisioned.");
+        }
+        vault.create(apiId, apiHash);
+    }
+
+    @Override public boolean configured() {
+        return available() && parameters(new CredentialReference(new UUID(0, 0), WORKSPACE, SECRET_REF)) != null;
+    }
+
+    static boolean accountIntegration(CredentialReference reference) {
+        return WORKSPACE.equals(reference.workspaceExternalId());
+    }
+
+    @Scheduled(fixedDelay = 5000)
+    synchronized void reconnect() {
+        if (stopped) return;
+        var candidates = integrations.findForProvider(IntegrationProvider.TELEGRAM).stream()
+                .filter(TdlibAccount::accountIntegration).toList();
+        var candidate = candidates.size() == 1 ? candidates.getFirst() : null;
+        if (current != null && (!current.transport.alive() || !current.reference.equals(candidate))) {
+            var previous = current;
+            current = null;
+            previous.transport.close();
+        }
+        if (current != null && current.connected && "READY".equals(current.state) && current.automaticDiscovery
+                && (current.discoveredAt == null || current.discoveredAt.isBefore(Instant.now().minus(Duration.ofMinutes(5))))
+                && (current.discoveryAttemptAt == null || current.discoveryAttemptAt.isBefore(Instant.now().minusSeconds(30)))) {
+            current.discover(true);
+        }
+        if (current == null && candidate != null) {
+            var settings = parameters(candidate);
+            if (settings == null) return;
+            try {
+                var session = new Session(candidate, settings);
+                current = session;
+                session.transport.start();
+            } catch (TdlibProcess.Unavailable unavailable) {
+                // Deployment health is reflected by the account status, without native diagnostics.
+            }
+        }
+    }
+
+    View view(UUID integration) {
+        Session session = current;
+        if (session != null && session.reference.integrationId().equals(integration) && session.transport.alive()) {
+            return new View(session.state, session.connected, session.qr, session.discovering.get(),
+                    session.discoveredAt, session.automaticDiscovery);
+        }
+        return new View("UNAVAILABLE", false, null, false, null, false);
+    }
+
+    void authorize(UUID integration, String action, String input) {
+        Session session = session(integration);
+        String required;
+        ObjectNode command;
+        switch (action) {
+            case "qr" -> {
+                required = "WAIT_LOGIN";
+                command = payloads.command("requestQrCodeAuthentication");
+                command.putArray("other_user_ids");
+            }
+            case "phone" -> {
+                required = "WAIT_LOGIN";
+                if (input == null || !input.matches("\\+[1-9][0-9]{5,14}")) throw invalidAuthorization();
+                command = payloads.command("setAuthenticationPhoneNumber").put("phone_number", input);
+            }
+            case "code" -> {
+                required = "WAIT_CODE";
+                if (input == null || !input.matches("[0-9]{3,12}")) throw invalidAuthorization();
+                command = payloads.command("checkAuthenticationCode").put("code", input);
+            }
+            case "password" -> {
+                required = "WAIT_PASSWORD";
+                if (input == null || input.isEmpty() || input.length() > 512) throw invalidAuthorization();
+                command = payloads.command("checkAuthenticationPassword").put("password", input);
+            }
+            case "email" -> {
+                required = "WAIT_EMAIL";
+                if (input == null || !input.matches("[^\\s@]{1,128}@[^\\s@]{1,192}")) throw invalidAuthorization();
+                command = payloads.command("setAuthenticationEmailAddress").put("email_address", input);
+            }
+            case "email-code" -> {
+                required = "WAIT_EMAIL_CODE";
+                if (input == null || !input.matches("[0-9]{3,12}")) throw invalidAuthorization();
+                command = payloads.command("checkAuthenticationEmailCode");
+                command.set("code", payloads.command("emailAddressAuthenticationCode").put("code", input));
+            }
+            default -> throw invalidAuthorization();
+        }
+        if (!required.equals(session.state)) throw ApiProblemException.conflict("Telegram authorization step is no longer active.");
+        if ("error".equals(type(session.call(command)))) throw invalidAuthorization();
+    }
+
+    void disconnect(UUID integration) {
+        Session session = session(integration);
+        if (!"READY".equals(session.state)) throw ApiProblemException.conflict("Telegram account is not authorized.");
+        // Disable account activity even before Telegram acknowledges revocation.
+        session.state = "DISCONNECTING";
+        session.connected = false;
+        session.qr = null;
+        if ("error".equals(type(session.call(payloads.command("logOut"))))) {
+            throw ApiProblemException.conflict("Telegram could not revoke the session.");
+        }
+    }
+
+    void discover(UUID integration) {
+        requireReady(integration).discover(true);
+    }
+
+    void automaticDiscovery(UUID integration, boolean enabled) {
+        Session session = session(integration);
+        if (!"READY".equals(session.state)) throw ApiProblemException.conflict("Telegram account is not authorized.");
+        jdbc.update("UPDATE telegram_account_bindings SET automatic_discovery = ? WHERE integration_id = ?", enabled, integration);
+        session.automaticDiscovery = enabled;
+        if (enabled && session.connected) session.discover(true);
+    }
+
+    Session requireReady(UUID integration) {
+        var session = session(integration);
+        if (!"READY".equals(session.state) || !session.connected) throw new TdlibProcess.Unavailable();
+        return session;
+    }
+
+    private Session session(UUID integration) {
+        var session = current;
+        if (session == null || !session.reference.integrationId().equals(integration) || !session.transport.alive()) {
+            throw new TdlibProcess.Unavailable();
+        }
+        return session;
+    }
+
+    private static ApiProblemException invalidAuthorization() {
+        return ApiProblemException.validationFailed("Telegram did not accept the authorization input.");
+    }
+
+    private ObjectNode parameters(CredentialReference reference) {
+        byte[] apiId = secrets.resolve(reference.secretRef(), "telegram-api-id").orElse(null);
+        byte[] apiHash = secrets.resolve(reference.secretRef(), "telegram-api-hash").orElse(null);
+        byte[] encrypt = secrets.resolve(reference.secretRef(), "telegram-session-key").orElse(null);
+        try {
+            if (apiId == null && apiHash == null && encrypt == null) {
+                var configured = vault.read();
+                if (configured == null) return null;
+                apiId = Integer.toString(configured.apiId()).getBytes(StandardCharsets.US_ASCII);
+                apiHash = configured.apiHash().getBytes(StandardCharsets.US_ASCII);
+                encrypt = configured.sessionKey().getBytes(StandardCharsets.US_ASCII);
+            }
+            if (apiId == null || apiHash == null || encrypt == null) return null;
+            int id = Integer.parseInt(new String(apiId, StandardCharsets.US_ASCII));
+            String hash = new String(apiHash, StandardCharsets.US_ASCII);
+            String key = new String(encrypt, StandardCharsets.US_ASCII);
+            var decoded = Base64.getDecoder().decode(key);
+            int length = decoded.length;
+            Arrays.fill(decoded, (byte) 0);
+            if (id <= 0 || !TdlibCredentialVault.validHash(hash) || length != 32) return null;
+            Path directory = storage.resolve(reference.integrationId().toString()).toAbsolutePath().normalize();
+            return payloads.command("setTdlibParameters").put("use_test_dc", testDc)
+                    .put("database_directory", directory.toString()).put("files_directory", fileDirectory(reference.integrationId()).toString())
+                    .put("database_encryption_key", key).put("use_message_database", false)
+                    .put("use_chat_info_database", false).put("use_file_database", false).put("use_secret_chats", false)
+                    .put("api_id", id).put("api_hash", hash).put("system_language_code", "en")
+                    .put("device_model", "Unified Support Inbox").put("application_version", "USI v1");
+        } catch (IllegalArgumentException invalid) {
+            return null;
+        } finally {
+            if (apiId != null) Arrays.fill(apiId, (byte) 0);
+            if (apiHash != null) Arrays.fill(apiHash, (byte) 0);
+            if (encrypt != null) Arrays.fill(encrypt, (byte) 0);
+        }
+    }
+
+    @PreDestroy
+    synchronized void shutdown() {
+        stopped = true;
+        var session = current;
+        current = null;
+        if (session != null) session.transport.close();
+    }
+
+    private Path fileDirectory(UUID integrationId) {
+        return Path.of(System.getProperty("java.io.tmpdir"), "usi-tdlib-" + integrationId).toAbsolutePath().normalize();
+    }
+
+    record View(String state, boolean connected, String qrUrl, boolean discovering, Instant discoveredAt, boolean automaticDiscovery) {}
+
+    final class Session {
+        final CredentialReference reference;
+        final TdlibProcess transport;
+        private final AtomicBoolean discovering = new AtomicBoolean();
+        private final Map<Long, JsonNode> senders = new ConcurrentHashMap<>();
+        private final Map<Long, JsonNode> chats = new ConcurrentHashMap<>();
+        private final Map<Long, JsonNode> supergroups = new ConcurrentHashMap<>();
+        private final Map<Long, JsonNode> basicGroups = new ConcurrentHashMap<>();
+        private final Map<String, CompletableFuture<JsonNode>> sending = new ConcurrentHashMap<>();
+        private ObjectNode parameters;
+        private volatile String state = "STARTING";
+        private volatile String qr;
+        private volatile boolean connected;
+        private volatile Instant discoveredAt;
+        private volatile Instant discoveryAttemptAt;
+        private volatile boolean automaticDiscovery = true;
+        private volatile boolean discoverNewChats;
+        private final Map<Long, java.util.Set<String>> membership = new ConcurrentHashMap<>();
+        private volatile long self;
+
+        Session(CredentialReference reference, ObjectNode parameters) {
+            this.reference = reference;
+            this.parameters = parameters;
+            this.transport = new TdlibProcess(json, python, bridge, library,
+                    storage.resolve(reference.integrationId().toString()).toAbsolutePath().normalize(), this::update);
+        }
+
+        JsonNode call(ObjectNode request) {
+            return transport.execute(request, REQUEST_TIMEOUT);
+        }
+
+        JsonNode send(ObjectNode request) {
+            var response = call(request);
+            if ("error".equals(type(response)) || !response.path("sending_state").isObject()) return response;
+            String key = response.path("chat_id").asLong() + ":" + response.path("id").asLong();
+            var confirmation = sending.computeIfAbsent(key, id -> new CompletableFuture<>());
+            try {
+                return confirmation.get(60, TimeUnit.SECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new TdlibProcess.Unavailable();
+            } catch (ExecutionException | TimeoutException unavailable) {
+                throw new TdlibProcess.Unavailable();
+            } finally {
+                sending.remove(key, confirmation);
+            }
+        }
+
+        private void confirmSend(JsonNode update) {
+            var message = update.path("message");
+            String key = message.path("chat_id").asLong() + ":" + update.path("old_message_id").asLong();
+            var confirmation = sending.computeIfAbsent(key, id -> new CompletableFuture<>());
+            confirmation.complete("updateMessageSendFailed".equals(type(update)) ? update.path("error") : message);
+            CompletableFuture.delayedExecutor(90, TimeUnit.SECONDS).execute(() -> sending.remove(key, confirmation));
+        }
+
+        Path fileDirectory() {
+            return TdlibAccount.this.fileDirectory(reference.integrationId());
+        }
+
+        private void update(JsonNode update) {
+            if (current != this || !transport.alive()) return;
+            long chatId = update.path("chat_id").asLong();
+            switch (type(update)) {
+                case "updateAuthorizationState" -> authorization(update.path("authorization_state"));
+                case "updateConnectionState" -> {
+                    connected = "connectionStateReady".equals(type(update.path("state")));
+                    if (connected && "READY".equals(state) && discoveredAt == null) discover(automaticDiscovery);
+                }
+                case "updateUser" -> {
+                    var sender = update.path("user");
+                    senders.put(sender.path("id").asLong(), sender);
+                }
+                case "updateSupergroup" -> recordGroup(supergroups, update.path("supergroup"));
+                case "updateBasicGroup" -> recordGroup(basicGroups, update.path("basic_group"));
+                case "updateNewChat" -> {
+                    var chat = update.path("chat");
+                    long id = chat.path("id").asLong();
+                    chats.put(id, chat);
+                    var lists = ConcurrentHashMap.<String>newKeySet();
+                    chat.path("chat_lists").forEach(list -> lists.add(type(list)));
+                    chat.path("positions").forEach(position -> lists.add(type(position.path("list"))));
+                    membership.put(id, lists);
+                    project(id);
+                }
+                case "updateChatTitle" -> changeChat(chatId, "title", update);
+                case "updateChatMessageAutoDeleteTime" -> changeChat(chatId, "message_auto_delete_time", update);
+                case "updateChatHasProtectedContent" -> changeChat(chatId, "has_protected_content", update);
+                case "updateChatAddedToList", "updateChatRemovedFromList" -> {
+                    var lists = membership.computeIfAbsent(chatId, id -> ConcurrentHashMap.newKeySet());
+                    String list = type(update.path("chat_list"));
+                    if ("updateChatAddedToList".equals(type(update))) lists.add(list);
+                    else lists.remove(list);
+                    project(chatId);
+                }
+                case "updateMessageSendSucceeded", "updateMessageSendFailed" -> confirmSend(update);
+                case "updateNewMessage" -> accept(update.path("message"), false);
+                case "updateDeleteMessages" -> removeMessages(chatId, update);
+                case "updateMessageEdited" -> {
+                    if ("READY".equals(state) && channel(chatId) != null && monitored(chatId)) {
+                        Thread.ofVirtual().start(() -> {
+                            try {
+                                accept(call(payloads.command("getMessage").put("chat_id", chatId)
+                                        .put("message_id", update.path("message_id").asLong())), true);
+                            } catch (TdlibProcess.Unavailable unavailable) {
+                                // Reconnect restores transient provider unavailability.
+                            }
+                        });
+                    }
+                }
+                default -> { }
+            }
+        }
+
+        private void authorization(JsonNode authorization) {
+            String type = type(authorization);
+            qr = null;
+            if ("authorizationStateWaitTdlibParameters".equals(type)) {
+                var request = parameters;
+                parameters = null;
+                if (request == null || "error".equals(type(call(request)))) {
+                    state = "CONFIGURATION_ERROR";
+                }
+                return;
+            }
+            state = switch (type) {
+                case "authorizationStateWaitPhoneNumber" -> "WAIT_LOGIN";
+                case "authorizationStateWaitCode" -> "WAIT_CODE";
+                case "authorizationStateWaitPassword" -> "WAIT_PASSWORD";
+                case "authorizationStateWaitEmailAddress" -> "WAIT_EMAIL";
+                case "authorizationStateWaitEmailCode" -> "WAIT_EMAIL_CODE";
+                case "authorizationStateWaitOtherDeviceConfirmation" -> {
+                    String link = authorization.path("link").asText();
+                    qr = link.matches("tg://login\\?token=[A-Za-z0-9_-]+={0,2}") ? link : null;
+                    yield "WAIT_QR";
+                }
+                case "authorizationStateReady" -> bindIdentity() ? "READY" : "ACCOUNT_MISMATCH";
+                case "authorizationStateLoggingOut", "authorizationStateClosing", "authorizationStateClosed" -> "DISCONNECTING";
+                default -> "AUTHORIZATION_UNAVAILABLE";
+            };
+            if ("READY".equals(state) && connected) discover(automaticDiscovery);
+        }
+
+        private boolean bindIdentity() {
+            long id = call(payloads.command("getMe")).path("id").asLong();
+            if (id <= 0) return false;
+            jdbc.update("""
+                    INSERT INTO telegram_account_bindings (integration_id, account_user_id)
+                    VALUES (?, ?) ON CONFLICT (integration_id) DO NOTHING
+                    """, reference.integrationId(), id);
+            var bound = jdbc.queryForObject("SELECT account_user_id FROM telegram_account_bindings WHERE integration_id = ?",
+                    Long.class, reference.integrationId());
+            if (!Long.valueOf(id).equals(bound)) {
+                call(payloads.command("logOut"));
+                return false;
+            }
+            automaticDiscovery = Boolean.TRUE.equals(jdbc.queryForObject("""
+                    SELECT automatic_discovery FROM telegram_account_bindings WHERE integration_id = ?
+                    """, Boolean.class, reference.integrationId()));
+            self = id;
+            return true;
+        }
+
+        private void changeChat(long chatId, String key, JsonNode update) {
+            chats.computeIfPresent(chatId, (id, chat) -> {
+                var changed = (ObjectNode) chat.deepCopy();
+                changed.set(key, update.path(key));
+                return changed;
+            });
+            project(chatId);
+        }
+
+        private void recordGroup(Map<Long, JsonNode> groups, JsonNode group) {
+            long id = group.path("id").asLong();
+            var previous = groups.put(id, group);
+            if (!group.equals(previous)) {
+                String groupId = groups == basicGroups ? "basic_group_id" : "supergroup_id";
+                chats.forEach((chatId, chat) -> {
+                    if (chat.path("type").path(groupId).asLong() == id) project(chatId);
+                });
+            }
+        }
+
+        DiscoveredChannel channel(long chatId) {
+            var chat = chats.get(chatId);
+            if (chat == null || self <= 0) return null;
+            var lists = membership.getOrDefault(chatId, java.util.Set.of());
+            if (!lists.contains("chatListMain") && !lists.contains("chatListArchive")) return null;
+            var chatType = chat.path("type");
+            var group = switch (type(chatType)) {
+                case "chatTypeBasicGroup" -> basicGroups.get(chatType.path("basic_group_id").asLong());
+                case "chatTypeSupergroup" -> supergroups.get(chatType.path("supergroup_id").asLong());
+                default -> null;
+            };
+            return payloads.discovered(reference.integrationId(), chat, group, self);
+        }
+
+        private void project(long id) {
+            var route = channel(id);
+            if (current != this || !"READY".equals(state)) return;
+            if (route != null && (automaticDiscovery || discoverNewChats
+                    || policy.resolve(reference.integrationId(), route.externalChannelId()).isPresent())) channels.upsert(route);
+            else channels.markInactive(reference.integrationId(), Long.toString(id));
+        }
+
+        private boolean monitored(long chatId) {
+            return policy.resolve(reference.integrationId(), Long.toString(chatId))
+                    .filter(route -> route.active() && route.customerMapped() && !route.ignored()).isPresent();
+        }
+
+        private void removeMessages(long chatId, JsonNode update) {
+            if (!"READY".equals(state) || channel(chatId) == null || !monitored(chatId)
+                    || !update.path("is_permanent").asBoolean() || update.path("from_cache").asBoolean()) return;
+            String conversation = Long.toString(chatId);
+            Instant occurred = Instant.now();
+            for (var message : update.path("message_ids")) {
+                String id = message.asText();
+                var target = jdbc.query("""
+                        SELECT m.author_external_id, m.external_thread_key
+                        FROM messages m JOIN cases c ON c.id = m.case_id
+                        WHERE c.integration_id = ? AND c.external_conversation_id = ?
+                          AND m.external_message_id = ? AND m.kind = 'CUSTOMER' AND m.inbound
+                        """, (row, index) -> new String[]{row.getString(1), row.getString(2)},
+                        reference.integrationId(), conversation, id).stream().findFirst().orElse(null);
+                if (target == null) continue;
+                String event = "account:" + chatId + ":" + id + ":delete";
+                var payload = json.createObjectNode().put("telegramAccountEvent", event).put("chatId", conversation)
+                        .put("messageId", id).put("authorId", target[0]).put("topicId", target[1])
+                        .put("text", "").put("occurredAt", occurred.getEpochSecond()).put("mutation", "DELETE");
+                inbound.acceptMessage(reference.integrationId(), conversation, occurred, event, payload.toString(),
+                        UUID.randomUUID().toString());
+            }
+        }
+
+        private void accept(JsonNode message, boolean edit) {
+            if (current != this || !"READY".equals(state)) return;
+            var route = channel(message.path("chat_id").asLong());
+            var update = payloads.incoming(message, route, self, edit);
+            if (update == null) return;
+            long userId = message.path("sender_id").path("user_id").asLong();
+            var sender = senders.get(userId);
+            if (sender != null) {
+                if ("userTypeBot".equals(type(sender.path("type")))) return;
+                String name = (sender.path("first_name").asText() + " " + sender.path("last_name").asText()).strip();
+                if (!name.isEmpty()) update.payload().put("authorName", name.substring(0,
+                        name.offsetByCodePoints(0, Math.min(200, name.codePointCount(0, name.length())))));
+            }
+            inbound.acceptMessage(reference.integrationId(), update.chatId(), update.sentAt(), update.eventId(),
+                    update.payload().toString(), UUID.randomUUID().toString());
+        }
+
+        private void discover(boolean exposeNew) {
+            if (!discovering.compareAndSet(false, true)) return;
+            discoverNewChats = exposeNew;
+            discoveryAttemptAt = Instant.now();
+            Thread.ofVirtual().name("telegram-discovery").start(() -> {
+                try {
+                    for (String listType : new String[]{"chatListMain", "chatListArchive"}) {
+                        while (current == this && "READY".equals(state)) {
+                            var request = payloads.command("loadChats").put("limit", 100);
+                            request.set("chat_list", payloads.command(listType));
+                            var response = call(request);
+                            if ("error".equals(type(response))) {
+                                if (response.path("code").asInt() != 404) return;
+                                break;
+                            }
+                        }
+                    }
+                    if (current == this && "READY".equals(state)) {
+                        transport.awaitUpdates();
+                        chats.keySet().forEach(this::project);
+                        discoveredAt = Instant.now();
+                    }
+                } catch (TdlibProcess.Unavailable unavailable) {
+                    // A subsequent discovery or reconnect can resume loading dialogs.
+                } finally {
+                    discoverNewChats = false;
+                    discovering.set(false);
+                }
+            });
+        }
+    }
+}

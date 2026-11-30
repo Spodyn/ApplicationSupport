@@ -34,7 +34,8 @@ class ChannelRepository {
                    c.grouping_strategy,
                    c.active,
                    c.last_message_at,
-                   c.metadata_json::text AS metadata_json
+                   c.metadata_json::text AS metadata_json,
+                   CASE WHEN i.provider = 'TELEGRAM' THEN c.metadata_json ->> 'telegramChatType' END AS telegram_chat_type
             FROM channels c
             JOIN integrations i ON i.id = c.integration_id
             LEFT JOIN customers customer ON customer.id = c.customer_id
@@ -74,7 +75,7 @@ class ChannelRepository {
     Optional<Decision> lockTelegramRoute(UUID integrationId, String externalChannelId) {
         return jdbc.query("""
                 SELECT c.id, c.ignored, c.active AND i.status = 'ENABLED' AS active,
-                       c.customer_id IS NOT NULL AS mapped,
+                       EXISTS (SELECT 1 FROM customers WHERE id = c.customer_id AND active) AS mapped,
                        GREATEST(c.monitoring_since, i.telegram_enabled_since) AS monitoring_since
                 FROM channels c JOIN integrations i ON c.integration_id = i.id
                 WHERE i.id = ? AND i.provider = 'TELEGRAM' AND c.external_channel_id = ?
@@ -122,7 +123,7 @@ class ChannelRepository {
                     last_message_at,
                     metadata_json
                 )
-                VALUES (?, ?, ?, ?, FALSE, ?, ?, ?, CAST(? AS jsonb))
+                VALUES (?, ?, ?, ?, ? IN ('TELEGRAM_TOPIC', 'TELEGRAM_CHAT_ACTIVE_CASE'), ?, ?, ?, CAST(? AS jsonb))
                 ON CONFLICT (integration_id, external_channel_id)
                 DO UPDATE SET
                     name = EXCLUDED.name,
@@ -140,13 +141,14 @@ class ChannelRepository {
             preparedStatement.setString(3, name);
             preparedStatement.setObject(4, discovered.defaultCustomerId());
             preparedStatement.setString(5, discovered.groupingStrategy().name());
-            preparedStatement.setBoolean(6, discovered.active());
+            preparedStatement.setString(6, discovered.groupingStrategy().name());
+            preparedStatement.setBoolean(7, discovered.active());
             preparedStatement.setObject(
-                    7,
+                    8,
                     discovered.lastMessageAt() == null
                             ? null
                             : OffsetDateTime.ofInstant(discovered.lastMessageAt(), ZoneOffset.UTC));
-            preparedStatement.setString(8, metadataJson);
+            preparedStatement.setString(9, metadataJson);
         }, (resultSet, rowNumber) -> resultSet.getObject("id", UUID.class)).stream()
                 .findFirst()
                 .flatMap(this::findById)
@@ -226,6 +228,13 @@ class ChannelRepository {
                 .orElseThrow(() -> new IllegalArgumentException("Channel was not found."));
     }
 
+    void markInactive(UUID integrationId, String externalChannelId) {
+        jdbc.update("""
+                UPDATE channels SET active = FALSE
+                WHERE integration_id = ? AND external_channel_id = ? AND active
+                """, integrationId, externalChannelId);
+    }
+
     void markAllInactive(UUID integrationId) {
         Objects.requireNonNull(integrationId, "integrationId");
         jdbc.update("UPDATE channels SET active = FALSE WHERE integration_id = ?", integrationId);
@@ -244,7 +253,8 @@ class ChannelRepository {
                 ChannelGroupingStrategy.valueOf(resultSet.getString("grouping_strategy")),
                 resultSet.getBoolean("active"),
                 nullableInstant(resultSet, "last_message_at"),
-                resultSet.getString("metadata_json"));
+                resultSet.getString("metadata_json"),
+                resultSet.getString("telegram_chat_type"));
     }
 
     private static Instant nullableInstant(ResultSet resultSet, String column) throws SQLException {

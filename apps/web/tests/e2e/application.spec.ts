@@ -1437,6 +1437,52 @@ for (const english of [true, false]) {
   })
 }
 
+for (const look of ["VIOLET", "PRECISION"] as const) {
+  for (const theme of ["LIGHT", "DARK"] as const) {
+    test(`Telegram account QR and two-step authorization use the established Settings design in ${look} ${theme}`, async ({ page }) => {
+      await preparePage(page, true, { english: true })
+      await prepareSettingsApi(page)
+      const integrationId = "018f0000-0000-7000-8000-000000000311"
+      let state = "WAIT_LOGIN"
+      let created = false
+      const integration = { id: integrationId, provider: "TELEGRAM", displayName: "Telegram", status: "CONFIGURING",
+        health: "UNKNOWN", workspaceExternalId: "tdlib-account", workspaceName: "Telegram", secretConfigured: true }
+      await page.route("**/api/v1/users/me/appearance-preferences", (route) =>
+        route.fulfill({ json: { look, mode: theme, saved: true } }))
+      await page.route("**/api/v1/admin/integrations", (route) => route.fulfill({ json: created ? [integration] : [] }))
+      await page.route("**/api/v1/admin/integrations/telegram/availability", (route) =>
+        route.fulfill({ json: { available: true, credentialsConfigured: true } }))
+      await page.route("**/api/v1/admin/integrations/telegram", (route) => {
+        created = true
+        return route.fulfill({ status: 201, json: integration })
+      })
+      const view = () => ({ state, qrUrl: state === "WAIT_QR" ? "tg://login?token=synthetic-fixture" : null,
+        connected: state === "READY", discovering: false, discoveredAt: null, automaticDiscovery: true })
+      await page.route(`**/api/v1/admin/integrations/${integrationId}/telegram-account`, (route) =>
+        route.fulfill({ json: view() }))
+      await page.route(`**/api/v1/admin/integrations/${integrationId}/telegram-account/authorize`, (route) => {
+        const { action } = route.request().postDataJSON()
+        state = action === "qr" ? "WAIT_QR" : "READY"
+        return route.fulfill({ json: view() })
+      })
+
+      await page.goto("/settings")
+      await page.getByRole("tab", { name: "Integrations", exact: true }).click()
+      await page.getByRole("button", { name: "Connect Telegram", exact: true }).click()
+      const dialog = page.getByRole("dialog", { name: "Telegram account" })
+      await dialog.getByRole("button", { name: "Connect with QR code" }).click()
+      await expect(dialog.getByRole("img", { name: "Telegram sign-in QR code" })).toBeVisible()
+      state = "WAIT_PASSWORD"
+      const password = dialog.getByLabel("Two-step verification password")
+      await password.fill("synthetic-passphrase")
+      await dialog.getByRole("button", { name: "Confirm" }).click()
+      await expect(dialog.getByText("Account authorized")).toBeVisible()
+      await expect(page.locator("html")).toHaveAttribute("data-look", look.toLowerCase())
+      await expect(page.locator("html")).toHaveClass(new RegExp(theme.toLowerCase()))
+    })
+  }
+}
+
 test("Settings disables Telegram monitoring only for chats selected by the administrator", async ({ page }) => {
   await preparePage(page, true, { english: true })
   await prepareSettingsApi(page, { provider: "TEAMS" })

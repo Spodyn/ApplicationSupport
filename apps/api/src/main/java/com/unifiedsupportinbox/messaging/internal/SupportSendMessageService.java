@@ -65,6 +65,11 @@ class SupportSendMessageService {
             MessageBodyFormat bodyFormat,
             List<UUID> attachmentIds,
             String correlationId) {
+        return send(caseId, userId, idempotencyKey, body, bodyFormat, attachmentIds, null, correlationId);
+    }
+
+    IdempotencyResult send(UUID caseId, UUID userId, String idempotencyKey, String body,
+            MessageBodyFormat bodyFormat, List<UUID> attachmentIds, UUID replyToMessageId, String correlationId) {
         Objects.requireNonNull(caseId, "caseId");
         Objects.requireNonNull(userId, "userId");
         String normalizedBody = body == null || body.isBlank() ? "" : body;
@@ -75,11 +80,12 @@ class SupportSendMessageService {
         }
         String normalizedCorrelationId = requireText(correlationId, "correlationId", 128);
 
-        Map<String, Object> canonicalRequest = Map.of(
+        var canonicalRequest = new java.util.LinkedHashMap<String,Object>(Map.of(
                 "caseId", caseId.toString(),
                 "body", normalizedBody,
                 "bodyFormat", normalizedFormat.name(),
-                "attachmentIds", normalizedAttachments.stream().map(UUID::toString).toList());
+                "attachmentIds", normalizedAttachments.stream().map(UUID::toString).toList()));
+        if (replyToMessageId != null) canonicalRequest.put("replyToMessageId", replyToMessageId.toString());
 
         return idempotency.execute(
                 userId,
@@ -92,6 +98,7 @@ class SupportSendMessageService {
                         normalizedBody,
                         normalizedFormat,
                         normalizedAttachments,
+                        replyToMessageId,
                         normalizedCorrelationId));
     }
 
@@ -102,6 +109,11 @@ class SupportSendMessageService {
             MessageBodyFormat bodyFormat,
             List<UUID> attachmentIds,
             String correlationId) {
+        return executeSend(caseId, userId, body, bodyFormat, attachmentIds, null, correlationId);
+    }
+
+    private IdempotencyResponse executeSend(UUID caseId, UUID userId, String body, MessageBodyFormat bodyFormat,
+            List<UUID> attachmentIds, UUID replyToMessageId, String correlationId) {
         requireEligibleUser(userId);
         CaseSendContext context = jdbc.query("""
                 SELECT owner_user_id, status, external_thread_key, version,
@@ -127,6 +139,7 @@ class SupportSendMessageService {
             throw ApiProblemException.conflict("A user who has voted Ignore cannot reply to this Case.");
         }
 
+        Long telegramReplyTarget = replyToMessageId == null ? null : telegramReplyTarget(caseId, replyToMessageId);
         lockAndValidateAttachments(caseId, attachmentIds);
 
         UUID messageId = jdbc.queryForObject("""
@@ -145,8 +158,8 @@ class SupportSendMessageService {
                     provider_created_at,
                     edited_at,
                     deleted_at,
-                    correlation_id, created_at, reply_wait_case_version
-                ) VALUES (?, NULL, ?, 'SUPPORT', ?, NULL, (SELECT display_name FROM users WHERE id = ?), ?, ?, FALSE, 'QUEUED', NULL, NULL, NULL, ?, statement_timestamp(), ?)
+                    correlation_id, created_at, reply_wait_case_version, telegram_reply_to_external_id
+                ) VALUES (?, NULL, ?, 'SUPPORT', ?, NULL, (SELECT display_name FROM users WHERE id = ?), ?, ?, FALSE, 'QUEUED', NULL, NULL, NULL, ?, statement_timestamp(), ?, ?)
                 RETURNING id
                 """, UUID.class,
                 caseId,
@@ -155,7 +168,7 @@ class SupportSendMessageService {
                 userId,
                 body,
                 bodyFormat.name(),
-                correlationId, context.version());
+                correlationId, context.version(), telegramReplyTarget);
 
         if (messageId == null) {
             throw new IllegalStateException("Support Message insert returned no id.");
@@ -174,6 +187,18 @@ class SupportSendMessageService {
         response.put("messageId", messageId.toString());
         response.put("deliveryStatus", "QUEUED");
         return new IdempotencyResponse(202, response);
+    }
+
+    private Long telegramReplyTarget(UUID caseId, UUID replyToMessageId) {
+        return jdbc.query("""
+                SELECT m.external_message_id::bigint
+                FROM messages m JOIN cases c ON c.id = m.case_id JOIN integrations i ON c.integration_id = i.id
+                WHERE m.id = ? AND m.case_id = ? AND i.provider = 'TELEGRAM' AND i.workspace_external_id = ?
+                  AND m.inbound AND m.kind = 'CUSTOMER' AND m.deleted_at IS NULL
+                  AND m.external_message_id ~ '^[1-9][0-9]{0,15}$'
+                """, (row, index) -> row.getLong(1), replyToMessageId, caseId,
+                com.unifiedsupportinbox.integration.TelegramAccountRuntime.WORKSPACE).stream().findFirst()
+                .orElseThrow(() -> ApiProblemException.validationFailed("The selected Telegram message cannot be replied to."));
     }
 
     private void requireEligibleUser(UUID userId) {

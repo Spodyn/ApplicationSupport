@@ -79,7 +79,7 @@ Office packages are checked against the ZIP central directory, capped at 1,000 e
 
 Verify provider-specific signature/secret before business processing, protect against replay where supported, use constant-time comparisons and never log signing material. Do not apply a simplistic low IP rate limit that can drop a valid provider burst; instead use authentication/signature, body-size limits, concurrency/backpressure and per-integration abuse controls.
 
-Slack uses HMAC over raw body with 5-minute replay window. Telegram Bot API staging/prod verifies its configured secret-token header. Its callback admits only supported, monitored and mapped chat traffic to the durable inbox. Account-mode authorization and server-side session boundaries follow the [Telegram account contract](PRODUCT_CONTRACT.md#owner-approved-telegram-account-integration-2026-11-30). Teams uses its supported authenticated app/RSC model.
+Slack uses HMAC over raw body with 5-minute replay window. Telegram Bot API staging/prod verifies its configured secret-token header. Its callback admits only supported, monitored and mapped chat traffic to the durable inbox. Account-mode setup requires ADMIN and manage_integrations. The write-only credential form stores application credentials with authenticated encryption on the protected session volume. TDLib produces short-lived login challenges only on protected, non-cacheable responses. Account authorization and server-side session boundaries follow the [Telegram account contract](PRODUCT_CONTRACT.md#owner-approved-telegram-account-integration-2026-11-30). Teams uses its supported authenticated app/RSC model.
 
 ## 9. Trusted proxy
 

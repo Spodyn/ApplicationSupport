@@ -61,6 +61,7 @@ type ApiChannelRecord = {
   groupingStrategy: ChannelGroupingStrategy
   active: boolean
   lastMessageAt?: string | null
+  telegramChatType?: string | null
 }
 
 export type ApiBusinessHoursInterval = {
@@ -189,6 +190,7 @@ function mapChannel(channel: ApiChannelRecord): ManagedChannel {
     groupingStrategy: channel.groupingStrategy,
     active: channel.active,
     lastMessageAt: channel.lastMessageAt ?? undefined,
+    telegramChatType: channel.telegramChatType ?? undefined,
   }
 }
 
@@ -712,6 +714,49 @@ export const apiAdministrationSettingsRepository: AdministrationSettingsReposito
       return saved.rolePermissions as AdministrationSettings[K]
     }
     throw new Error(t("Sekcja {{value0}} nie obsługuje bezpośredniego zapisu.", { value0: String(key) }))
+  },
+
+  async telegramAccountAvailable() {
+    return createApiClient(browserApiTransport).getTelegramAccountAvailability()
+  },
+
+  async provisionTelegramCredentials(apiId, apiHash) {
+    await createApiClient(browserApiTransport).provisionTelegramApplicationCredentials({ body: { apiId, apiHash } })
+  },
+
+  async createTelegramAccount() {
+    const account = await createApiClient(browserApiTransport).createTelegramAccount()
+    if (!account.id || !account.provider || !account.status || !account.health || !account.displayName) {
+      throw new Error(t("Integracja Telegrama jest niedostępna."))
+    }
+    return mapIntegration({
+      ...account,
+      id: account.id,
+      provider: account.provider,
+      status: account.status,
+      health: account.health,
+      displayName: account.displayName,
+    })
+  },
+
+  async telegramAccountState(id) {
+    return createApiClient(browserApiTransport).getTelegramAccountState({ integrationId: id })
+  },
+
+  async authorizeTelegramAccount(id, action, value) {
+    await createApiClient(browserApiTransport).advanceTelegramAuthorization({ integrationId: id, body: { action, value } })
+  },
+
+  async discoverTelegramAccount(id) {
+    await createApiClient(browserApiTransport).discoverTelegramAccountChats({ integrationId: id })
+  },
+
+  async configureTelegramAutomaticDiscovery(id, enabled) {
+    await createApiClient(browserApiTransport).configureTelegramAutomaticDiscovery({ integrationId: id, body: { enabled } })
+  },
+
+  async disconnectTelegramAccount(id) {
+    await createApiClient(browserApiTransport).disconnectTelegramAccount({ integrationId: id })
   },
 
   async configureIntegration(input) {

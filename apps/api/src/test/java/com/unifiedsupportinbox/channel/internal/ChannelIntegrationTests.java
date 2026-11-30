@@ -301,7 +301,8 @@ class ChannelIntegrationTests {
         ChannelView selected = discoverTelegramChat(integration, "101", customer);
         ChannelView unselected = discoverTelegramChat(integration, "102", customer);
         ChannelView foreign = discoverTelegramChat(otherIntegration, "103", customer);
-        assertThat(selected.ignored()).isFalse();
+        assertThat(selected.ignored()).isTrue();
+        jdbc.update("UPDATE channels SET ignored = FALSE WHERE integration_id IN (?, ?)", integration, otherIntegration);
         String path = "/api/v1/admin/channels/telegram/monitoring";
         String request = """
                 {"integrationId":"%s","channelIds":["%s"],"monitored":false}

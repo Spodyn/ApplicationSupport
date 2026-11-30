@@ -1,0 +1,177 @@
+package com.unifiedsupportinbox.provider.telegram.internal;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
+
+import com.unifiedsupportinbox.ApiProblemException;
+import com.unifiedsupportinbox.integration.IntegrationProvider;
+import com.unifiedsupportinbox.integration.TelegramAccountRuntime;
+import com.unifiedsupportinbox.messaging.MessageBodyFormat;
+import com.unifiedsupportinbox.messaging.MessageDeliveryProvider.DeliveryCommand;
+import com.unifiedsupportinbox.messaging.MessageDeliveryProvider.Outcome;
+import com.unifiedsupportinbox.testing.TestInfrastructure;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+@Tag("integration")
+@ActiveProfiles("test")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK)
+class TdlibAccountIntegrationTests {
+    private static final PostgreSQLContainer POSTGRES = TestInfrastructure.postgres();
+    private static final Path FILES = fixtureDirectory();
+
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private TdlibAccount account;
+    @Autowired private TdlibAccountController controller;
+    @Autowired private TdlibMessageDeliveryProvider delivery;
+    @Autowired private TelegramInboundWorker inbound;
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        POSTGRES.start();
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+        registry.add("spring.datasource.driver-class-name", POSTGRES::getDriverClassName);
+        registry.add("spring.flyway.enabled", () -> true);
+        registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
+        registry.add("usi.bootstrap-admin.enabled", () -> false);
+        registry.add("usi.outbox.relay-enabled", () -> false);
+        registry.add("usi.providers.telegram.account.enabled", () -> true);
+        registry.add("usi.providers.telegram.account.test-dc", () -> true);
+        registry.add("usi.integration-secrets.backend", () -> "filesystem");
+        registry.add("usi.integration-secrets.directory", () -> FILES.resolve("credentials").toString());
+        registry.add("usi.providers.telegram.account.python", TdlibAccountIntegrationTests::python);
+        registry.add("usi.providers.telegram.account.bridge", () -> FILES.resolve("fixture.py").toString());
+        registry.add("usi.providers.telegram.account.library", () -> FILES.resolve("fixture.py").toString());
+        registry.add("usi.providers.telegram.account.storage", () -> FILES.resolve("sessions").toString());
+    }
+
+    @AfterAll
+    static void closeDatabase() {
+        POSTGRES.stop();
+    }
+
+    @AfterEach
+    void closeAccount() { account.shutdown(); }
+
+    @Test
+    void authorizesDiscoversFiltersConfirmsDeliveryAndRestoresSession() throws Exception {
+        UUID integration = jdbc.queryForObject("""
+                INSERT INTO integrations(provider,display_name,status,workspace_external_id,secret_ref)
+                VALUES ('TELEGRAM','Synthetic Telegram','CONFIGURING',?,?) RETURNING id
+                """, UUID.class, TelegramAccountRuntime.WORKSPACE, TelegramAccountRuntime.SECRET_REF);
+        var delegatedUser = UsernamePasswordAuthenticationToken.authenticated("synthetic-user", null,
+                List.of(new SimpleGrantedAuthority("ROLE_USER"), new SimpleGrantedAuthority("manage_integrations")));
+        assertThatThrownBy(() -> controller.view(delegatedUser, integration)).isInstanceOf(ApiProblemException.class);
+        await().atMost(Duration.ofSeconds(15)).until(() -> "WAIT_LOGIN".equals(account.view(integration).state()));
+        account.authorize(integration, "qr", null);
+        await().atMost(Duration.ofSeconds(5)).until(() -> "WAIT_PASSWORD".equals(account.view(integration).state()));
+        account.authorize(integration, "password", "synthetic-passphrase");
+
+        await().atMost(Duration.ofSeconds(12)).until(() -> account.view(integration).discoveredAt() != null);
+        assertThat(account.view(integration).state()).isEqualTo("READY");
+        assertThat(jdbc.queryForObject("SELECT name FROM channels WHERE integration_id = ?", String.class, integration))
+                .isEqualTo("Synthetic support");
+        assertThat(jdbc.queryForObject("SELECT ignored FROM channels WHERE integration_id = ?", Boolean.class, integration))
+                .isTrue();
+        jdbc.update("UPDATE integrations SET status='ENABLED' WHERE id=?", integration);
+        // Freeze fixture time at a known cutoff independent of the Docker VM's clock.
+        jdbc.update("UPDATE integrations SET telegram_enabled_since=to_timestamp(1600000000) WHERE id=?", integration);
+        inject(integration, message(500, "must not persist", false), connection("connectionStateConnecting"));
+        await().atMost(Duration.ofSeconds(5)).until(() -> !account.view(integration).connected());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM inbound_events WHERE integration_id=?", Integer.class, integration)).isZero();
+
+        UUID customer = jdbc.queryForObject("INSERT INTO customers(name) VALUES ('Synthetic customer') RETURNING id", UUID.class);
+        jdbc.update("UPDATE channels SET ignored=FALSE, customer_id=? WHERE integration_id=?", customer, integration);
+        jdbc.update("UPDATE channels SET monitoring_since=to_timestamp(1600000000) WHERE integration_id=?", integration);
+        inject(integration, connection("connectionStateReady"), message(502, "accepted synthetic text", false), message(503, "outgoing echo", true));
+        await().atMost(Duration.ofSeconds(6)).until(() -> jdbc.queryForObject("SELECT count(*) FROM inbound_events WHERE integration_id=?",
+                Integer.class, integration) == 1);
+        UUID event = jdbc.queryForObject("SELECT id FROM inbound_events WHERE integration_id=?", UUID.class, integration);
+        inbound.process(event);
+        UUID caseId = jdbc.queryForObject("SELECT id FROM cases WHERE integration_id=?", UUID.class, integration);
+        UUID message = jdbc.queryForObject("SELECT id FROM messages WHERE case_id=?", UUID.class, caseId);
+        assertThat(jdbc.queryForObject("SELECT body FROM messages WHERE id=?", String.class, message)).isEqualTo("accepted synthetic text");
+        var first = new DeliveryCommand(message, "synthetic-delivery", caseId, IntegrationProvider.TELEGRAM,
+                integration, "700", null, "Synthetic answer", MessageBodyFormat.PLAIN_TEXT, "synthetic-correlation");
+        var sent = delivery.deliver(first);
+        assertThat(sent.outcome()).isEqualTo(Outcome.SENT);
+        assertThat(delivery.deliver(first).providerMessageRef()).isEqualTo(sent.providerMessageRef());
+
+        var previous = account.requireReady(integration);
+        previous.transport.close();
+        await().atMost(Duration.ofSeconds(15)).ignoreException(TdlibProcess.Unavailable.class)
+                .until(() -> account.requireReady(integration) != previous);
+        assertThat(jdbc.queryForObject("SELECT ignored FROM channels WHERE integration_id=?", Boolean.class, integration)).isFalse();
+
+        account.disconnect(integration);
+        await().atMost(Duration.ofSeconds(15)).until(() -> "WAIT_LOGIN".equals(account.view(integration).state()));
+        assertThat(Files.exists(session(integration).resolve("authorized"))).isFalse();
+    }
+
+    private static Path session(UUID integration) {
+        return FILES.resolve("sessions").resolve(integration.toString());
+    }
+
+    private static void inject(UUID integration, String... updates) throws IOException {
+        Path directory = session(integration);
+        Path temporary = Files.createTempFile(directory, "events-", ".json");
+        Files.writeString(temporary, "[" + String.join(",", updates) + "]");
+        Files.move(temporary, directory.resolve("events.json"), StandardCopyOption.ATOMIC_MOVE);
+    }
+
+    private static String connection(String state) {
+        return """
+                {"kind":"updateConnectionState","state":{"@type":"%s"}}
+                """.formatted(state);
+    }
+
+    private static String message(long id, String body, boolean outgoing) {
+        return """
+                {"kind":"updateNewMessage","message":{"id":%d,"chat_id":700,"date":1700000000,"is_outgoing":%s,
+                "sender_id":{"@type":"messageSenderUser","user_id":700},
+                "content":{"@type":"messageText","text":{"text":"%s"}}}}
+                """.formatted(id, outgoing, body);
+    }
+
+    private static Path fixtureDirectory() {
+        try {
+            Path root = Files.createTempDirectory("usi-telegram-account-test-");
+            try (var source = TdlibAccountIntegrationTests.class.getResourceAsStream("/telegram/tdlib_fixture.py")) {
+                Files.copy(java.util.Objects.requireNonNull(source), root.resolve("fixture.py"));
+            }
+            Path credentials = Files.createDirectories(root.resolve("credentials").resolve(TelegramAccountRuntime.SECRET_REF));
+            Files.writeString(credentials.resolve("telegram-api-id"), "1");
+            Files.writeString(credentials.resolve("telegram-api-hash"), "0".repeat(32));
+            Files.writeString(credentials.resolve("telegram-session-key"), Base64.getEncoder().encodeToString(new byte[32]));
+            return root;
+        } catch (IOException failure) {
+            throw new IllegalStateException(failure);
+        }
+    }
+
+    private static String python() {
+        return System.getProperty("usi.test.python", "/usr/bin/python3");
+    }
+}

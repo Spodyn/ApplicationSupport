@@ -222,7 +222,7 @@ Out of v1:
 
 - broadcast channels.
 
-Telegram account mode is part of the [owner-approved contract](PRODUCT_CONTRACT.md#owner-approved-telegram-account-integration-2026-11-30). It is distinct from the Bot API webhook below. The official user API supplies account updates, and USI applies its channel allowlist at ingress. TDLib exposes an account-level authorization, and its chat discovery objects can contain a last-message preview. The owner permits receipt in memory. Persist only the identifiers, titles and chat types needed to configure monitoring. Keep message caching disabled. [TDLib schema](https://github.com/tdlib/td/blob/master/td/generate/scheme/td_api.tl) · [Telegram API terms](https://core.telegram.org/api/terms).
+Telegram account mode is part of the [owner-approved contract](PRODUCT_CONTRACT.md#owner-approved-telegram-account-integration-2026-11-30). It is distinct from the Bot API webhook below. The official user API supplies account updates, and USI applies its channel allowlist at ingress. TDLib exposes an account-level authorization, and its chat discovery objects can contain a last-message preview. The owner permits receipt in memory. Persist only the identifiers, titles and chat types needed to configure monitoring. Message, chat-information, file-index and secret-chat caches are disabled in the TDLib session. Newly discovered chats are Ignored by default. See [account setup and operational limits](TELEGRAM_ACCOUNT.md). [TDLib schema](https://github.com/tdlib/td/blob/master/td/generate/scheme/td_api.tl) · [Telegram API terms](https://core.telegram.org/api/terms).
 
 ### 4.2 Grouping
 

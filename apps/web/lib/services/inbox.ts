@@ -67,6 +67,7 @@ export interface InboxInternalNoteInput {
 }
 
 export interface InboxSendInput {
+  replyToMessageId?: string
   body: string
   attachments?: Array<File | InboxPendingAttachment | { fileName: string; size: string }>
   simulateFailure?: boolean

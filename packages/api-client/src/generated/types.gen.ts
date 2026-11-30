@@ -12,6 +12,7 @@ export type AdminChannel = {
   "groupingStrategy": ChannelGroupingStrategy
   "active": boolean
   "lastMessageAt": string | null
+  "telegramChatType"?: string | null
 }
 
 export type AdminChannelView = {
@@ -26,6 +27,7 @@ export type AdminChannelView = {
   "groupingStrategy": ChannelGroupingStrategy
   "active": boolean
   "lastMessageAt": string | null
+  "telegramChatType"?: string | null
 }
 
 export type AdminUserItem = {
@@ -1190,6 +1192,7 @@ export type SendMessageRequest = {
   "body"?: string
   "bodyFormat"?: MessageBodyFormat
   "attachmentIds"?: Array<string>
+  "replyToMessageId"?: string
 }
 
 export type SendMessageResponse = {
@@ -1206,6 +1209,34 @@ export type SnoozeRequest = {
 export type SnoozeResponse = {
   "caseId": string
   "snoozedUntil": string
+}
+
+export type TelegramAccountAuthorization = {
+  "action": "qr" | "phone" | "code" | "password" | "email" | "email-code"
+  "value"?: string | null
+}
+
+export type TelegramAccountAvailability = {
+  "available": boolean
+  "credentialsConfigured": boolean
+}
+
+export type TelegramAccountState = {
+  "state": string
+  "connected": boolean
+  "qrUrl": string | null
+  "discovering": boolean
+  "discoveredAt": string | null
+  "automaticDiscovery": boolean
+}
+
+export type TelegramApplicationCredentials = {
+  "apiId": number
+  "apiHash": string
+}
+
+export type TelegramAutomaticDiscoveryRequest = {
+  "enabled": boolean
 }
 
 export type TelegramMonitoringRequest = {

@@ -45,6 +45,14 @@ export interface CredentialActionToken {
 }
 
 export interface AdministrationSettingsRepository {
+  telegramAccountAvailable(): Promise<{ available: boolean; credentialsConfigured: boolean }>
+  provisionTelegramCredentials(apiId: number, apiHash: string): Promise<void>
+  createTelegramAccount(): Promise<ManagedIntegration>
+  telegramAccountState(id: string): Promise<import("@/lib/domain/administration").TelegramAccountState>
+  authorizeTelegramAccount(id: string, action: import("@/lib/domain/administration").TelegramAuthorizationAction, value?: string): Promise<void>
+  discoverTelegramAccount(id: string): Promise<void>
+  configureTelegramAutomaticDiscovery(id: string, enabled: boolean): Promise<void>
+  disconnectTelegramAccount(id: string): Promise<void>
   setTeamsConversationMode(input: { integrationId?: string; channelId?: string; mode: import("@/lib/domain/administration").TeamsConversationSelection; revision: number }): Promise<void>
   getProviderSetup(): Promise<import("@/lib/domain/administration").ProviderRuntimeSetup[]>
   setAutomaticDiscovery(id: string, automatic: boolean): Promise<void>
@@ -266,6 +274,15 @@ export const mockAdministrationSettingsRepository: AdministrationSettingsReposit
     settingsState[key] = structuredClone(value) as never
     return delay(settingsState[key])
   },
+
+  async telegramAccountAvailable() { return { available: false, credentialsConfigured: false } },
+  async provisionTelegramCredentials() { throw new Error(t("Integracja Telegrama jest niedostępna.")) },
+  async createTelegramAccount() { throw new Error(t("Integracja Telegrama jest niedostępna.")) },
+  async telegramAccountState() { throw new Error(t("Integracja Telegrama jest niedostępna.")) },
+  async authorizeTelegramAccount() { throw new Error(t("Integracja Telegrama jest niedostępna.")) },
+  async discoverTelegramAccount() { throw new Error(t("Integracja Telegrama jest niedostępna.")) },
+  async configureTelegramAutomaticDiscovery() { throw new Error(t("Integracja Telegrama jest niedostępna.")) },
+  async disconnectTelegramAccount() { throw new Error(t("Integracja Telegrama jest niedostępna.")) },
 
   async configureIntegration(input) {
     requireCurrentAdministrationPermission("manage_integrations")

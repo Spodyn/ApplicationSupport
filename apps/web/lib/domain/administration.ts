@@ -94,6 +94,17 @@ export type IntegrationHealth = "unknown" | "healthy" | "degraded" | "unavailabl
 export type TeamsConversationMode = "THREAD_BASED" | "CHANNEL_BASED"
 export type TeamsConversationSelection = TeamsConversationMode | "INHERIT"
 
+export type TelegramAuthorizationAction = "qr" | "phone" | "code" | "password" | "email" | "email-code"
+
+export interface TelegramAccountState {
+  state: string
+  connected: boolean
+  qrUrl: string | null
+  automaticDiscovery: boolean
+  discovering: boolean
+  discoveredAt: string | null
+}
+
 export interface ManagedIntegration {
   conversationMode?: TeamsConversationMode
   conversationRevision?: number
@@ -132,6 +143,7 @@ export interface ManagedCustomerOption {
 
 export interface ManagedChannel {
   integrationId?: string
+  telegramChatType?: string
   conversationSelection?: TeamsConversationSelection
   effectiveConversationMode?: TeamsConversationMode
   conversationRevision?: number

@@ -20,8 +20,11 @@ public interface ChannelIngestionPolicy {
         }
 
         public boolean accepts(Instant timestamp) {
-            return active && customerMapped && !ignored
-                    && (monitoringSince == null || timestamp.isAfter(monitoringSince));
+            return monitored() && (monitoringSince == null || timestamp.isAfter(monitoringSince));
+        }
+
+        public boolean monitored() {
+            return active && customerMapped && !ignored;
         }
 
 

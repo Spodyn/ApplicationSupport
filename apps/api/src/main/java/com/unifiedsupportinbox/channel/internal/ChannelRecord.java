@@ -18,7 +18,8 @@ record ChannelRecord(
         ChannelGroupingStrategy groupingStrategy,
         boolean active,
         Instant lastMessageAt,
-        String metadataJson) {
+        String metadataJson,
+        String telegramChatType) {
 
     ChannelView toView() {
         return new ChannelView(
@@ -32,6 +33,7 @@ record ChannelRecord(
                 ignored,
                 groupingStrategy,
                 active,
-                lastMessageAt);
+                lastMessageAt,
+                telegramChatType);
     }
 }

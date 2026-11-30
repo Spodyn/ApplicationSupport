@@ -2615,6 +2615,7 @@
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackProviderAttachmentGatewayTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/telegram/internal/TelegramChatCaseMappingIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/telegram/internal/TelegramTopicCaseMappingIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/provider/telegram/internal/TdlibAccountIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/telegram/internal/TelegramWebhookIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/channel/internal/ChannelIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/PostgresFlywayLifecycleIntegrationTests.java",
@@ -2636,7 +2637,7 @@
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/teams/internal/TeamsConversationIsolationIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/workflow/TeamsChannelReopenIntegrationTests.java"
       ],
-      "gap": "Teams text and attachment transfer have synthetic regressions; live permission/recipient acceptance is tracked in the technical audit. Group-chat live acceptance, recovery and full installation lifecycle remain outstanding. Telegram account and outbound acceptance remain pending.",
+      "gap": "Teams text and attachment transfer have synthetic regressions; live permission/recipient acceptance is tracked in the technical audit. Group-chat live acceptance, recovery and full installation lifecycle remain outstanding. Telegram account authorization, discovery, privacy, confirmation and restart are covered by a synthetic integration scenario. Live Telegram acceptance requires an approved test conversation.",
       "sources": [
         "docs/PRODUCT_CONTRACT.md",
         "apps/api/src/main/java/com/unifiedsupportinbox/provider",
@@ -2681,6 +2682,13 @@
         {
           "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/telegram/internal/TelegramTopicCaseMappingIntegrationTests.java",
           "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/provider/telegram/internal/TelegramTopicCaseMappingIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/telegram/internal/TdlibAccountIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/provider/telegram/internal/TdlibAccountIntegrationTests.java",
           "layer": "integration",
           "ci": "integration",
           "kind": "suite"

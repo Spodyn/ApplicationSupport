@@ -1,4 +1,22 @@
 # syntax=docker/dockerfile:1
+FROM eclipse-temurin:25-jdk-noble@sha256:8599ea2d8f71696f00dcdf46213a4b65fa97ceeaa318671fccba6b0af2727792 AS tdlib
+RUN sed -E -i \
+    -e 's#^URIs: http://(archive|security)\.ubuntu\.com/ubuntu/?$#URIs: https://azure.archive.ubuntu.com/ubuntu/#' \
+    -e 's#^URIs: http://ports\.ubuntu\.com/#URIs: https://ports.ubuntu.com/#' \
+    /etc/apt/sources.list.d/ubuntu.sources \
+    && apt-get -o APT::Update::Error-Mode=any update \
+    && apt-get install -y --no-install-recommends git cmake ninja-build clang gperf libssl-dev zlib1g-dev ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+RUN git init /src && git -C /src fetch --depth 1 https://github.com/tdlib/td.git b29c8c09a51ca05c7e74b075be5a275c597a0e32 \
+    && git -C /src checkout --detach FETCH_HEAD \
+    && test "$(git -C /src rev-parse HEAD)" = b29c8c09a51ca05c7e74b075be5a275c597a0e32
+RUN cmake -S /src -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+    -DTD_ENABLE_LTO=OFF -DCMAKE_CXX_FLAGS_RELEASE="-O1 -DNDEBUG" \
+    && cmake --build /build --target tdjson --parallel 2 \
+    && mkdir /out \
+    && cp -L /build/libtdjson.so /out/libtdjson.so \
+    && cp /src/LICENSE_1_0.txt /out/TDLib-LICENSE
+
 FROM scratch AS maven-cache
 COPY infra/maven-cache-empty/.keep /.keep
 
@@ -31,11 +49,14 @@ RUN sed -E -i \
     -e 's#^URIs: http://ports\.ubuntu\.com/#URIs: https://ports.ubuntu.com/#' \
     /etc/apt/sources.list.d/ubuntu.sources \
     && apt-get -o APT::Update::Error-Mode=any update \
-    && apt-get install -y --no-install-recommends curl \
+    && apt-get install -y --no-install-recommends curl python3 libstdc++6 libssl3t64 zlib1g \
     && rm -rf /var/lib/apt/lists/* \
-    && groupadd --gid 10001 usi && useradd --uid 10001 --gid 10001 --no-create-home usi
+    && groupadd --gid 10001 usi && useradd --uid 10001 --gid 10001 --no-create-home usi \
+    && install -d -m 0700 -o 10001 -g 10001 /run/usi-telegram
 WORKDIR /opt/usi
 COPY --from=build --chown=10001:10001 /build/target/usi-api-0.0.1-SNAPSHOT.jar app.jar
+COPY --from=tdlib /out/libtdjson.so /out/TDLib-LICENSE /opt/usi/
+COPY --chmod=644 infra/telegram/tdlib_bridge.py /opt/usi/tdlib_bridge.py
 COPY --chmod=755 infra/staging/api-entrypoint.sh /opt/usi/entrypoint.sh
 USER 10001:10001
 EXPOSE 8080 8081

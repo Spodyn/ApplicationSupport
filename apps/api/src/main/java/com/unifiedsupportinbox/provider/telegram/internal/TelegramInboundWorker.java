@@ -28,11 +28,13 @@ class TelegramInboundWorker {
     private final ChannelIngestionPolicy channels;
     private final ObjectProvider<InboundMessageCommandHandler> handlers;
     private final ObjectMapper json;
+    private final ObjectProvider<TdlibInboundAttachments> attachments;
 
     TelegramInboundWorker(InboundEventProcessor processor, InboundEventOutcomeStore outcomes,
-            ChannelIngestionPolicy channels, ObjectProvider<InboundMessageCommandHandler> handlers, ObjectMapper json) {
+            ChannelIngestionPolicy channels, ObjectProvider<InboundMessageCommandHandler> handlers, ObjectMapper json,
+            ObjectProvider<TdlibInboundAttachments> attachments) {
         this.processor = processor; this.outcomes = outcomes;
-        this.channels = channels; this.handlers = handlers; this.json = json;
+        this.channels = channels; this.handlers = handlers; this.json = json; this.attachments = attachments;
     }
 
     void process(UUID eventId) {
@@ -48,16 +50,29 @@ class TelegramInboundWorker {
             if (!channel.accepts(inbound.receivedAt())) { outcomes.markIgnoredByChannel(inbound.id()); return; }
             InboundMessageCommandHandler handler = handlers.getIfUnique();
             if (handler == null) throw new IllegalStateException("Inbound message handler is unavailable.");
-            handler.handle(new InboundMessageCommandHandler.Command(inbound.id(), inbound.integrationId(), channel.channelId(),
+            var command = new InboundMessageCommandHandler.Command(inbound.id(), inbound.integrationId(), channel.channelId(),
                     IntegrationProvider.TELEGRAM, inbound.externalEventId(), message.chatId(), message.messageId(),
                     message.threadKey(), message.authorId(), message.text(), message.mutation(),
-                    message.occurredAt(), inbound.correlationId()));
+                    message.occurredAt(), inbound.correlationId(), message.authorName());
+            var result = handler.handle(command);
+            if (message.attachment() != null) {
+                attachments.ifAvailable(transfer -> transfer.enqueue(command, result, message.attachment()));
+            }
         });
     }
 
     private TelegramMessage decode(InboundEventStore.InboundEvent inbound) {
         try {
             JsonNode root = json.readTree(inbound.payloadJson());
+            if (root != null && root.has("telegramAccountEvent")) {
+                if (!inbound.externalEventId().equals(root.path("telegramAccountEvent").asText())) {
+                    throw new IllegalArgumentException("Invalid Telegram account event identity.");
+                }
+                return new TelegramMessage(root.path("chatId").asText(), root.path("messageId").asText(),
+                        root.path("topicId").asText(null), root.path("authorId").asText(),
+                        root.path("text").asText(), false, Mutation.valueOf(root.path("mutation").asText()),
+                        Instant.ofEpochSecond(root.path("occurredAt").asLong()), root.get("attachment"), root.path("authorName").asText(null));
+            }
             if (root == null || !root.isObject() || !root.path("update_id").isIntegralNumber()
                     || !inbound.externalEventId().equals(root.path("update_id").asText())) throw new IllegalArgumentException("Malformed Telegram update.");
             boolean edited = root.has("edited_message");
@@ -83,8 +98,8 @@ class TelegramInboundWorker {
                     text,
                     bot,
                     edited ? Mutation.EDIT : Mutation.CREATE,
-                    Instant.ofEpochSecond(occurredAt.asLong()));
+                    Instant.ofEpochSecond(occurredAt.asLong()), null, null);
         } catch (RuntimeException bad) { throw new IllegalArgumentException("Malformed Telegram update."); }
     }
-    private record TelegramMessage(String chatId, String messageId, String threadKey, String authorId, String text, boolean fromBot, Mutation mutation, Instant occurredAt) {}
+    private record TelegramMessage(String chatId, String messageId, String threadKey, String authorId, String text, boolean fromBot, Mutation mutation, Instant occurredAt, JsonNode attachment, String authorName) {}
 }

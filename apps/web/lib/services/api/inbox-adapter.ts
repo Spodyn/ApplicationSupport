@@ -159,6 +159,7 @@ export function mapCaseDetail(detail: CaseDetail): InboxCase {
     integration: {
       name: detail.integration.displayName,
       workspace: detail.integration.workspaceName ?? detail.integration.workspaceExternalId ?? undefined,
+      ...(detail.integration.workspaceExternalId === "tdlib-account" ? { telegramAccount: true } : {}),
       externalChannelId: detail.channel.externalChannelId,
     },
   }
@@ -430,7 +431,8 @@ export function createApiInboxRepository(transport: ApiTransport): InboxReposito
       const accepted = await client.sendCaseMessage({
         caseId,
         "Idempotency-Key": input.idempotencyKey ?? crypto.randomUUID(),
-        body: { body, bodyFormat: "PLAIN_TEXT", attachmentIds: [...pending, ...uploaded.values()].map((item) => item.id) },
+        body: { body, bodyFormat: "PLAIN_TEXT", attachmentIds: [...pending, ...uploaded.values()].map((item) => item.id),
+          replyToMessageId: input.replyToMessageId },
       })
       const history = await client.getCaseMessages({ caseId, limit: 50 })
       const persisted = history.items.find((message) => message.id === accepted.messageId)
