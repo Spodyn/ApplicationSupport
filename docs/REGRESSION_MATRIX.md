@@ -4,6 +4,10 @@
 
 `HISTORY_RECOVERY`: `TeamsWebhookIntegrationTests` reproduces signed installation → recovery in another discovered channel with no human route, then checks deduplication, selected-team/integration isolation, unsafe URL rejection, removal/reinstall ordering, bot-only membership and atomic rollback. `TeamsInstallationRoutesMigrationIntegrationTests` covers V59 → V61 backfill, malformed/foreign/group-chat/unsafe context exclusion and source-event retention. Existing Graph 401/403/429/5xx/continuation tests remain. Six EN/PL component and six browser scenarios assert specific Settings repair guidance, reload and no diagnostic writes; both provider resync browser flows remain. [Validation and rollback](TEAMS_HISTORY_ROUTING_VALIDATION.md).
 
+## Bulk button readability — 2026-11-29
+
+`BULK`: `application.spec.ts` tests actual rendered contrast >=4.5:1 for Assign, Resolve, Ignore, Claim, Select visible, Select all matching and Clear selection in light/dark default, hover, focus, active, disabled and loading states. Keyboard Enter clears selection. Existing Assign, selection and idempotent-retry browser scenarios remain required. [Red/green evidence and measured coverage](BULK_CONTRAST_VALIDATION.md).
+
 STAGING deployment traceability: [test_staging_deployment.py](../scripts/tests/test_staging_deployment.py)
 checks exact-main CI/image/SSH/archive boundaries and private persistent Compose;
 [test_compose.py](../infra/staging/test_compose.py) and [smoke.py](../infra/staging/smoke.py)
@@ -160,3 +164,8 @@ The browser regression `a unified provider filter clears a selected conversation
 ## Full Chromium lifecycle and SLA clock readiness (2026-11-29)
 
 `CI`: full-stack selects the pinned full Chromium headless channel after PR run 46303531673 captured a native Headless Shell SIGSEGV while creating a peer context. Existing teardown, service workers, independent sessions, zero retries, timeouts, workers, business/security/realtime assertions remain intact; no error is suppressed. The earlier experimental close verifier is not used. Existing 31 full-stack scenarios and fresh three-stack extended acceptance exercise this browser path. FRT/NRT scenarios observe committed signal correlations and read acknowledgement before their unchanged three-badge, two-second, zero-request countdown assertion. See REGRESSION_TESTING.md for failure evidence and limitations.
+
+
+## Teams conversation modes — compatibility stage (2026-11-30)
+
+`PROVIDERS` / `CHANNELS`: `TeamsInboxIntegrationTests` covers roots, replies, inheritance, distinct-root concurrency, owner/FRT preservation and terminal cutoff/dedup. `TeamsConversationConfigurationIntegrationTests` covers atomic default fan-out, channel overrides, stale admin revisions, permission/context denials, pending delivery and retained historical failure. `TeamsConversationIsolationIntegrationTests` covers two channels/two integration identities, original-thread mutations in both modes, Ignore and a complete Spring restart. `TeamsChannelReopenIntegrationTests` prevents a second active Case through administrative undo. `TeamsConnectorClientTests` checks actual controlled HTTP root-post serialization, attachment nesting and separate conversation/activity mutation receipts. V59-to-V60 migration preserves historical rows and thread defaults. These tests run in existing backend/integration gates; live tenant acceptance is separate. [Rollout and limitations](TEAMS_CONVERSATION_MODES.md).

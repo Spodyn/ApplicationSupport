@@ -19,7 +19,7 @@ UI nigdy nie implementuje root/thread/topic grouping.
 | Kontekst | Grupowanie |
 |---|---|
 | Slack public/private/Connect channel | Channel + root message/thread identity = jeden aktywny Case. |
-| Teams standard channel | Standard channel context + root post = jeden aktywny Case z replies. |
+| Teams standard channel | Thread-based (domyślnie): root + replies = jeden aktywny Case. Channel-based (opt-in): maksymalnie jeden aktywny Case na kanał, wszystkie roots/replies. |
 | Teams group chat | Dokładnie jeden aktywny Case per group chat. |
 | Telegram forum topic | Chat + topic/thread ID = jeden aktywny Case. |
 | Telegram chat bez topics | Dokładnie jeden aktywny Case per chat. |
@@ -42,3 +42,6 @@ Jeżeli ostatni Case danego grouping key jest terminalny, pierwsza kolejna custo
 - Provider HTTP nie jest wykonywany w otwartej transakcji DB.
 
 Dokładne constraint/index/locking implementation jest delegowaną decyzją techniczną, o ile powyższe invariants są testowane.
+
+
+Owner override 2026-11-29: integration default plus channel override select the effective Teams standard-channel mode. Channel-based terminal cutoffs include recovery; duplicates/late events never reopen a terminal generation. Historical Cases are not merged. See [configuration, concurrency and compatible rollout](TEAMS_CONVERSATION_MODES.md).

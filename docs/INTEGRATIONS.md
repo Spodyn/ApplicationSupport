@@ -335,3 +335,8 @@ New Teams packages are separate from the historical team/group-chat POC template
 ## Author support-message mutations
 
 Slack chat.update/chat.delete use the same bot and actual channel/ts. Teams Connector PUT/DELETE use an immutable real activity target, stored bot/conversation/service URL and existing approved context. HTTP 202 send acceptance without an ID remains safe and unavailable for mutation. Text edits preserve attachments; complete deletion of messages with separate file resources is unavailable. Teams inline-only image activities with an actual activity ID can be deleted as one resource. No new scopes or provider channel types. [Capability matrix and official references](OUTBOUND_MESSAGE_MUTATIONS.md#provider-capabilities).
+
+
+## Teams conversation modes — owner request 2026-11-29
+
+Thread-based remains the existing Teams behavior. Channel-based uses normal Bot Connector POST /v3/conversations with the stable channel ID and initial activity, without replyToId. Preserve the returned conversation ID separately from activityId for mutation targets. Existing RSC, selected-team identity, token and file boundaries stay unchanged. Graph migration posting is not a normal-send fallback. See [the mode and rollout contract](TEAMS_CONVERSATION_MODES.md).

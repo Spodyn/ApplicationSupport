@@ -124,3 +124,8 @@ The grouped owner requests of 2026-11-10 and 2026-11-12 define the interface and
 ## Owner-approved integration, 2026-11-29
 
 DEC-OWNER-APPROVED-INTEGRATION-001 supersedes the USI-247 Jira/external lease requirement for merge. Authenticated owner approval binds exact PR HEAD and main, both eight-job CI runs, strict protection and serialized protected squash. No fictional attestation; no production authority. [Contract](CI_INTEGRATION.md).
+
+
+## Teams conversation modes — owner request 2026-11-29
+
+Approved by the explicit 2026-11-29 maintenance request: configurable Thread-based and Channel-based Teams standard-channel handling; inherited integration defaults, per-channel override, atomic one-active-Case routing and safe destination changes. Retain existing selected-team security boundary, roles, provider credentials, Slack grouping, workflow and SLA. Deliver through a routing compatibility stage before enabling settings. See [the mode and rollout contract](TEAMS_CONVERSATION_MODES.md).

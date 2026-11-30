@@ -73,7 +73,8 @@ class TeamsMessageDeliveryProvider implements MessageDeliveryProvider {
         var matches=integrations.findEnabledForProvider(IntegrationProvider.TEAMS).stream()
                 .filter(i->i.integrationId().equals(command.integrationId()) && tenantId.equals(i.workspaceExternalId())).toList();
         if (matches.size()!=1 || clientId.isBlank()) return DeliveryResult.permanentFailure("TEAMS_CREDENTIAL_REFERENCE_MISSING");
-        var route=routes.find(command.integrationId(),command.externalConversationId(),command.externalThreadKey());
+        var route=routes.channelMode(command.caseId()) ? routes.findChannel(command.integrationId(),command.externalConversationId())
+            : routes.find(command.integrationId(),command.externalConversationId(),command.externalThreadKey());
         if (route==null || !java.util.List.of(clientId,"28:"+clientId).contains(route.botId())
                 || !routes.approvedContext(command.integrationId(),command.externalConversationId(),route.contextType()))
             return DeliveryResult.permanentFailure("TEAMS_CONVERSATION_ROUTE_MISSING");

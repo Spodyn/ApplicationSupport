@@ -19,7 +19,12 @@ public interface CaseCreationService {
             String externalConversationId,
             String externalThreadKey,
             String correlationId,
-            Instant providerOccurredAt) {
+            Instant providerOccurredAt,
+            Instant routingOccurredAt) {
+        public Command(UUID eventId, UUID integrationId, UUID channelId, IntegrationProvider provider,
+                String conversationId, String threadKey, String correlationId, Instant occurredAt) {
+            this(eventId,integrationId,channelId,provider,conversationId,threadKey,correlationId,occurredAt,occurredAt);
+        }
         public Command(UUID eventId, UUID integrationId, UUID channelId, IntegrationProvider provider,
                 String conversationId, String threadKey, String correlationId) {
             this(eventId, integrationId, channelId, provider, conversationId, threadKey, correlationId, null);
