@@ -37,5 +37,17 @@ class TeamsRouteStore {
                         rs.getString("bot_id"), rs.getString("context_type")), integration, channel, thread == null ? "" : thread)
                 .stream().findFirst().orElse(null);
     }
-    record Route(String conversationId, String serviceUrl, String botId, String contextType) { }
+    boolean channelMode(UUID caseId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT teams_conversation_mode='CHANNEL_BASED' FROM cases WHERE id=?",Boolean.class,caseId));
+    }
+    Route findChannel(UUID integration,String channel) {
+        return jdbc.query("""
+                SELECT * FROM teams_conversation_routes WHERE integration_id=? AND external_channel_id=?
+                    AND context_type='standardChannel' ORDER BY updated_at DESC,thread_key LIMIT 1
+                """,(rs,n)->new Route(rs.getString("connector_conversation_id"),rs.getString("service_url"),rs.getString("bot_id"),
+                    rs.getString("context_type"),true,channel),integration,channel).stream().findFirst().orElse(null);
+    }
+    record Route(String conversationId, String serviceUrl, String botId, String contextType,boolean channelPost,String channelId) {
+        Route(String conversationId,String serviceUrl,String botId,String contextType){this(conversationId,serviceUrl,botId,contextType,false,null);}
+    }
 }

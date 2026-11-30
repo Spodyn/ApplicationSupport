@@ -255,3 +255,8 @@ The resolved-read batch API retains its global default and accepts an optional p
 ## Durable outbound mutations
 
 Message mutations reuse authenticated REST, the transactional outbox, Rabbit workers and targeted message.updated/case.updated realtime hints. Separate per-message revisions serialize edits/deletes without changing delivery checkpoints or Case workflow versions. Provider HTTP remains outside database transactions; ambiguous outcomes block replay. V59 is additive and preserves N-1 delivery behavior. [Design](OUTBOUND_MESSAGE_MUTATIONS.md).
+
+
+## Teams conversation modes — owner request 2026-11-29
+
+Teams mode resolution lives behind the channel domain boundary. Intake/reopen use integration SHARE and channel UPDATE locks; mode administration uses integration UPDATE and locks all affected inherited channels before changing the default. V60 adds a nullable Case routing snapshot and an active channel-mode unique index. Outbound reads that snapshot and preserves actual Connector mutation receipts. Roll out the compatibility writer before exposing mode controls; never enable channel mode with pre-compatibility writers still running. See [the mode and rollout contract](TEAMS_CONVERSATION_MODES.md).

@@ -13,6 +13,37 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 
 class TeamsConnectorClientTests {
+    @Test void channelPostsCreateTopLevelConversationsAndSaveActualMutationTargetsWithAttachments() throws Exception {
+        var json=new ObjectMapper();var payload=new AtomicReference<tools.jackson.databind.JsonNode>();var path=new AtomicReference<String>();
+        var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
+        server.createContext("/",exchange->{
+            payload.set(json.readTree(exchange.getRequestBody()));path.set(exchange.getRequestURI().getPath());
+            byte[] receipt="{\"id\":\"new-connector-conversation\",\"activityId\":\"new-channel-activity\"}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(201,receipt.length);try(var output=exchange.getResponseBody()){output.write(receipt);}
+        });server.start();
+        try {
+            URI loopback=URI.create("http://127.0.0.1:"+server.getAddress().getPort());
+            var client=new TeamsConnectorClient(HttpClient.newHttpClient(),json,org.mockito.Mockito.mock(TeamsOutboundAcceptance.class)) {
+                @Override MessageDeliveryProvider.DeliveryResult send(URI endpoint,String token,TeamsRouteStore.Route route,MessageDeliveryProvider.DeliveryCommand command,java.util.List<java.util.Map<String,Object>> attachments) {
+                    return super.send(loopback.resolve(endpoint.getRawPath()),token,route,command,attachments);
+                }
+            };
+            var target=new AtomicReference<MessageDeliveryProvider.MutationTarget>();var accepted=new AtomicReference<String>();
+            var command=new MessageDeliveryProvider.DeliveryCommand(UUID.randomUUID(),"channel-post",UUID.randomUUID(),IntegrationProvider.TEAMS,UUID.randomUUID(),"stable-channel","old-root","support answer",MessageBodyFormat.PLAIN_TEXT,"channel-test",null,accepted::set,target::set);
+            var route=new TeamsRouteStore.Route("old-conversation;messageid=old-root","https://smba.trafficmanager.net/emea/","28:bot","standardChannel",true,"stable-channel");
+            var attachments=java.util.List.<java.util.Map<String,Object>>of(java.util.Map.of("contentType","image/png","contentUrl","data:image/png;base64,AA=="));
+            assertThat(client.send("synthetic-token",route,command,attachments).providerMessageRef()).isEqualTo("new-channel-activity");
+            assertThat(path.get()).isEqualTo("/emea/v3/conversations");
+            assertThat(payload.get().path("isGroup").asBoolean()).isTrue();
+            assertThat(payload.get().path("channelData").path("channel").path("id").asText()).isEqualTo("stable-channel");
+            assertThat(payload.get().path("activity").has("replyToId")).isFalse();
+            assertThat(payload.get().path("activity").has("conversation")).isFalse();
+            assertThat(payload.get().path("activity").path("attachments").size()).isEqualTo(1);
+            assertThat(accepted.get()).isEqualTo("new-channel-activity");
+            assertThat(target.get().providerMessageRef()).isEqualTo("new-channel-activity");
+            assertThat(target.get().conversationId()).isEqualTo("new-connector-conversation");
+        }finally{server.stop(0);}
+    }
     @Test void syntheticTokenAndConnectorHttpPreserveThreadAndClassifyFailures() throws Exception {
         var json=new ObjectMapper(); var status=new AtomicInteger(200); var captured=new AtomicReference<String>();var responseBody=new AtomicReference<>("{\"id\":\"provider-reply\"}");
         var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);

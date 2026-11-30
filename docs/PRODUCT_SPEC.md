@@ -239,3 +239,8 @@ Personal **Inbox preferences** is available from the profile menu to every authe
 ## Outbound public message actions
 
 The author action menu exposes Copy text, inline Edit with Save/Cancel and confirmed Delete for supported Slack/Teams targets. Pending, failed, uncertain, edited and retained deleted states are localized in EN/PL. No successful content change is shown before provider confirmation. [Contract and limitations](OUTBOUND_MESSAGE_MUTATIONS.md).
+
+
+## Teams conversation modes — owner request 2026-11-29
+
+Teams standard-channel conversation mode is configurable in Integrations and Channels. Thread-based remains the default. Channel-based groups customer roots/replies into one active Case and sends support answers as top-level Bot Connector posts. Effective-mode display, permission checks, audited revisioned writes, ambiguous-change rejection and staged compatible rollback are required. See [the mode and rollout contract](TEAMS_CONVERSATION_MODES.md).

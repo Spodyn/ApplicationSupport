@@ -56,6 +56,7 @@ class TeamsConnectorClient {
         String base=route.serviceUrl().replaceAll("/+$", "");
         String path="/v3/conversations/"+encode(route.conversationId())+"/activities";
         if (command.externalThreadKey()!=null) path+="/"+encode(command.externalThreadKey());
+        if(route.channelPost())path="/v3/conversations";
         return send(URI.create(base+path),token,route,command,attachments);
     }
     DeliveryResult send(URI endpoint,String token,TeamsRouteStore.Route route,DeliveryCommand command) {
@@ -65,13 +66,16 @@ class TeamsConnectorClient {
         try {
             var body=new java.util.LinkedHashMap<String,Object>();
             body.put("type","message"); body.put("id",command.messageId().toString());
-            body.put("from",Map.of("id",route.botId())); body.put("conversation",Map.of("id",route.conversationId()));
+            body.put("from",Map.of("id",route.botId()));
+            if(!route.channelPost())body.put("conversation",Map.of("id",route.conversationId()));
             body.put("text",command.body()); body.put("textFormat",command.bodyFormat()==com.unifiedsupportinbox.messaging.MessageBodyFormat.MARKDOWN ? "markdown" : "plain");
-            if (command.externalThreadKey()!=null) body.put("replyToId",command.externalThreadKey());
+            if (!route.channelPost() && command.externalThreadKey()!=null) body.put("replyToId",command.externalThreadKey());
             if(!attachments.isEmpty())body.put("attachments",attachments);
+            Object requestBody=route.channelPost()?Map.of("isGroup",true,"bot",Map.of("id",route.botId()),
+                "channelData",Map.of("channel",Map.of("id",route.channelId())),"activity",body):body;
             var response=http.send(HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(15))
                     .header("Authorization","Bearer "+token).header("Content-Type","application/json")
-                    .POST(HttpRequest.BodyPublishers.ofByteArray(json.writeValueAsBytes(body))).build(),HttpResponse.BodyHandlers.ofString());
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(json.writeValueAsBytes(requestBody))).build(),HttpResponse.BodyHandlers.ofString());
             int status=response.statusCode();
             if (status==429) return DeliveryResult.transientFailure("TEAMS_RATE_LIMITED",retryAfter(response));
             if (status>=500) return DeliveryResult.transientFailure("TEAMS_PROVIDER_UNAVAILABLE",retryAfter(response));
@@ -83,14 +87,16 @@ class TeamsConnectorClient {
             }
             try {
                 var receipt=json.readTree(response.body());
-                String reference=receipt.path("id").asText("");
+                String reference=receipt.path(route.channelPost()?"activityId":"id").asText("");
+                String conversationId=route.channelPost()?receipt.path("id").asText(""):route.conversationId();
+                if(conversationId.isBlank())return DeliveryResult.permanentFailure("TEAMS_DELIVERY_UNCONFIRMED");
                 if (reference.isBlank()) {
                     if(status==202)return acceptedAsynchronously(command);
                     LOG.warn("Teams outbound acceptance reference missing; status={}, receiptType={}",status,receipt.getNodeType());return DeliveryResult.permanentFailure("TEAMS_DELIVERY_UNCONFIRMED");
                 }
                 command.recordAcceptedBody().accept(reference);
                 try {
-                    command.recordMutationTarget().accept(new MutationTarget(reference,route.conversationId(),route.botId(),route.serviceUrl(),
+                    command.recordMutationTarget().accept(new MutationTarget(reference,conversationId,route.botId(),route.serviceUrl(),
                             route.contextType(),json.writeValueAsString(attachments),null));
                 }catch(RuntimeException unavailable) {
                     LOG.warn("Teams mutation route checkpoint unavailable; messageId={}",command.messageId());

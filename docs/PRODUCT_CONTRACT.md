@@ -334,3 +334,8 @@ Active authors can edit/delete eligible delivered Slack/Teams support messages w
 ## Owner-approved operational integration, 2026-11-29
 
 Jira and external lease/heartbeat attestations do not block owner-approved staging integration. Exact-revision owner authorization, complete push and PR CI, strict main protection, concurrency/race checks and deployment gates remain required. Product semantics and production release acceptance are unchanged. [Operational contract](ORCHESTRATOR_CONTRACT.md).
+
+
+## Teams conversation modes — owner request 2026-11-29
+
+Teams standard channels support Thread-based (unchanged default) or opt-in Channel-based: one active Case across all roots/replies, top-level support posts, terminal-generation linking and no delayed-event reopen. Integration default and per-channel inheritance/override are protected administrative settings. Existing history is never merged. This owner-approved request supersedes the former mandatory root-only standard-channel grouping. Selected-team scope, permissions, Slack and SLA semantics remain unchanged. See [the mode and rollout contract](TEAMS_CONVERSATION_MODES.md).

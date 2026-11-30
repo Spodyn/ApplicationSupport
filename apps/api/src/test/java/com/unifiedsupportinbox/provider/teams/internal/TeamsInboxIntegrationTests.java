@@ -19,7 +19,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 @Tag("integration")
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK, properties="usi.providers.teams.client-id=bot")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK, properties = {
+        "usi.providers.teams.client-id=bot", "usi.readstate.snooze-worker.enabled=false"})
 @ActiveProfiles("test")
 class TeamsInboxIntegrationTests {
     static final org.testcontainers.postgresql.PostgreSQLContainer POSTGRES = TestInfrastructure.postgres();
@@ -94,6 +95,51 @@ class TeamsInboxIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT related_case_id FROM cases WHERE id=?", UUID.class, next.caseId())).isEqualTo(first.caseId());
         assertThat(handler.handle(command("1", "root-1")).caseId()).isEqualTo(first.caseId());
         assertThat(jdbc.queryForObject("SELECT count(*) FROM messages", Integer.class)).isEqualTo(4);
+    }
+    @Test void channelModeGroupsSeparateRootsAndRepliesWithoutResettingOwnerOrFirstResponse() {
+        jdbc.update("UPDATE integrations SET config_json='{\"teamsConversationMode\":\"CHANNEL_BASED\"}'::jsonb WHERE id=?", integration);
+        var first=handler.handle(command("channel-root-1", "root-1"));
+        String slaBefore=jdbc.queryForObject("SELECT first_response_started_at::text FROM case_sla WHERE case_id=?",String.class,first.caseId());
+        UUID owner=jdbc.queryForObject("INSERT INTO users(email,display_name,role,active) VALUES ('mode-owner@example.test','Owner','USER',true) RETURNING id",UUID.class);
+        jdbc.update("UPDATE cases SET status='VERIFICATION',owner_user_id=?,claimed_at=CURRENT_TIMESTAMP WHERE id=?",owner,first.caseId());
+        var second=handler.handle(command("channel-root-2", "root-2"));
+        assertThat(second.caseId()).isEqualTo(first.caseId());
+        assertThat(handler.handle(command("channel-reply", "root-1")).caseId()).isEqualTo(first.caseId());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM cases",Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT owner_user_id FROM cases WHERE id=?",UUID.class,first.caseId())).isEqualTo(owner);
+        assertThat(jdbc.queryForObject("SELECT first_response_started_at::text FROM case_sla WHERE case_id=?",String.class,first.caseId())).isEqualTo(slaBefore);
+    }
+    @Test void channelModeLateAndDuplicateActivityCannotReopenOrStartAnExtraCaseAfterResolve() {
+        jdbc.update("UPDATE integrations SET config_json='{\"teamsConversationMode\":\"CHANNEL_BASED\"}'::jsonb WHERE id=?", integration);
+        var original=command("generation-one","old-root");var first=handler.handle(original);
+        jdbc.update("UPDATE cases SET status='RESOLVED',resolution_category='SOLVED',resolved_at=CURRENT_TIMESTAMP WHERE id=?",first.caseId());
+        assertThat(handler.handle(original).caseId()).isEqualTo(first.caseId());
+        var late=command("late-message","old-root");
+        var old=new Command(late.inboundEventId(),integration,channel,IntegrationProvider.TEAMS,late.externalEventId(),"conversation",late.externalMessageId(),"old-root","customer","delayed",Mutation.CREATE,original.providerOccurredAt(),"late-test");
+        assertThat(handler.handle(old).caseId()).isEqualTo(first.caseId());
+        assertThat(jdbc.queryForObject("SELECT status FROM cases WHERE id=?",String.class,first.caseId())).isEqualTo("RESOLVED");
+        var fresh=command("new-generation","new-root");
+        var afterClose=jdbc.queryForObject("SELECT resolved_at+INTERVAL '1 second' FROM cases WHERE id=?",java.time.OffsetDateTime.class,first.caseId()).toInstant();
+        var next=handler.handle(new Command(fresh.inboundEventId(),integration,channel,IntegrationProvider.TEAMS,fresh.externalEventId(),"conversation",fresh.externalMessageId(),"new-root","customer","new generation",Mutation.CREATE,afterClose,"new-test"));assertThat(next.caseId()).isNotEqualTo(first.caseId());
+        assertThat(jdbc.queryForObject("SELECT related_case_id FROM cases WHERE id=?",UUID.class,next.caseId())).isEqualTo(first.caseId());
+        assertThat(handler.handle(old).caseId()).isEqualTo(first.caseId());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM cases",Integer.class)).isEqualTo(2);
+    }
+    @Test void channelOverrideTakesPrecedenceOverIntegrationDefault() {
+        jdbc.update("UPDATE integrations SET config_json='{\"teamsConversationMode\":\"CHANNEL_BASED\"}'::jsonb WHERE id=?", integration);
+        jdbc.update("UPDATE channels SET metadata_json=metadata_json||'{\"teamsConversationMode\":\"THREAD_BASED\"}'::jsonb WHERE id=?", channel);
+        assertThat(handler.handle(command("override-1", "root-1")).caseId())
+            .isNotEqualTo(handler.handle(command("override-2", "root-2")).caseId());
+    }
+    @Test void channelModeConcurrentDistinctRootsCreateExactlyOneCase() throws Exception {
+        jdbc.update("UPDATE integrations SET config_json='{\"teamsConversationMode\":\"CHANNEL_BASED\"}'::jsonb WHERE id=?", integration);
+        try(var pool=java.util.concurrent.Executors.newFixedThreadPool(4)) {
+            var jobs=new java.util.ArrayList<java.util.concurrent.Future<?>>();
+            for(int i=0;i<8;i++){var input=command("channel-race-"+i,"root-"+i);jobs.add(pool.submit(()->handler.handle(input)));}
+            for(var job:jobs)job.get(30,java.util.concurrent.TimeUnit.SECONDS);
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM cases",Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM messages",Integer.class)).isEqualTo(8);
     }
     @Test void groupChatHasOneActiveCaseAndEditsTargetOriginalMessageWithNullThread() {
         var first = handler.handle(command("1", null));

@@ -315,7 +315,8 @@
         "apps/web/tests/fullstack/workflows.spec.ts",
         "apps/web/tests/unit/inbox-api-adapter.test.ts",
         "apps/web/tests/e2e/application.spec.ts",
-        "apps/web/tests/unit/settings-presentation.test.tsx"
+        "apps/web/tests/unit/settings-presentation.test.tsx",
+        "apps/api/src/test/java/com/unifiedsupportinbox/channel/internal/TeamsConversationConfigurationIntegrationTests.java"
       ],
       "gap": "Live private/Connect membership acceptance external",
       "sources": [
@@ -393,6 +394,13 @@
           "kind": "suite",
           "layer": "frontend",
           "ci": "web"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/channel/internal/TeamsConversationConfigurationIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/channel/internal/TeamsConversationConfigurationIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
         }
       ],
       "verification": {
@@ -2573,7 +2581,9 @@
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/teams/internal/TeamsOutboundAttachmentsTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/teams/internal/TeamsFilesAdminControllerTests.java",
         "apps/web/tests/unit/inbox-api-adapter.test.ts",
-        "apps/web/tests/e2e/application.spec.ts"
+        "apps/web/tests/e2e/application.spec.ts",
+        "apps/api/src/test/java/com/unifiedsupportinbox/provider/teams/internal/TeamsConversationIsolationIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/workflow/TeamsChannelReopenIntegrationTests.java"
       ],
       "gap": "Teams text and attachment transfer have synthetic regressions; live permission/recipient acceptance is tracked in the technical audit. Group-chat live acceptance, recovery and full installation lifecycle remain outstanding.",
       "sources": [
@@ -2727,6 +2737,20 @@
           "identifier": "apps/web/tests/e2e/application.spec.ts",
           "layer": "browser",
           "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/teams/internal/TeamsConversationIsolationIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/provider/teams/internal/TeamsConversationIsolationIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/workflow/TeamsChannelReopenIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/workflow/TeamsChannelReopenIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
           "kind": "suite"
         }
       ],

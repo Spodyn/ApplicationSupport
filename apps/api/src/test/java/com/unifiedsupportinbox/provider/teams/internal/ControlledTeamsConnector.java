@@ -37,7 +37,7 @@ public final class ControlledTeamsConnector implements AutoCloseable {
             exchange.sendResponseHeaders(200, response.length);
             try (var output = exchange.getResponseBody()) { output.write(response); }
         });
-        server.createContext("/emea/v3/conversations/", exchange -> {
+        server.createContext("/emea/v3/conversations", exchange -> {
             if (!exchange.getRequestMethod().equals("POST")) {
                 String path=exchange.getRequestURI().getRawPath();
                 String id=java.net.URLDecoder.decode(path.substring(path.lastIndexOf('/')+1),java.nio.charset.StandardCharsets.UTF_8);
@@ -52,9 +52,12 @@ public final class ControlledTeamsConnector implements AutoCloseable {
             }
             JsonNode activity = json.readTree(exchange.getRequestBody());
             posts.add(new Post(exchange.getRequestURI().getRawPath(), activity));
-            activities.put("synthetic-"+activity.path("id").asText(),activity);
+            boolean channelPost=exchange.getRequestURI().getPath().endsWith("/v3/conversations");
+            JsonNode message=channelPost?activity.path("activity"):activity;
+            String activityId="synthetic-"+message.path("id").asText();
+            activities.put(activityId,message);
             beforeReceipt.run();
-            byte[] response = json.writeValueAsBytes(Map.of("id", "synthetic-" + activity.path("id").asText()));
+            byte[] response = json.writeValueAsBytes(channelPost?Map.of("id","synthetic-conversation-"+message.path("id").asText(),"activityId",activityId):Map.of("id",activityId));
             exchange.sendResponseHeaders(200, response.length);
             try (var output = exchange.getResponseBody()) { output.write(response); }
         });
