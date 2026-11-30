@@ -892,9 +892,12 @@
       "feature": "Ignore votes",
       "status": "IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "Threshold two; immutable vote snapshot; reset history; lifetime Claim/Reply ban",
+      "expected": "Threshold two; immutable weight; active-vote replay success without duplicate effects; server voting availability; reset history; lifetime Claim/Reply ban",
       "tests": [
-        "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseWorkflowTransactionsIntegrationTests.java"
+        "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseWorkflowTransactionsIntegrationTests.java",
+        "apps/web/tests/unit/inbox-api-adapter.test.ts",
+        "apps/web/tests/e2e/application.spec.ts",
+        "apps/web/tests/fullstack/workflows.spec.ts"
       ],
       "gap": "Existing PostgreSQL invariants retained",
       "sources": [
@@ -909,11 +912,11 @@
         },
         "negative": {
           "id": "IGNORE-NEGATIVE",
-          "expected": "Lifetime claim restriction and duplicate vote rejection"
+          "expected": "Inactive actor/CSRF/lifetime Claim denial; different payload on same idempotency key conflicts; duplicate vote is successful without increment"
         },
         "boundary": {
           "id": "IGNORE-BOUNDARY",
-          "expected": "Concurrent threshold, terminal state and successor"
+          "expected": "Concurrent same and different voters, terminal retry, weight snapshot and vote reset"
         }
       },
       "testIdentifiers": [
@@ -922,6 +925,27 @@
           "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseWorkflowTransactionsIntegrationTests.java",
           "layer": "integration",
           "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/inbox-api-adapter.test.ts",
+          "identifier": "apps/web/tests/unit/inbox-api-adapter.test.ts",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "apps/web/tests/e2e/application.spec.ts",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/fullstack/workflows.spec.ts",
+          "identifier": "apps/web/tests/fullstack/workflows.spec.ts",
+          "layer": "fullstack",
+          "ci": "fullstack",
           "kind": "suite"
         }
       ],

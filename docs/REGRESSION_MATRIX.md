@@ -1,5 +1,9 @@
 # Feature-to-regression traceability
 
+## Ignore command replay — 2026-11-29
+
+`IGNORE`: `CaseWorkflowTransactionsIntegrationTests` now executes actual Ignore commands against PostgreSQL for a new-key duplicate, terminal replay, concurrent same/different voters, immutable weight snapshot, vote reset, inactive-user rejection and unchanged key/payload conflicts. It asserts unchanged Case version, vote/audit/outbox counts for replay. Existing optimistic-lock tests remain. `inbox-api-adapter.test.ts` maps the server's active-vote flag independently of lifetime restrictions; `application.spec.ts` verifies disabled acknowledged voting and reload in EN/PL. `workflows.spec.ts` exercises real-stack CSRF, concurrent replay, threshold and multi-session realtime. [Evidence](IGNORE_REPLAY_VALIDATION.md).
+
 STAGING deployment traceability: [test_staging_deployment.py](../scripts/tests/test_staging_deployment.py)
 checks exact-main CI/image/SSH/archive boundaries and private persistent Compose;
 [test_compose.py](../infra/staging/test_compose.py) and [smoke.py](../infra/staging/smoke.py)

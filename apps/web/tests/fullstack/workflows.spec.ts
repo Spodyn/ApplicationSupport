@@ -6,6 +6,56 @@ import { expect, request, test, type Page } from '@playwright/test'
 type SlackFixture = { channelId: string; externalChannelId: string; workspaceId: string }
 const fixtures = new WeakMap<Page, SlackFixture>()
 
+test('Ignore retries are idempotent while current votes and a second voter synchronize across browsers', async ({page, browser, baseURL}) => {
+  await login(page, undefined, true)
+  const me = await (await page.request.get('/api/v1/auth/me')).json()
+  const agent = await testAccount(page)
+  const contexts = await Promise.all([browser.newContext({baseURL}), browser.newContext({baseURL})])
+  const [mirror, other] = await Promise.all(contexts.map(context => context.newPage()))
+  const frames: string[] = []
+  mirror.on('websocket', socket => socket.on('framereceived', frame => frames.push(String(frame.payload))))
+  try {
+    await login(mirror, me.email, true)
+    await login(other, agent.email, true)
+    const marker = 'Ignore replay ' + randomUUID().slice(0, 8)
+    await inbound(page, marker)
+    const tile = page.locator('button[data-case-id]').filter({hasText: marker})
+    await expect(tile).toBeVisible()
+    const id = (await tile.getAttribute('data-case-id'))!
+    const path = '/api/v1/cases/' + id
+    await Promise.all([page, mirror, other].map(tab => tab.goto('/cases?caseId=' + id)))
+    await expect.poll(() => frames.some(frame => frame.startsWith('CONNECTED'))).toBe(true)
+    await expect(other.getByRole('button', {name: 'Ignore 0/2', exact: true})).toBeEnabled()
+    await page.getByRole('button', {name: 'Ignore 0/2', exact: true}).click()
+    await page.getByRole('button', {name: 'Confirm', exact: true}).click()
+    await expect(mirror.getByRole('button', {name: 'Vote recorded 1/2', exact: true})).toBeDisabled({timeout: 2_000})
+    await expect(other.getByRole('button', {name: 'Ignore 1/2', exact: true})).toBeEnabled()
+    const before = await (await page.request.get(path)).json()
+    const history = (await (await page.request.get(path + '/activity')).json()).items
+    const results = await Promise.all([command(page, path + '/ignore', {}), command(page, path + '/ignore', {})])
+    for (const result of results) {
+      expect(result.status()).toBe(200)
+      expect(await result.json()).toMatchObject({status: 'PARTIALLY_IGNORED', ignoreScore: 1, version: before.version})
+    }
+    expect((await (await page.request.get(path + '/activity')).json()).items).toEqual(history)
+    expect((await command(page, path + '/claim', undefined)).status()).toBe(409)
+    expect((await page.request.post(path + '/ignore', {data: {}})).status()).toBe(403)
+    await mirror.reload()
+    await expect(mirror.getByRole('button', {name: 'Vote recorded 1/2', exact: true})).toBeDisabled()
+    expect((await command(other, path + '/ignore', {})).status()).toBe(200)
+    await expect(mirror.getByRole('button', {name: 'Vote recorded 2/2', exact: true})).toBeDisabled({timeout: 2_000})
+    await expect(other.getByRole('button', {name: 'Vote recorded 2/2', exact: true})).toBeDisabled()
+    const terminal = await (await page.request.get(path)).json()
+    expect(terminal).toMatchObject({status: 'IGNORED', ignoreScore: 2, version: before.version + 1})
+    expect((await command(page, path + '/ignore', {})).status()).toBe(200)
+    expect((await (await page.request.get(path)).json()).version).toBe(terminal.version)
+    expect((await (await page.request.get(path + '/activity')).json()).items.filter((item: {action: string}) => item.action === 'CASE_IGNORE')).toHaveLength(2)
+    expect(frames.some(frame => frame.includes('case.updated'))).toBe(true)
+  } finally {
+    await Promise.all(contexts.map(context => context.close()))
+  }
+})
+
 test('inbox preferences synchronize across sessions while inactive-platform counters and Case drafts stay scoped', async ({page, browser, baseURL}, testInfo) => {
   await login(page, undefined, true)
   const me = await (await page.request.get('/api/v1/auth/me')).json()

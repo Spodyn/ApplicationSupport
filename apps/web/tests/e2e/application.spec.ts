@@ -16,6 +16,21 @@ const caseId = "018f0000-0000-7000-8000-000000000201"
 const inboundMessageId = "018f0000-0000-7000-8000-000000000202"
 
 for (const english of [true, false]) {
+  test(`active Ignore vote is acknowledged and cannot be cast twice in ${english ? "English" : "Polish"}`, async ({page}) => {
+    await preparePage(page, true, {english, activeIgnoreVote: true})
+    let votes = 0
+    await page.route(`**/api/v1/cases/${caseId}/ignore`, async route => { votes++; await route.abort() })
+    await page.goto(`/cases?caseId=${caseId}`)
+    const button = page.getByRole("button", {name: english ? "Vote recorded 1/2" : "Głos oddany 1/2", exact: true})
+    await expect(button).toBeDisabled()
+    await page.reload()
+    await expect(button).toBeDisabled()
+    await expect(page.getByRole("button", {name: english ? "Claim" : "Przejmij", exact: true})).toBeDisabled()
+    expect(votes).toBe(0)
+  })
+}
+
+for (const english of [true, false]) {
   test(`statistics localizes chart legends and only the unassigned identity in ${english ? "English" : "Polish"}`, async ({ page }) => {
     await preparePage(page, true, { english })
     const generatedAt = new Date().toISOString()
@@ -279,6 +294,7 @@ async function preparePage(page: Page, initiallyAuthenticated = true, options: {
   incomingBody?: string; customerName?: string; sendGate?: Promise<void>; english?: boolean; fileName?: string;
   caseActions?: boolean; recoverySource?: "manual" | "automatic"; operationalDeadline?: CaseOperationalDeadline;
   provider?: "SLACK" | "TEAMS" | "TELEGRAM"; channelName?: string; customerId?: string;
+  activeIgnoreVote?: boolean;
 } = {}) {
   const incomingMessage = { ...inboundMessage, recoverySource: options.recoverySource, body: options.incomingBody ?? inboundMessage.body }
   const attachmentName = options.fileName ?? "evidence.txt"
@@ -406,7 +422,8 @@ async function preparePage(page: Page, initiallyAuthenticated = true, options: {
         channel: { id: "channel", name: listItem.channelName, externalChannelId: "C0C6N61M4HZ", groupingStrategy: "SLACK_ROOT_THREAD" },
         integration: { id: "integration", provider: listItem.provider, displayName: "TestApp", workspaceExternalId: "team", workspaceName: "TestApp" },
         relatedCase: { id: null, reference: null }, personalState: { lastReadMessageId: read ? inboundMessageId : null, lastReadAt: null, snoozedUntil: null },
-        sla: null, ignoreScore: 0, availableActions: claimed ? ["REPLY", "MARK_READ", ...(options.caseActions ? ["RESOLVE", "REASSIGN"] : [])] : ["CLAIM", "MARK_READ"],
+        sla: null, ignoreScore: options.activeIgnoreVote ? 1 : 0, currentUserHasActiveIgnoreVote: options.activeIgnoreVote ?? false,
+        availableActions: options.activeIgnoreVote ? ["MARK_READ", "SNOOZE"] : claimed ? ["REPLY", "MARK_READ", ...(options.caseActions ? ["RESOLVE", "REASSIGN"] : [])] : ["CLAIM", "MARK_READ"],
         claimedAt: null, waitingUntil: null, resolvedAt: null, ignoredAt: null, resolutionCategory: null,
         createdAt: listItem.createdAt, updatedAt: listItem.updatedAt, lastActivityAt: listItem.lastActivityAt,
         version: claimed ? 2 : 1, operationalDeadline: options.operationalDeadline,
