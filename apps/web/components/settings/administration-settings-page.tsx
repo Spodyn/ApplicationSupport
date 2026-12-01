@@ -419,9 +419,9 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
       await actions.provisionTelegramCredentials.mutateAsync({ apiId, apiHash })
       setTelegramCredentialsOpen(false)
       setTelegramApiId("")
-      await connectTelegram()
-    } catch {
-      notify.error(t("Nie udało się zapisać danych aplikacji Telegram."))
+      if (!telegramId) await connectTelegram()
+    } catch (error) {
+      notify.error(t("Nie udało się zapisać danych aplikacji Telegram."), getErrorMessage(error))
     } finally {
       actions.provisionTelegramCredentials.reset()
     }
@@ -591,7 +591,10 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
           </form>
         </DialogContent>
       </Dialog>
-      {telegramId && <TelegramAccountDialog integrationId={telegramId} close={() => setTelegramId(undefined)} />}
+      {telegramId && !telegramCredentialsOpen && (
+        <TelegramAccountDialog integrationId={telegramId} close={() => setTelegramId(undefined)}
+          editCredentials={() => setTelegramCredentialsOpen(true)} />
+      )}
     </SettingsSection>
   )
 }

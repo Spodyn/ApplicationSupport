@@ -53,6 +53,7 @@ for line in sys.stdin:
     extra = {"@extra": request["@extra"]}
     if name == "setTdlibParameters":
         file_directory = Path(request["files_directory"])
+        (session / "application-id").write_text(str(request["api_id"]), encoding="ascii")
         assert request["use_test_dc"]
         for flag in ("use_message_database", "use_chat_info_database", "use_file_database", "use_secret_chats"):
             assert request[flag] is False
@@ -109,6 +110,11 @@ for line in sys.stdin:
         emit("message", sending_state={"@type": "messageSendingStatePending"}, **pending, **extra)
         emit("updateMessageSendSucceeded", old_message_id=counter, message={**pending, "id": counter + 100})
     elif name == "logOut":
+        reject = session / "reject-logout"
+        if reject.exists():
+            reject.unlink()
+            emit("error", code=429, **extra)
+            continue
         (session / "authorized").unlink(missing_ok=True)
         emit("ok", **extra)
         authorization("authorizationStateClosed")

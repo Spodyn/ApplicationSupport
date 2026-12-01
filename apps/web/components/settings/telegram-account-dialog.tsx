@@ -55,7 +55,11 @@ function TelegramQr({ url }: { url: string }) {
   return <canvas ref={canvas} role="img" aria-label={t("Kod QR logowania Telegrama")} className="rounded border border-border" />
 }
 
-export function TelegramAccountDialog({ integrationId, close }: { integrationId?: string; close: () => void }) {
+export function TelegramAccountDialog({ integrationId, close, editCredentials }: {
+  integrationId?: string
+  close: () => void
+  editCredentials: () => void
+}) {
   const t = useT()
   const { state, authorize, discover, disconnect, automatic } = useTelegramAccount(integrationId)
   const [credential, setCredential] = useState("")
@@ -88,6 +92,11 @@ export function TelegramAccountDialog({ integrationId, close }: { integrationId?
         <p role="status">{t(state.isError ? "Integracja Telegrama jest niedostępna." : statusLabels[phase] ?? "Integracja Telegrama jest niedostępna.")}</p>
         {phase === "WAIT_LOGIN" && (
           <Button type="button" disabled={busy} onClick={() => void submit("qr")}>{t("Połącz kodem QR")}</Button>
+        )}
+        {!state.isError && (phase === "WAIT_LOGIN" || phase === "CONFIGURATION_ERROR") && (
+          <Button type="button" variant="outline" disabled={busy} onClick={editCredentials}>
+            {t("Zmień dane aplikacji Telegram")}
+          </Button>
         )}
         {phase === "WAIT_QR" && account?.qrUrl && (
           <div className="space-y-2">
@@ -137,7 +146,10 @@ export function TelegramAccountDialog({ integrationId, close }: { integrationId?
           title={t("Odłączyć konto Telegram?")}
           description={t("Sesja serwera zostanie unieważniona. Historia spraw zostanie zachowana.")}
           destructive
-          onConfirm={() => void disconnect.mutateAsync().catch(() => notify.error(t("Nie udało się odłączyć konta Telegram.")))}
+          onConfirm={() => {
+            setConfirmDisconnect(false)
+            void disconnect.mutateAsync().catch(() => notify.error(t("Nie udało się odłączyć konta Telegram.")))
+          }}
         />
       </DialogContent>
     </Dialog>

@@ -12,6 +12,8 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -25,10 +27,13 @@ import org.springframework.web.bind.annotation.RestController;
 class TdlibAccountController {
     private final ObjectProvider<TdlibAccount> accounts;
     private final AuditEventStore audit;
+    private final TransactionTemplate transactions;
 
-    TdlibAccountController(ObjectProvider<TdlibAccount> accounts, AuditEventStore audit) {
+    TdlibAccountController(ObjectProvider<TdlibAccount> accounts, AuditEventStore audit,
+            PlatformTransactionManager transactionManager) {
         this.accounts = accounts;
         this.audit = audit;
+        this.transactions = new TransactionTemplate(transactionManager);
     }
 
     @GetMapping
@@ -79,8 +84,9 @@ class TdlibAccountController {
     ResponseEntity<TdlibAccount.View> disconnect(Authentication actor, @PathVariable UUID integrationId) {
         requireAdministrator(actor);
         try {
-            account().disconnect(integrationId);
-            appendAudit(actor, integrationId, "TELEGRAM_SESSION_REVOCATION_REQUESTED");
+            if (account().disconnect(integrationId)) {
+                appendAudit(actor, integrationId, "TELEGRAM_SESSION_REVOCATION_REQUESTED");
+            }
             return view(actor, integrationId);
         } catch (TdlibProcess.Unavailable unavailable) {
             throw ApiProblemException.conflict("Telegram account is unavailable.");
@@ -94,7 +100,8 @@ class TdlibAccountController {
     }
 
     private void appendAudit(Authentication actor, UUID integrationId, String event) {
-        audit.append(AuditActors.type(actor), AuditActors.userId(actor), event, "INTEGRATION", integrationId, null, Map.of());
+        transactions.executeWithoutResult(status -> audit.append(
+                AuditActors.type(actor), AuditActors.userId(actor), event, "INTEGRATION", integrationId, null, Map.of()));
     }
 
     private static void requireAdministrator(Authentication actor) {

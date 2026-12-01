@@ -1445,6 +1445,7 @@ for (const look of ["VIOLET", "PRECISION"] as const) {
       const integrationId = "018f0000-0000-7000-8000-000000000311"
       let state = "WAIT_LOGIN"
       let created = false
+      let updatedCredentials = false
       const integration = { id: integrationId, provider: "TELEGRAM", displayName: "Telegram", status: "CONFIGURING",
         health: "UNKNOWN", workspaceExternalId: "tdlib-account", workspaceName: "Telegram", secretConfigured: true }
       await page.route("**/api/v1/users/me/appearance-preferences", (route) =>
@@ -1452,7 +1453,13 @@ for (const look of ["VIOLET", "PRECISION"] as const) {
       await page.route("**/api/v1/admin/integrations", (route) => route.fulfill({ json: created ? [integration] : [] }))
       await page.route("**/api/v1/admin/integrations/telegram/availability", (route) =>
         route.fulfill({ json: { available: true, credentialsConfigured: true } }))
+      await page.route("**/api/v1/admin/integrations/telegram/credentials", (route) => {
+        expect(route.request().postDataJSON()).toEqual({ apiId: 2, apiHash: "a".repeat(32) })
+        updatedCredentials = true
+        return route.fulfill({ json: { available: true, credentialsConfigured: true } })
+      })
       await page.route("**/api/v1/admin/integrations/telegram", (route) => {
+        expect(created).toBe(false)
         created = true
         return route.fulfill({ status: 201, json: integration })
       })
@@ -1463,6 +1470,10 @@ for (const look of ["VIOLET", "PRECISION"] as const) {
       await page.route(`**/api/v1/admin/integrations/${integrationId}/telegram-account/authorize`, (route) => {
         const { action } = route.request().postDataJSON()
         state = action === "qr" ? "WAIT_QR" : "READY"
+        return route.fulfill({ json: view() })
+      })
+      await page.route(`**/api/v1/admin/integrations/${integrationId}/telegram-account/disconnect`, (route) => {
+        state = "WAIT_LOGIN"
         return route.fulfill({ json: view() })
       })
 
@@ -1479,6 +1490,16 @@ for (const look of ["VIOLET", "PRECISION"] as const) {
       await expect(dialog.getByText("Account authorized")).toBeVisible()
       await expect(page.locator("html")).toHaveAttribute("data-look", look.toLowerCase())
       await expect(page.locator("html")).toHaveClass(new RegExp(theme.toLowerCase()))
+      await expect(dialog.getByRole("button", { name: "Change Telegram application credentials" })).toHaveCount(0)
+      await dialog.getByRole("button", { name: "Disconnect Telegram account" }).click()
+      await page.getByRole("alertdialog").getByRole("button", { name: "Confirm" }).click()
+      await dialog.getByRole("button", { name: "Change Telegram application credentials" }).click()
+      const credentials = page.getByRole("dialog", { name: "Telegram application credentials" })
+      await credentials.getByLabel("api_id").fill("2")
+      await credentials.getByLabel("api_hash").fill("a".repeat(32))
+      await credentials.getByRole("button", { name: "Save" }).click()
+      await expect(dialog.getByRole("button", { name: "Connect with QR code" })).toBeVisible()
+      expect(updatedCredentials).toBe(true)
     })
   }
 }

@@ -44,6 +44,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 class TdlibAccountIntegrationTests {
     private static final PostgreSQLContainer POSTGRES = TestInfrastructure.postgres();
     private static final Path FILES = fixtureDirectory();
+    private static final boolean POSIX_VAULT = FILES.getFileSystem().supportedFileAttributeViews().contains("posix");
 
     @Autowired private JdbcTemplate jdbc;
     @Autowired private TdlibAccount account;
@@ -84,20 +85,25 @@ class TdlibAccountIntegrationTests {
 
     @Test
     void authorizesDiscoversFiltersConfirmsDeliveryAndRestoresSession() throws Exception {
+        if (POSIX_VAULT) account.provision(1, "0".repeat(32));
         UUID integration = jdbc.queryForObject("""
                 INSERT INTO integrations(provider,display_name,status,workspace_external_id,secret_ref)
                 VALUES ('TELEGRAM','Synthetic Telegram','CONFIGURING',?,?) RETURNING id
                 """, UUID.class, TelegramAccountRuntime.WORKSPACE, TelegramAccountRuntime.SECRET_REF);
         var delegatedUser = UsernamePasswordAuthenticationToken.authenticated("synthetic-user", null,
                 List.of(new SimpleGrantedAuthority("ROLE_USER"), new SimpleGrantedAuthority("manage_integrations")));
+        var administrator = UsernamePasswordAuthenticationToken.authenticated("synthetic-admin", null,
+                List.of(new SimpleGrantedAuthority("ROLE_ADMIN"), new SimpleGrantedAuthority("manage_integrations")));
         assertThatThrownBy(() -> controller.view(delegatedUser, integration)).isInstanceOf(ApiProblemException.class);
         await().atMost(Duration.ofSeconds(15)).until(() -> "WAIT_LOGIN".equals(account.view(integration).state()));
-        account.authorize(integration, "qr", null);
+        assertThat(controller.authorize(administrator, integration,
+                new TdlibAccountController.AuthorizationRequest("qr", null)).getStatusCode().value()).isEqualTo(200);
         await().atMost(Duration.ofSeconds(5)).until(() -> "WAIT_PASSWORD".equals(account.view(integration).state()));
         account.authorize(integration, "password", "synthetic-passphrase");
 
         await().atMost(Duration.ofSeconds(12)).until(() -> account.view(integration).discoveredAt() != null);
         assertThat(account.view(integration).state()).isEqualTo("READY");
+        assertThatThrownBy(() -> account.provision(2, "1".repeat(32))).isInstanceOf(ApiProblemException.class);
         assertThat(jdbc.queryForObject("SELECT name FROM channels WHERE integration_id = ?", String.class, integration))
                 .isEqualTo("Synthetic support");
         assertThat(jdbc.queryForObject("SELECT ignored FROM channels WHERE integration_id = ?", Boolean.class, integration))
@@ -165,9 +171,26 @@ class TdlibAccountIntegrationTests {
                 .until(() -> account.requireReady(integration) != previous);
         assertThat(jdbc.queryForObject("SELECT ignored FROM channels WHERE integration_id=?", Boolean.class, integration)).isFalse();
 
-        account.disconnect(integration);
+        Files.createFile(session(integration).resolve("reject-logout"));
+        assertThatThrownBy(() -> account.disconnect(integration)).isInstanceOf(ApiProblemException.class);
+        assertThat(account.view(integration).state()).isEqualTo("READY");
+        assertThat(account.requireReady(integration)).isNotNull();
+        assertThat(controller.disconnect(administrator, integration).getStatusCode().value()).isEqualTo(200);
+        assertThat(controller.disconnect(administrator, integration).getStatusCode().value()).isEqualTo(200);
         await().atMost(Duration.ofSeconds(15)).until(() -> "WAIT_LOGIN".equals(account.view(integration).state()));
         assertThat(Files.exists(session(integration).resolve("authorized"))).isFalse();
+        assertThat(jdbc.queryForList("SELECT action FROM audit_events WHERE entity_id = ?", String.class, integration))
+                .containsExactlyInAnyOrder("TELEGRAM_AUTHORIZATION_ADVANCED", "TELEGRAM_SESSION_REVOCATION_REQUESTED");
+        if (POSIX_VAULT) {
+            account.provision(2, "1".repeat(32));
+            await().atMost(Duration.ofSeconds(15)).until(() -> "WAIT_LOGIN".equals(account.view(integration).state()));
+            assertThat(Files.readString(session(integration).resolve("application-id"))).isEqualTo("2");
+            account.authorize(integration, "qr", null);
+            await().atMost(Duration.ofSeconds(5)).until(() -> "WAIT_PASSWORD".equals(account.view(integration).state()));
+            account.authorize(integration, "password", "synthetic-passphrase");
+            await().atMost(Duration.ofSeconds(15)).until(() -> "READY".equals(account.view(integration).state()));
+            assertThat(jdbc.queryForObject("SELECT ignored FROM channels WHERE integration_id=?", Boolean.class, integration)).isFalse();
+        }
     }
 
     private static Path session(UUID integration) {
@@ -201,10 +224,13 @@ class TdlibAccountIntegrationTests {
             try (var source = TdlibAccountIntegrationTests.class.getResourceAsStream("/telegram/tdlib_fixture.py")) {
                 Files.copy(java.util.Objects.requireNonNull(source), root.resolve("fixture.py"));
             }
-            Path credentials = Files.createDirectories(root.resolve("credentials").resolve(TelegramAccountRuntime.SECRET_REF));
-            Files.writeString(credentials.resolve("telegram-api-id"), "1");
-            Files.writeString(credentials.resolve("telegram-api-hash"), "0".repeat(32));
-            Files.writeString(credentials.resolve("telegram-session-key"), Base64.getEncoder().encodeToString(new byte[32]));
+            Files.createDirectory(root.resolve("sessions"));
+            if (!root.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+                Path credentials = Files.createDirectories(root.resolve("credentials").resolve(TelegramAccountRuntime.SECRET_REF));
+                Files.writeString(credentials.resolve("telegram-api-id"), "1");
+                Files.writeString(credentials.resolve("telegram-api-hash"), "0".repeat(32));
+                Files.writeString(credentials.resolve("telegram-session-key"), Base64.getEncoder().encodeToString(new byte[32]));
+            }
             return root;
         } catch (IOException failure) {
             throw new IllegalStateException(failure);

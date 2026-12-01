@@ -644,6 +644,7 @@
     "Forum Telegrama": "Telegram forum",
     "Dane aplikacji Telegram": "Telegram application credentials",
     "Wpisz api_id i api_hash utworzone w API development tools na my.telegram.org.": "Enter the api_id and api_hash created in API development tools on my.telegram.org.",
+    "Zmień dane aplikacji Telegram": "Change Telegram application credentials",
     "Nie udało się zapisać danych aplikacji Telegram.": "Could not save Telegram application credentials.",
     "Automatyczne wykrywanie kanałów": "Automatic chat discovery",
     "Kod logowania Telegrama": "Telegram login code",
