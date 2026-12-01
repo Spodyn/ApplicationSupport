@@ -2,6 +2,7 @@ package com.unifiedsupportinbox.provider.teams.internal;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import static org.mockito.ArgumentMatchers.anyString;
 import com.unifiedsupportinbox.integration.*;
 import com.unifiedsupportinbox.messaging.*;
 import com.unifiedsupportinbox.provider.internal.ConfiguredProviderSecretResolver;
@@ -48,6 +49,22 @@ class TeamsMessageDeliveryProviderTests {
                 new ProviderIntegrationCredentialLookup.CredentialReference(integration,tenant,"synthetic/teams")));
         assertThat(provider.deliver(command(null)).errorCode()).isEqualTo("TEAMS_CONVERSATION_ROUTE_MISSING");
         verifyNoInteractions(connector,secrets);
+    }
+    @Test void channelBasedReplyStaysInTheSelectedThreadAndQuotesTheSelectedActivity() {
+        var c=command(null);
+        String url="https://smba.trafficmanager.net/emea/";
+        var channelRoute=new TeamsRouteStore.Route("channel;messageid=other",url,"28:"+client,"standardChannel",true,"channel");
+        var expected=new TeamsRouteStore.Route("channel;messageid=root",url,"28:"+client,"standardChannel").quoting("1772050244572");
+        when(integrations.findEnabledForProvider(IntegrationProvider.TEAMS)).thenReturn(List.of(
+                new ProviderIntegrationCredentialLookup.CredentialReference(integration,tenant,"synthetic/teams")));
+        when(routes.channelMode(c.caseId())).thenReturn(true);
+        when(routes.replyReference(c.messageId())).thenReturn("1772050244572");
+        when(routes.findChannel(integration,"channel")).thenReturn(channelRoute);
+        when(routes.approvedContext(integration,"channel","standardChannel")).thenReturn(true);
+        when(secrets.resolve("synthetic/teams","teams-client-secret")).thenReturn(Optional.of(new byte[]{1}));
+        when(connector.token(anyString(),anyString(),any())).thenReturn("synthetic-token");
+        when(connector.send("synthetic-token",expected,c)).thenReturn(MessageDeliveryProvider.DeliveryResult.sent("reply-id"));
+        assertThat(provider.deliver(c).providerMessageRef()).isEqualTo("reply-id");
     }
     @Test void correctRouteResolvesOnlyTheSecretReferenceAndWipesTransientCredentialBytes() {
         var c=command(null);

@@ -76,9 +76,31 @@ jobs:
       - name: Verify clean start, health, persistence, and reset
         run: infra/tests/verify-compose-lifecycle.sh
 
+      - name: Identify the exact pinned TDLib build
+        id: tdlib
+        run: python3 infra/staging/tdlib_cache.py key >> "$GITHUB_OUTPUT"
+
+      # GitHub scopes caches by ref: a pull request cannot write the cache that main restores.
+      - name: Restore compiled TDLib library
+        id: tdlib-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/usi-tdlib
+          key: ${{ steps.tdlib.outputs.key }}
+
+      - name: Reuse or compile the pinned TDLib library
+        run: python3 infra/staging/tdlib_cache.py ensure "$RUNNER_TEMP/usi-tdlib"
+
+      - name: Save compiled TDLib library
+        if: steps.tdlib-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/usi-tdlib
+          key: ${{ steps.tdlib.outputs.key }}
+
       - name: Build real staging application images and reviewed object-store client
         run: |
-          docker build --build-context "maven-cache=$RUNNER_TEMP/usi-maven-context" --build-arg USI_MAVEN_OFFLINE=true -f apps/api/Dockerfile -t usi-staging-test-api:local .
+          docker build --build-context "maven-cache=$RUNNER_TEMP/usi-maven-context" --build-arg USI_MAVEN_OFFLINE=true --build-context "tdlib=$RUNNER_TEMP/usi-tdlib" -f apps/api/Dockerfile -t usi-staging-test-api:local .
           docker build -f apps/web/Dockerfile -t usi-staging-test-web:local .
           bash infra/minio/build-source-images.sh all
 

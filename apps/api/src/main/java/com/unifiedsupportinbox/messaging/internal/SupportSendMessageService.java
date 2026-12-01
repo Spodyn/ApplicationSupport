@@ -139,7 +139,11 @@ class SupportSendMessageService {
             throw ApiProblemException.conflict("A user who has voted Ignore cannot reply to this Case.");
         }
 
-        Long telegramReplyTarget = replyToMessageId == null ? null : telegramReplyTarget(caseId, replyToMessageId);
+        MessageReplyTargets.Target reply = replyToMessageId == null ? null
+                : MessageReplyTargets.find(
+                        new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(jdbc), caseId, replyToMessageId).orElseThrow(() ->
+                        ApiProblemException.validationFailed("The selected message cannot be replied to."));
+        String threadKey = reply == null ? context.externalThreadKey() : reply.threadKey();
         lockAndValidateAttachments(caseId, attachmentIds);
 
         UUID messageId = jdbc.queryForObject("""
@@ -163,7 +167,7 @@ class SupportSendMessageService {
                 RETURNING id
                 """, UUID.class,
                 caseId,
-                context.externalThreadKey(),
+                threadKey,
                 userId,
                 userId,
                 body,
@@ -174,9 +178,12 @@ class SupportSendMessageService {
             throw new IllegalStateException("Support Message insert returned no id.");
         }
 
-        if (telegramReplyTarget != null) {
+        if (reply != null && "TELEGRAM".equals(reply.provider())) {
             jdbc.update("INSERT INTO telegram_account_reply_targets(message_id, external_message_id) VALUES (?,?)",
-                    messageId, telegramReplyTarget);
+                    messageId, Long.parseLong(reply.externalMessageId()));
+        } else if (reply != null && "TEAMS".equals(reply.provider())) {
+            jdbc.update("INSERT INTO message_reply_targets(message_id, provider_message_ref) VALUES (?,?)",
+                    messageId, reply.externalMessageId());
         }
         associateAttachments(messageId, caseId, attachmentIds);
         messageCreated.publish(messageId, caseId, correlationId);
@@ -184,25 +191,13 @@ class SupportSendMessageService {
                 OUTBOX_TYPE,
                 AGGREGATE_TYPE,
                 messageId,
-                deliveryPayload(messageId, caseId, context.externalThreadKey()),
+                deliveryPayload(messageId, caseId, threadKey),
                 correlationId);
 
         ObjectNode response = json.createObjectNode();
         response.put("messageId", messageId.toString());
         response.put("deliveryStatus", "QUEUED");
         return new IdempotencyResponse(202, response);
-    }
-
-    private Long telegramReplyTarget(UUID caseId, UUID replyToMessageId) {
-        return jdbc.query("""
-                SELECT m.external_message_id::bigint
-                FROM messages m JOIN cases c ON c.id = m.case_id JOIN integrations i ON c.integration_id = i.id
-                WHERE m.id = ? AND m.case_id = ? AND i.provider = 'TELEGRAM' AND i.workspace_external_id = ?
-                  AND m.inbound AND m.kind = 'CUSTOMER' AND m.deleted_at IS NULL
-                  AND m.external_message_id ~ '^[1-9][0-9]{0,15}$'
-                """, (row, index) -> row.getLong(1), replyToMessageId, caseId,
-                com.unifiedsupportinbox.integration.TelegramAccountRuntime.WORKSPACE).stream().findFirst()
-                .orElseThrow(() -> ApiProblemException.validationFailed("The selected Telegram message cannot be replied to."));
     }
 
     private void requireEligibleUser(UUID userId) {

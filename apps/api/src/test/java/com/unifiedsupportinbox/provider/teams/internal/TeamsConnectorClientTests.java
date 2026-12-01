@@ -74,6 +74,25 @@ class TeamsConnectorClientTests {
             assertThat(json.readTree(captured.get()).path("replyToId").asText()).isEqualTo("root-1");
             assertThat(json.readTree(captured.get()).path("conversation").path("id").asText()).isEqualTo(route.conversationId());
             assertThat(json.readTree(captured.get()).path("attachments").path(0).path("contentType").asText()).isEqualTo("image/png");
+            assertThat(json.readTree(captured.get()).has("entities")).isFalse();
+            assertThat(client.send(base.resolve("/messages"),"synthetic-token",route.quoting("1772050244572"),command).outcome())
+                    .isEqualTo(MessageDeliveryProvider.Outcome.SENT);
+            var quoted=json.readTree(captured.get());
+            assertThat(quoted.path("text").asText()).isEqualTo("<quoted messageId=\"1772050244572\"/> reply from inbox");
+            assertThat(quoted.has("textFormat")).isFalse();
+            assertThat(quoted.path("entities").path(0).path("type").asText()).isEqualTo("quotedReply");
+            assertThat(quoted.path("entities").path(0).path("quotedReply").path("messageId").asText()).isEqualTo("1772050244572");
+            var edit=new MessageDeliveryProvider.MutationCommand(UUID.randomUUID(),command.messageId(),command.integrationId(),
+                    IntegrationProvider.TEAMS,"channel","EDIT","edited answer",MessageBodyFormat.PLAIN_TEXT,
+                    new MessageDeliveryProvider.MutationTarget("provider-reply",route.conversationId(),"28:bot",route.serviceUrl(),
+                            "standardChannel","[]",null));
+            responseBody.set("{}");
+            assertThat(client.mutate(base.resolve("/messages"),"synthetic-token",edit,"1772050244572").outcome())
+                    .isEqualTo(MessageDeliveryProvider.MutationOutcome.CONFIRMED);
+            assertThat(json.readTree(captured.get()).path("text").asText())
+                    .isEqualTo("<quoted messageId=\"1772050244572\"/> edited answer");
+            assertThat(json.readTree(captured.get()).path("entities").size()).isEqualTo(1);
+            responseBody.set("{\"id\":\"provider-reply\"}");
             status.set(429); var limited=client.send(base.resolve("/messages"),"synthetic-token",route,command);
             assertThat(limited.retryAfter()).isEqualTo(java.time.Duration.ofSeconds(17));
             assertThat(limited.outcome()).isEqualTo(MessageDeliveryProvider.Outcome.TRANSIENT_FAILURE);

@@ -6,7 +6,20 @@ Owner-approved extension, 2026-11-28, DEC-OUTBOUND-MESSAGE-MUTATIONS-001. This s
 
 Active authenticated USER/ADMIN accounts may mutate their own successfully delivered public SUPPORT messages when they can access the Case, have never voted Ignore on it, and the provider exposes a safe target and supported operation. Administrators cannot override authorship. Eligibility applies to confirmed public support messages. Assignment is not authorship: later reassignment or resolution does not transfer message ownership or reopen the Case. Backend capabilities are authoritative.
 
-The compact action menu supports hover, keyboard focus and touch. Right-clicking a message opens the same actions. Reply opens the Case composer when replying is allowed. Telegram account mode can quote an eligible incoming message. Copy text requires no provider call. Edit uses an inline draft and Save/Cancel; deletion requires confirmation. English and Polish show pending states, failure explanations, edited labels and retained deleted-message placeholders. HTTP 202 from ApplicationSupport accepts a durable command; the provider confirms the result separately. Content changes only after a positive final provider receipt or matching authenticated callback.
+The compact action menu supports hover, keyboard focus and touch. Right-clicking a message opens the same actions; links, images and inputs keep the browser menu. Only working actions are listed, and a restricted edit or deletion is explained in text. Reply targets the selected message as described below. Copy text requires no provider call. Edit uses an inline draft and Save/Cancel; deletion requires confirmation. English and Polish show pending states, failure explanations, edited labels and retained deleted-message placeholders. HTTP 202 from ApplicationSupport accepts a durable command; the provider confirms the result separately. Content changes only after a positive final provider receipt or matching authenticated callback.
+
+## Replying to a selected message
+
+Reply appears when the Case offers REPLY and the server marks the message `replyable`: a retained customer or support message of the same Case with a confirmed provider identity. The send command applies the same rule and rejects any other target. The selection stays with the per-Case draft until it is sent or cleared.
+
+| Provider | Delivered reply |
+| --- | --- |
+| Slack | Posted into the selected message's thread. Slack has no separate quote of a single message. |
+| Teams standard channel | Posted into the selected message's thread with a Bot Connector `quotedReply` entity and placeholder, also in channel-based mode |
+| Teams group chat | `quotedReply` entity and placeholder referencing the selected activity ID |
+| Telegram account mode | TDLib `inputMessageReplyToMessage` referencing the selected message |
+
+A later Teams edit sends the same quote entity again. The Teams wire shape follows the official [Teams SDK quoted replies](https://microsoft.github.io/teams-sdk/typescript/essentials/sending-messages/#quoted-replies); real tenant rendering is NOT RUN.
 
 ## Provider capabilities
 
@@ -20,7 +33,10 @@ The compact action menu supports hover, keyboard focus and touch. Right-clicking
 | Attachment-only message | Teams can gain text with actual activity ID and saved attachment payload; Slack has no separate text resource | Teams inline-only activity with actual ID supported; separate files unavailable |
 | Teams accepted without activity ID | Unavailable | Unavailable |
 | Telegram account mode, one confirmed support text message | TDLib edit against the original chat and message, subject to current provider capabilities | TDLib revoke against the same target, subject to current provider capabilities |
-| Telegram account message split into multiple parts or sent with attachments | Unavailable | Unavailable |
+| Telegram account mode, one confirmed support document | Add or edit the caption using the original chat and message | TDLib revoke against the same target, subject to current provider capabilities |
+| Telegram account message split into multiple provider parts | Unavailable | Unavailable |
+
+Edits and permanent deletions made in a Telegram client to a message USI delivered with a confirmed single target are reconciled into the saved message while the conversation is monitored. Messages written directly in a Telegram client are not imported, and parts of a split message are not reconciled.
 
 Microsoft documents that an update can change the original activity type, including an attachment-only activity. Teams caption edits preserve the saved attachment payload; no-ID acceptance remains unavailable.
 

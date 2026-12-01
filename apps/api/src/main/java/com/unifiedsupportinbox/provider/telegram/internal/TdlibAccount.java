@@ -47,6 +47,7 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
     private final ChannelDiscovery channels;
     private final com.unifiedsupportinbox.channel.ChannelIngestionPolicy policy;
     private final TelegramInboundDeliveryService inbound;
+    private final com.unifiedsupportinbox.messaging.OutboundMutationCallbacks ownMessages;
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
     private final TdlibPayloads payloads;
@@ -61,7 +62,8 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
 
     TdlibAccount(ProviderIntegrationCredentialLookup integrations, ConfiguredProviderSecretResolver secrets,
             ChannelDiscovery channels, com.unifiedsupportinbox.channel.ChannelIngestionPolicy policy,
-            TelegramInboundDeliveryService inbound, JdbcTemplate jdbc, ObjectMapper json,
+            TelegramInboundDeliveryService inbound, com.unifiedsupportinbox.messaging.OutboundMutationCallbacks ownMessages,
+            JdbcTemplate jdbc, ObjectMapper json,
             @Value("${usi.providers.telegram.account.python:/usr/bin/python3}") Path python,
             @Value("${usi.providers.telegram.account.bridge:/opt/usi/tdlib_bridge.py}") Path bridge,
             @Value("${usi.providers.telegram.account.library:/opt/usi/libtdjson.so}") Path library,
@@ -73,6 +75,7 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
         this.channels = channels;
         this.policy = policy;
         this.inbound = inbound;
+        this.ownMessages = ownMessages;
         this.jdbc = jdbc;
         this.json = json;
         this.payloads = new TdlibPayloads(json);
@@ -501,8 +504,10 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
                     if ("READY".equals(state) && channel(chatId) != null && monitored(chatId)) {
                         Thread.ofVirtual().start(() -> {
                             try {
-                                accept(call(payloads.command("getMessage").put("chat_id", chatId)
-                                        .put("message_id", update.path("message_id").asLong())), true);
+                                var edited = call(payloads.command("getMessage").put("chat_id", chatId)
+                                        .put("message_id", update.path("message_id").asLong()));
+                                if (edited.path("is_outgoing").asBoolean()) observeOwnEdit(chatId, edited);
+                                else accept(edited, true);
                             } catch (TdlibProcess.Unavailable unavailable) {
                                 // Reconnect restores transient provider unavailability.
                             }
@@ -665,7 +670,12 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
                           AND m.external_message_id = ? AND m.kind = 'CUSTOMER' AND m.inbound
                         """, (row, index) -> new String[]{row.getString(1), row.getString(2)},
                         reference.integrationId(), conversation, id).stream().findFirst().orElse(null);
-                if (target == null) continue;
+                if (target == null) {
+                    // A message sent from this account through USI was revoked in a Telegram client.
+                    ownMessages.observe(IntegrationProvider.TELEGRAM, reference.integrationId(), conversation,
+                            conversation, id, null, null, true, occurred);
+                    continue;
+                }
                 String event = "account:" + chatId + ":" + id + ":delete";
                 var payload = json.createObjectNode().put("telegramAccountEvent", event).put("chatId", conversation)
                         .put("messageId", id).put("authorId", target[0]).put("topicId", target[1])
@@ -673,6 +683,20 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
                 inbound.acceptMessage(reference.integrationId(), conversation, occurred, event, payload.toString(),
                         UUID.randomUUID().toString());
             }
+        }
+
+        /** Only messages USI delivered with a confirmed target are reconciled; other outgoing messages are ignored. */
+        private void observeOwnEdit(long chatId, JsonNode message) {
+            long id = message.path("id").asLong();
+            if (current != this || !"READY".equals(state) || id <= 0 || message.path("edit_date").asLong() <= 0) return;
+            var content = message.path("content");
+            boolean text = "messageText".equals(type(content));
+            if (!text && TdlibPayloads.file(content) == null) return;
+            String conversation = Long.toString(chatId);
+            // getMessage returns the current content, so it is ordered by the time it was observed.
+            ownMessages.observe(IntegrationProvider.TELEGRAM, reference.integrationId(), conversation, conversation,
+                    Long.toString(id), null, content.path(text ? "text" : "caption").path("text").asText(), false,
+                    Instant.now());
         }
 
         private void accept(JsonNode message, boolean edit) {

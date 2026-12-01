@@ -176,7 +176,7 @@ const caseListItem = {
 }
 const inboundMessage = {
   id: inboundMessageId, kind: "CUSTOMER", body: "Hello from Slack - USI test 1", bodyFormat: "PLAIN_TEXT",
-  inbound: true, deliveryStatus: null, providerCreatedAt: caseListItem.createdAt,
+  inbound: true, deliveryStatus: null, replyable: true, providerCreatedAt: caseListItem.createdAt,
   createdAt: caseListItem.createdAt, editedAt: null, deletedAt: null, authorName: "Customer",
   attachments: [] as Array<{
     id: string
@@ -480,6 +480,7 @@ async function preparePage(page: Page, initiallyAuthenticated = true, options: {
   let read = false
   const supportMessages: Array<Omit<typeof inboundMessage, "deliveryStatus"> & { deliveryStatus: string | null; retryAllowed?: boolean }> = []
   const sends: string[] = []
+  const replyTargets: Array<string | undefined> = []
   const uploads: string[] = []
   const retries: string[] = []
   const historyBefore: Array<string | null> = []
@@ -667,8 +668,9 @@ async function preparePage(page: Page, initiallyAuthenticated = true, options: {
     if (requestUrl.pathname === `/api/v1/cases/${caseId}/messages` && request.method() === "POST") {
       expect(request.headers()["idempotency-key"]).toMatch(/^[0-9a-f-]{36}$/)
       expect(request.headers()["x-xsrf-token"]).toBe("e2e-csrf")
-      const body = request.postDataJSON() as { body: string; attachmentIds?: string[] }
+      const body = request.postDataJSON() as { body: string; attachmentIds?: string[]; replyToMessageId?: string }
       sends.push(body.body)
+      replyTargets.push(body.replyToMessageId)
       if (options.sendGate) await options.sendGate
       const id = `018f0000-0000-7000-8000-00000000020${3 + supportMessages.length}`
       supportMessages.push({
@@ -711,7 +713,7 @@ async function preparePage(page: Page, initiallyAuthenticated = true, options: {
     await route.continue()
   })
 
-  return { externalRequests, sends, uploads, retries, historyBefore, supportMessages }
+  return { externalRequests, sends, replyTargets, uploads, retries, historyBefore, supportMessages }
 }
 
 for (const [kind, warningSeconds] of [["FRT", 225], ["NRT", 450]] as const) {
@@ -1104,11 +1106,42 @@ test("Settings explains provider setup and links to the source of credentials", 
   await expect(guide.getByRole("link", { name: "Slack apps" })).toHaveAttribute("href", "https://api.slack.com/apps")
   await expect(guide.getByRole("link", { name: "Teams Developer Portal" })).toHaveAttribute("href", "https://dev.teams.microsoft.com/")
   await expect(guide.getByText(/manually enable monitoring for the selected conversation/)).toBeVisible()
+  await expect(guide.getByRole("heading", { name: "Required permissions" })).toHaveCount(3)
+  await expect(guide.getByRole("heading", { name: "Common problems" })).toHaveCount(3)
+  await expect(guide.getByRole("link", { name: "IDs and secret in Microsoft Entra" })).toHaveAttribute("href", "https://entra.microsoft.com/")
   await page.getByRole("tab", { name: "Integrations", exact: true }).click()
   await page.getByRole("button", { name: "Add Telegram", exact: true }).click()
   const credentials = page.getByRole("dialog", { name: "Telegram application credentials" })
   await expect(credentials.getByRole("link", { name: "Telegram API development tools" })).toHaveAttribute("href", "https://my.telegram.org/apps")
 })
+
+for (const look of ["VIOLET", "PRECISION"] as const) {
+  for (const theme of ["LIGHT", "DARK"] as const) {
+    test(`Message context menu and connection guide stay readable in ${look} ${theme}`, async ({ page }) => {
+      await preparePage(page, true, { english: true })
+      await prepareSettingsApi(page)
+      await page.route("**/api/v1/users/me/appearance-preferences", (route) =>
+        route.fulfill({ json: { look, mode: theme, saved: true } }))
+      await page.goto("/cases")
+      await expect(page.locator("html")).toHaveAttribute("data-look", look.toLowerCase())
+      const conversation = page.getByRole("region", { name: "Conversation Slack Test Customer" })
+      await conversation.getByText("Hello from Slack - USI test 1", { exact: true }).click({ button: "right" })
+      const menu = page.getByRole("menu", { name: "Message actions" })
+      await expect(menu.getByRole("menuitem", { name: "Copy text" })).toBeVisible()
+      await expect(menu).toBeInViewport()
+      expect(await menu.evaluate((element) => {
+        const style = getComputedStyle(element)
+        return style.backgroundColor !== "rgba(0, 0, 0, 0)" && style.backgroundColor !== style.color
+      })).toBe(true)
+      await page.screenshot({ path: `test-results/browser/context-menu-${look}-${theme}.png` })
+      await page.keyboard.press("Escape")
+      await page.goto("/settings")
+      await page.getByRole("tab", { name: "Connection guide", exact: true }).click()
+      await expect(page.getByRole("heading", { name: "Required permissions" }).first()).toBeVisible()
+      await page.screenshot({ path: `test-results/browser/guide-${look}-${theme}.png` })
+    })
+  }
+}
 
 test("Teams onboarding saves team and customer with automatic discovery on, while Slack shows its callback", async ({page}) => {
   await preparePage(page)
@@ -1165,7 +1198,7 @@ test("niezalogowany użytkownik trafia na login i może utworzyć sesję", async
 })
 
 test("real API Case opens, is marked read, claimed, and receives one persisted support reply", async ({ page }) => {
-  const { externalRequests, sends } = await preparePage(page)
+  const { externalRequests, sends, replyTargets } = await preparePage(page)
   await page.goto("/cases")
   const chat = page.locator(`button[data-case-id="${caseId}"]`)
   await expect(chat).toContainText("Hello from Slack - USI test 1")
@@ -1178,10 +1211,13 @@ test("real API Case opens, is marked read, claimed, and receives one persisted s
   await conversation.getByText("Hello from Slack - USI test 1", { exact: true }).click({ button: "right" })
   await page.getByRole("menuitem", { name: "Odpowiedz na wiadomość", exact: true }).click()
   await expect(conversation.getByLabel("Treść odpowiedzi")).toBeFocused()
+  await expect(conversation.locator("[data-quoted-message]")).toContainText("Hello from Slack - USI test 1")
   await conversation.getByLabel("Treść odpowiedzi").fill("USI test reply")
   await conversation.getByRole("button", { name: "Wyślij" }).click()
   await expect(conversation.getByRole("paragraph").filter({hasText:/^USI test reply$/})).toBeVisible()
   expect(sends).toEqual(["USI test reply"])
+  expect(replyTargets).toEqual([inboundMessageId])
+  await expect(conversation.locator("[data-quoted-message]")).toHaveCount(0)
   expect(externalRequests).toEqual([])
 })
 
@@ -1622,9 +1658,9 @@ test("Settings disables Telegram monitoring only for chats selected by the admin
   const confirmation = page.getByRole("alertdialog")
   await expect(confirmation).toContainText("Selected Telegram chats: 1")
   await confirmation.getByRole("button", { name: "Confirm" }).click()
-  await expect(page.getByRole("row", { name: /Customer support/ })).toContainText("Ignored")
+  await expect(page.getByRole("row", { name: /Customer support/ }).locator("[data-channel-state]")).toHaveText("Monitoring disabled")
   await chatSearch.clear()
-  await expect(page.getByRole("row", { name: /Team discussion/ })).toContainText("Monitored")
+  await expect(page.getByRole("row", { name: /Team discussion/ }).locator("[data-channel-state]")).toHaveText("Ready to receive")
   expect(writes).toEqual([{ integrationId, channelIds: [first], monitored: false }])
 })
 

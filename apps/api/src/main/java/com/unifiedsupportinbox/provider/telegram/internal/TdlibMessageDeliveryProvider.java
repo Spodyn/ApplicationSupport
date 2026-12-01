@@ -31,6 +31,7 @@ import tools.jackson.databind.node.ObjectNode;
 @ConditionalOnProperty(name = "usi.providers.telegram.account.enabled", havingValue = "true")
 class TdlibMessageDeliveryProvider implements MessageDeliveryProvider {
     private static final String TEXT_TARGET = "telegram-account-text";
+    private static final String DOCUMENT_TARGET = "telegram-account-document";
 
     private final TdlibAccount accounts;
     private final ChannelIngestionPolicy channels;
@@ -88,6 +89,10 @@ class TdlibMessageDeliveryProvider implements MessageDeliveryProvider {
             if (parts == 1 && files.isEmpty()) {
                 command.recordMutationTarget().accept(new MutationTarget(accepted, Long.toString(chat), null,
                         null, TEXT_TARGET, "[]", null));
+            } else if (body.isBlank() && files.size() == 1) {
+                if (command.acceptedBodyRef() == null) command.recordAcceptedBody().accept(accepted);
+                command.recordMutationTarget().accept(new MutationTarget(accepted, Long.toString(chat), null,
+                        null, DOCUMENT_TARGET, "[]", null));
             }
             return DeliveryResult.sent(accepted);
         } catch (TdlibProcess.Unavailable unavailable) {
@@ -195,17 +200,22 @@ class TdlibMessageDeliveryProvider implements MessageDeliveryProvider {
         return DeliveryResult.sent(Long.toString(sentId));
     }
 
-    private ObjectNode text(String body) {
+    private ObjectNode formattedText(String body) {
         var formatted = payloads.command("formattedText").put("text", body);
         formatted.putArray("entities");
+        return formatted;
+    }
+
+    private ObjectNode text(String body) {
         var content = payloads.command("inputMessageText");
-        content.set("text", formatted);
+        content.set("text", formattedText(body));
         content.set("link_preview_options", payloads.command("linkPreviewOptions").put("is_disabled", true));
         return content;
     }
 
     @Override public MutationCapability mutationCapability(MutationTarget target, boolean hasAttachments, boolean hasText) {
-        boolean allowed = target != null && TEXT_TARGET.equals(target.contextType()) && !hasAttachments && hasText;
+        boolean allowed = target != null && (TEXT_TARGET.equals(target.contextType()) && !hasAttachments && hasText
+                || DOCUMENT_TARGET.equals(target.contextType()) && hasAttachments);
         return new MutationCapability(allowed, allowed, allowed ? null : "TELEGRAM_TARGET_UNSUPPORTED",
                 allowed ? null : "TELEGRAM_TARGET_UNSUPPORTED");
     }
@@ -215,13 +225,29 @@ class TdlibMessageDeliveryProvider implements MessageDeliveryProvider {
             var session = accounts.requireReady(command.integrationId());
             long chat = Long.parseLong(command.externalChannelId());
             if (!eligible(session, command.integrationId(), chat)) return MutationResult.failed("TELEGRAM_CHAT_UNMONITORED");
-            long message = Long.parseLong(command.target().providerMessageRef());
+            var target = command.target();
+            if (target == null || !Long.toString(chat).equals(target.conversationId())
+                    || !(TEXT_TARGET.equals(target.contextType()) || DOCUMENT_TARGET.equals(target.contextType()))) {
+                return MutationResult.failed("TELEGRAM_TARGET_UNSUPPORTED");
+            }
+            long message = Long.parseLong(target.providerMessageRef());
             var properties = session.call(payloads.command("getMessageProperties").put("chat_id", chat).put("message_id", message));
             ObjectNode request;
-            if ("EDIT".equals(command.action()) && properties.path("can_be_edited").asBoolean()
-                    && command.body() != null && command.body().length() <= 4096) {
-                request = payloads.command("editMessageText").put("chat_id", chat).put("message_id", message);
-                request.set("input_message_content", text(command.body()));
+            if ("EDIT".equals(command.action()) && properties.path("can_be_edited").asBoolean() && command.body() != null) {
+                String body = command.body();
+                if (DOCUMENT_TARGET.equals(target.contextType())) {
+                    int limit = session.call(payloads.command("getOption").put("name", "message_caption_length_max"))
+                            .path("value").asInt(1024);
+                    if (body.codePointCount(0, body.length()) > limit) {
+                        return MutationResult.failed("TELEGRAM_CAPTION_TOO_LONG");
+                    }
+                    request = payloads.command("editMessageCaption").put("chat_id", chat).put("message_id", message);
+                    request.set("caption", formattedText(body));
+                } else {
+                    if (body.length() > 4096) return MutationResult.failed("TELEGRAM_MUTATION_NOT_ALLOWED");
+                    request = payloads.command("editMessageText").put("chat_id", chat).put("message_id", message);
+                    request.set("input_message_content", text(body));
+                }
             } else if ("DELETE".equals(command.action()) && properties.path("can_be_deleted_for_all_users").asBoolean()) {
                 request = payloads.command("deleteMessages").put("chat_id", chat).put("revoke", true);
                 request.putArray("message_ids").add(message);

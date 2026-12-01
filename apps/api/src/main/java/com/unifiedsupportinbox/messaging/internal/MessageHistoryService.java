@@ -93,11 +93,13 @@ class MessageHistoryService {
             });
         }
         var mutationViews = mutations==null?Map.<UUID,MessageMutationService.View>of():mutations.views(page.stream().map(MessageEntity::id).toList(),viewer);
+        var replyable = MessageReplyTargets.replyable(jdbc, page.stream().map(MessageEntity::id).toList());
         return new CursorPage<>(pageRows.stream().map(row -> {
             if (row.note() != null) return MessageHistoryItem.from(row.note());
             var message = row.message();
             return MessageHistoryItem.from(message, attachmentsByMessage.getOrDefault(message.id(), List.of()),
-                    failures.get(message.id()), historicalAuthors.get(message.authorUserId()),mutationViews.get(message.id()));
+                    failures.get(message.id()), historicalAuthors.get(message.authorUserId()),mutationViews.get(message.id()),
+                    replyable.contains(message.id()));
         }).toList(), nextCursor);
     }
 
@@ -124,13 +126,13 @@ class MessageHistoryService {
             Instant deletedAt,
             String authorName,
             String recoverySource,
-            List<MessageAttachmentItem> attachments, MessageMutationService.View mutation) {
+            List<MessageAttachmentItem> attachments, MessageMutationService.View mutation, boolean replyable) {
         static MessageHistoryItem from(CaseInternalNoteService.Note note) {
             return new MessageHistoryItem(note.id(), "INTERNAL_NOTE", note.body(), MessageBodyFormat.PLAIN_TEXT,
-                    false, null, false, null, null, null, note.createdAt(), null, null, note.authorName(), null, List.of(),null);
+                    false, null, false, null, null, null, note.createdAt(), null, null, note.authorName(), null, List.of(),null,false);
         }
 
-        static MessageHistoryItem from(MessageEntity message, List<AttachmentMetadata> attachments, MessageDeliveryRepository.FailureView failure, String historicalAuthor,MessageMutationService.View mutation) {
+        static MessageHistoryItem from(MessageEntity message, List<AttachmentMetadata> attachments, MessageDeliveryRepository.FailureView failure, String historicalAuthor,MessageMutationService.View mutation, boolean replyable) {
             String author = message.authorName();
             if (author == null) author = historicalAuthor == null ? message.authorExternalId() : historicalAuthor;
             return new MessageHistoryItem(
@@ -139,7 +141,7 @@ class MessageHistoryService {
                     failure == null ? null : failure.nextRetryAt(),
                     message.providerCreatedAt(), message.createdAt(), message.editedAt(),
                     message.deletedAt(), author, message.recoverySource(),
-                    attachments.stream().map(MessageAttachmentItem::from).toList(),mutation);
+                    attachments.stream().map(MessageAttachmentItem::from).toList(),mutation,replyable);
         }
     }
 

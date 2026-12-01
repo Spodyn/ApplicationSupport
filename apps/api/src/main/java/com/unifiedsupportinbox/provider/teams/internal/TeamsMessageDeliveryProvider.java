@@ -5,6 +5,7 @@ import com.unifiedsupportinbox.integration.ProviderIntegrationCredentialLookup;
 import com.unifiedsupportinbox.messaging.MessageDeliveryProvider;
 import com.unifiedsupportinbox.provider.internal.ConfiguredProviderSecretResolver;
 import java.util.Arrays;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -62,9 +63,21 @@ class TeamsMessageDeliveryProvider implements MessageDeliveryProvider {
             return MutationResult.failed("TEAMS_CONVERSATION_ROUTE_MISSING");
         byte[] secret=secrets.resolve(matches.getFirst().secretRef(),"teams-client-secret").orElse(null);
         if(secret==null)return MutationResult.failed("TEAMS_CLIENT_SECRET_MISSING");
-        try{return connector.mutate(connector.token(clientId,tenantId,secret),command);}
+        try{return connector.mutate(connector.token(clientId,tenantId,secret),command,routes.replyReference(command.messageId()));}
         catch(TeamsConnectorClient.TokenUnavailable failure){return failure.retryable?MutationResult.retry("TEAMS_TOKEN_UNAVAILABLE",null):MutationResult.failed("TEAMS_AUTH_FAILED");}
         finally{Arrays.fill(secret,(byte)0);}
+    }
+    /** A channel-based Case posts new threads, except when the author replies inside the selected message's thread. */
+    private TeamsRouteStore.Route route(DeliveryCommand command,boolean reply) {
+        UUID integration=command.integrationId();
+        String channel=command.externalConversationId(),thread=command.externalThreadKey();
+        if(!routes.channelMode(command.caseId()))return routes.find(integration,channel,thread);
+        if(!reply||thread==null)return routes.findChannel(integration,channel);
+        var existing=routes.find(integration,channel,thread);
+        if(existing!=null)return existing;
+        // A thread started by USI has no inbound route yet; its conversation is addressed by its root activity.
+        var base=routes.findChannel(integration,channel);
+        return base==null?null:new TeamsRouteStore.Route(channel+";messageid="+thread,base.serviceUrl(),base.botId(),base.contextType());
     }
     @Override public DeliveryResult deliver(DeliveryCommand command) {
         if (command==null || command.provider()!=IntegrationProvider.TEAMS) return DeliveryResult.permanentFailure("TEAMS_INVALID_COMMAND");
@@ -73,13 +86,14 @@ class TeamsMessageDeliveryProvider implements MessageDeliveryProvider {
         var matches=integrations.findEnabledForProvider(IntegrationProvider.TEAMS).stream()
                 .filter(i->i.integrationId().equals(command.integrationId()) && tenantId.equals(i.workspaceExternalId())).toList();
         if (matches.size()!=1 || clientId.isBlank()) return DeliveryResult.permanentFailure("TEAMS_CREDENTIAL_REFERENCE_MISSING");
-        var route=routes.channelMode(command.caseId()) ? routes.findChannel(command.integrationId(),command.externalConversationId())
-            : routes.find(command.integrationId(),command.externalConversationId(),command.externalThreadKey());
+        String quoted=routes.replyReference(command.messageId());
+        var route=route(command,quoted!=null);
         if (route==null || !java.util.List.of(clientId,"28:"+clientId).contains(route.botId())
                 || !routes.approvedContext(command.integrationId(),command.externalConversationId(),route.contextType()))
             return DeliveryResult.permanentFailure("TEAMS_CONVERSATION_ROUTE_MISSING");
         byte[] secret=secrets.resolve(matches.getFirst().secretRef(),"teams-client-secret").orElse(null);
         if (secret==null) return DeliveryResult.permanentFailure("TEAMS_CLIENT_SECRET_MISSING");
+        if (quoted!=null) route=route.quoting(quoted);
         try {
             var prepared=files.prepare(command);
             String token=connector.token(clientId,tenantId,secret);

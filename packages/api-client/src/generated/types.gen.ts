@@ -757,6 +757,7 @@ export type CaseMessage = {
   "nextRetryAt"?: string | null
   "recoverySource"?: "manual" | "automatic" | null
   "mutation"?: MessageMutationView | null
+  "replyable"?: boolean
 }
 
 export type CaseMessagePage = {

@@ -269,6 +269,12 @@ CI infrastructure and trusted staging image builds restore the existing Maven de
 
 A cache miss may still require normal downloads during the explicit warm-up; failure remains fail-closed. Do not add aggressive retries, disable TLS/checksums, copy Maven credentials or skip a test/security gate to handle HTTP 429. [Sonatype recommends reducing repeated downloads through caching](https://central.sonatype.org/faq/429-error/); [Docker documents named contexts](https://docs.docker.com/reference/cli/docker/buildx/build/#additional-build-contexts---build-context). All existing exact-main/eight-job checks remain before build and deployment.
 
+## Container TDLib cache
+
+CI infrastructure and the staging image build keep the output of the Dockerfile `tdlib` stage (the library and its licence) with `actions/cache`. `infra/staging/tdlib_cache.py key` hashes the complete compile stages, which include the base image digest, pinned source commit, packages and build flags, plus the CPU architecture. Only an exact key is restored. `ensure` reuses a directory whose manifest matches that key and the artifact checksums; otherwise it compiles from the pinned source, so an empty or evicted cache costs one cold build. BuildKit receives the directory as the named context `tdlib`. A plain `docker build` without it still compiles from source.
+
+GitHub scopes caches by Git ref: a pull request run can read caches of its base branch but cannot write a cache that `main` or the deployment restores. Do not add `restore-keys`, a `pull_request_target` build or a registry cache writable by pull requests. Toolchain packages are resolved when the library is compiled; changing any compile stage line, including a comment inside it, creates a new key. Image vulnerability scans run on every final image, cached or not. [GitHub dependency caching reference](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching).
+
 
 ## Teams conversation modes — owner request 2026-11-29
 

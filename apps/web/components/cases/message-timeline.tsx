@@ -99,9 +99,9 @@ export function MessageTimeline({ item, messages, activity, hasOlderMessages, wo
             className={message.deleted ? "usi-msg grayscale" : "usi-msg"}>
             <InitialsAvatar name={sender} size={32} tone={outgoing && sender === currentUserName ? "me" : "soft"} />
             <MessageMutationControls message={message} caseId={item.id}
-              onReply={onReply && !message.deleted ? () => onReply(message) : undefined}
+              onReply={onReply && message.replyable && !message.deleted ? () => onReply(message) : undefined}
               footer={<>
-                {inlineReply && onReply && message.kind === "customer" && !message.deleted && (
+                {inlineReply && onReply && message.replyable && message.kind === "customer" && !message.deleted && (
                   <button type="button" className="usi-btn usi-btn-g usi-btn-sm mt-1" onClick={() => onReply(message)}>
                     {t("Odpowiedz na wiadomość")}
                   </button>

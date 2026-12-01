@@ -171,18 +171,58 @@ class TdlibAccountIntegrationTests {
                 "700", "DELETE", null, MessageBodyFormat.PLAIN_TEXT, target.get())).outcome())
                 .isEqualTo(MutationOutcome.CONFIRMED);
 
+        UUID author = jdbc.queryForObject("""
+                INSERT INTO users(email,display_name,role,active)
+                VALUES ('synthetic-author@example.com','Synthetic author','USER',TRUE) RETURNING id
+                """, UUID.class);
+        UUID documentMessage = jdbc.queryForObject("""
+                INSERT INTO messages(case_id,kind,inbound,author_user_id,body,body_format,delivery_status,correlation_id)
+                VALUES (?,'SUPPORT',FALSE,?,'','PLAIN_TEXT','SENDING','synthetic-correlation') RETURNING id
+                """, UUID.class, caseId, author);
         UUID upload = jdbc.queryForObject("""
                 INSERT INTO attachments(id,message_id,case_id,original_filename,content_type,size_bytes,
                     storage_key,sha256,scan_status)
                 VALUES (uuidv7(),?,?,'outgoing.txt','text/plain',18,'synthetic-outbound',repeat('0',64),'CLEAN') RETURNING id
-                """, UUID.class, message, caseId);
+                """, UUID.class, documentMessage, caseId);
         org.mockito.Mockito.when(scanner.requireClean(upload)).thenReturn(attachmentCatalog.findById(upload).orElseThrow());
         org.mockito.Mockito.when(objects.open("synthetic-outbound")).thenAnswer(invocation ->
                 new java.io.ByteArrayInputStream("synthetic outbound".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-        var withFile = delivery.deliver(new DeliveryCommand(message, "synthetic-attachment", caseId, IntegrationProvider.TELEGRAM,
-                integration, "700", null, "", MessageBodyFormat.PLAIN_TEXT, "synthetic-correlation"));
+        var documentTarget = new java.util.concurrent.atomic.AtomicReference<MutationTarget>();
+        var acceptedDocument = new java.util.concurrent.atomic.AtomicReference<String>();
+        var withFile = delivery.deliver(new DeliveryCommand(documentMessage, "synthetic-attachment", caseId, IntegrationProvider.TELEGRAM,
+                integration, "700", null, "", MessageBodyFormat.PLAIN_TEXT, "synthetic-correlation",
+                null, acceptedDocument::set, documentTarget::set));
         assertThat(withFile.outcome()).isEqualTo(Outcome.SENT);
         assertThat(attachmentCatalog.findById(upload).orElseThrow().providerFileId()).isEqualTo(withFile.providerMessageRef());
+        assertThat(documentTarget.get()).isNotNull();
+        assertThat(acceptedDocument.get()).isEqualTo(documentTarget.get().providerMessageRef());
+        assertThat(delivery.mutationCapability(documentTarget.get(), true, false).canEdit()).isTrue();
+        assertThat(delivery.mutationCapability(documentTarget.get(), true, false).canDelete()).isTrue();
+        assertThat(delivery.mutate(new MutationCommand(UUID.randomUUID(), documentMessage, integration, IntegrationProvider.TELEGRAM,
+                "700", "EDIT", "Edited synthetic caption", MessageBodyFormat.PLAIN_TEXT, documentTarget.get())).outcome())
+                .isEqualTo(MutationOutcome.CONFIRMED);
+        assertThat(delivery.mutate(new MutationCommand(UUID.randomUUID(), documentMessage, integration, IntegrationProvider.TELEGRAM,
+                "700", "DELETE", null, MessageBodyFormat.PLAIN_TEXT, documentTarget.get())).outcome())
+                .isEqualTo(MutationOutcome.CONFIRMED);
+        jdbc.update("UPDATE messages SET delivery_status='SENT',external_message_id=? WHERE id=?",
+                withFile.providerMessageRef(), documentMessage);
+        new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(new org.springframework.core.io.ClassPathResource(
+                "db/migration/V65__telegram_document_mutation_targets.sql")).execute(jdbc.getDataSource());
+        assertThat(jdbc.queryForObject("""
+                SELECT provider_message_ref FROM message_mutation_targets WHERE message_id=?
+                """, String.class, documentMessage)).isEqualTo(withFile.providerMessageRef());
+
+        // Changes made to the account's own message directly in Telegram reach the saved USI message.
+        inject(integration, """
+                {"kind":"updateMessageEdited","chat_id":700,"message_id":202}
+                """);
+        await().atMost(Duration.ofSeconds(6)).until(() -> "Caption changed in Telegram".equals(jdbc.queryForObject(
+                "SELECT body FROM messages WHERE id=?", String.class, documentMessage)));
+        inject(integration, """
+                {"kind":"updateDeleteMessages","chat_id":700,"message_ids":[202],"is_permanent":true,"from_cache":false}
+                """);
+        await().atMost(Duration.ofSeconds(6)).until(() -> jdbc.queryForObject(
+                "SELECT deleted_at IS NOT NULL FROM messages WHERE id=?", Boolean.class, documentMessage));
 
         org.mockito.Mockito.doAnswer(invocation -> {
             try (var contents = invocation.<java.io.InputStream>getArgument(1)) {

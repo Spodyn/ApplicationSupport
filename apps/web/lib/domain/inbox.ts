@@ -137,6 +137,8 @@ export interface InboxAttachment {
 }
 
 export interface InboxMessage {
+  /** Server projection: the provider can deliver a reply to this exact message. */
+  replyable?: boolean
   mutation?: {
     isAuthor: boolean; canEdit: boolean; canDelete: boolean; revision: number
     editUnavailable?: string; deleteUnavailable?: string

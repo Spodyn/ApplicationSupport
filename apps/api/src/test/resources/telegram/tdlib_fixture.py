@@ -114,7 +114,12 @@ for line in sys.stdin:
         ids = [700] if request["chat_list"]["@type"] == "chatListMain" else []
         emit("chats", total_count=len(ids), chat_ids=ids, **extra)
     elif name == "getMessage":
-        if request["message_id"] == 504:
+        if request["message_id"] == 202:
+            emit("message", id=202, chat_id=700, date=1700000000, edit_date=1700000001, is_outgoing=True,
+                 content={"@type": "messageDocument", "caption": {"text": "Caption changed in Telegram"},
+                          "document": {"file_name": "outgoing.txt", "mime_type": "text/plain",
+                                       "document": {"id": 802, "remote": {"unique_id": "synthetic-own-file"}}}}, **extra)
+        elif request["message_id"] == 504:
             emit("message", **document, **extra)
         else:
             emit("error", code=404, **extra)
@@ -151,8 +156,15 @@ for line in sys.stdin:
         assert request["chat_id"] == 700 and request["message_id"] == 201
         assert request["input_message_content"]["text"]["text"] == "Edited synthetic text"
         emit("ok", **extra)
+    elif name == "getOption":
+        assert request["name"] == "message_caption_length_max"
+        emit("optionValueInteger", value=1024, **extra)
+    elif name == "editMessageCaption":
+        assert request["chat_id"] == 700 and request["message_id"] == 202
+        assert request["caption"]["text"] == "Edited synthetic caption"
+        emit("ok", **extra)
     elif name == "deleteMessages":
-        assert request["chat_id"] == 700 and request["message_ids"] == [201] and request["revoke"]
+        assert request["chat_id"] == 700 and request["message_ids"] in ([201], [202]) and request["revoke"]
         emit("ok", **extra)
     else:
         emit("error", code=400, **extra)

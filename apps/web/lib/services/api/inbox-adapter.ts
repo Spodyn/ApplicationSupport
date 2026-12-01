@@ -180,6 +180,7 @@ export function mapCaseMessage(first: CaseMessage | string, second?: string | Ca
     createdAt: message.providerCreatedAt ?? message.createdAt,
     addedAt: message.createdAt,
     recoverySource: message.recoverySource ?? undefined,
+    replyable: message.replyable ?? false,
     mutation: message.mutation ? {
       isAuthor: message.mutation.isAuthor, canEdit: message.mutation.canEdit, canDelete: message.mutation.canDelete,
       revision: message.mutation.revision, editUnavailable: message.mutation.editUnavailable ?? undefined,

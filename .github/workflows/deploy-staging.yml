@@ -56,12 +56,31 @@ jobs:
         run: ./mvnw --batch-mode package -Dmaven.test.skip=true
       - name: Prepare dependency-only Docker context
         run: python3 scripts/testing/prepare_maven_context.py --maven-home "$HOME/.m2" --output "$RUNNER_TEMP/usi-maven-context"
+      - name: Identify the exact pinned TDLib build
+        id: tdlib
+        run: python3 infra/staging/tdlib_cache.py key >> "$GITHUB_OUTPUT"
+
+      # GitHub scopes caches by ref: a pull request cannot write the cache that main restores.
+      - name: Restore compiled TDLib library
+        id: tdlib-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/usi-tdlib
+          key: ${{ steps.tdlib.outputs.key }}
+
       - name: Build and push immutable images
         env:
           GITHUB_TOKEN: ${{ github.token }}
           USI_RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
           USI_MAVEN_BUILD_CONTEXT: ${{ runner.temp }}/usi-maven-context
+          USI_TDLIB_BUILD_CONTEXT: ${{ runner.temp }}/usi-tdlib
         run: bash infra/staging/build-images.sh
+      - name: Save compiled TDLib library
+        if: steps.tdlib-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/usi-tdlib
+          key: ${{ steps.tdlib.outputs.key }}
       - name: Pass only non-secret immutable release metadata
         id: release
         run: |
