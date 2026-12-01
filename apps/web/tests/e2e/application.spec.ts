@@ -1479,7 +1479,7 @@ for (const look of ["VIOLET", "PRECISION"] as const) {
 
       await page.goto("/settings")
       await page.getByRole("tab", { name: "Integrations", exact: true }).click()
-      await page.getByRole("button", { name: "Connect Telegram", exact: true }).click()
+      await page.getByRole("button", { name: "Add Telegram", exact: true }).click()
       const dialog = page.getByRole("dialog", { name: "Telegram account" })
       await dialog.getByRole("button", { name: "Connect with QR code" }).click()
       await expect(dialog.getByRole("img", { name: "Telegram sign-in QR code" })).toBeVisible()

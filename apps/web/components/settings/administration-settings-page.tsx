@@ -439,7 +439,7 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
               if (telegramAvailability.data?.credentialsConfigured) void connectTelegram()
               else setTelegramCredentialsOpen(true)
             }}>
-            <Plus /> {t("Połącz Telegram")}
+            <Plus /> {t("Dodaj Telegram")}
           </Button>
         )}
         <Button size="sm" variant="outline" disabled={data.some((i) => i.platform === "teams")} onClick={() => openConfiguration(undefined, "teams")}><Plus /> {t("Dodaj Teams")}</Button>

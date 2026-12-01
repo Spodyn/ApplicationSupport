@@ -5,7 +5,7 @@ Telegram authorizes the account as a whole. USI discovers supported private conv
 ## Staging setup
 
 1. Obtain the application's own API ID and hash through the owner account at [Telegram API development tools](https://my.telegram.org). Keep the values outside chat, source control and CI.
-2. In the deployed staging UI, sign in as an administrator with manage_integrations. Open Settings → Integrations → Connect Telegram and enter the application credentials in the protected form.
+2. In the deployed staging UI, sign in as an administrator with manage_integrations. Open Settings → Integrations → Add Telegram and enter the application credentials in the protected form.
 3. Review the access scope and select Connect with QR code. Scan it from Telegram → Settings → Devices → Link Desktop Device. Complete Telegram's two-step verification if prompted. Phone, login code and Telegram's email challenges are supported when the provider requests them.
 4. When the account is authorized, run Test and enable the integration. In Settings → Channels, assign a customer and manually enable monitoring only on explicitly approved test conversations. Select chats individually or use the confirmation dialog for an explicit bulk selection.
 5. For acceptance, send from an approved test account and verify one Case and the expected unread, SLA and real-time events. Send a reply from USI and confirm it in Telegram. Repeat with a forum topic and a supported attachment. Send from an ignored test chat and verify absence of the payload and business effects. Check reconnect after an application restart and revoke the session through the account dialog when testing is finished.
