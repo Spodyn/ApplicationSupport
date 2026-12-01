@@ -82,7 +82,7 @@ export interface InboxCase {
   lastMessageAuthor?: string
   lastMessageKind?: InboxMessage["kind"]
   lastMessageFile?: string
-  integration?: { name: string; workspace?: string; externalChannelId: string }
+  integration?: { name: string; workspace?: string; externalChannelId: string; telegramAccount?: boolean }
   availableActions?: string[]
   unreadForCurrentUser: boolean
   snoozedForCurrentUserUntil?: string

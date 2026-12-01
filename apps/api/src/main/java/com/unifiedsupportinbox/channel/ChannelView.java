@@ -15,5 +15,6 @@ public record ChannelView(
         boolean ignored,
         ChannelGroupingStrategy groupingStrategy,
         boolean active,
-        Instant lastMessageAt) {
+        Instant lastMessageAt,
+        String telegramChatType) {
 }

@@ -2,6 +2,7 @@ package com.unifiedsupportinbox.channel.internal;
 
 import com.unifiedsupportinbox.channel.ChannelGroupingStrategy;
 import com.unifiedsupportinbox.channel.DiscoveredChannel;
+import com.unifiedsupportinbox.channel.ChannelIngestionPolicy.Decision;
 import com.unifiedsupportinbox.integration.IntegrationProvider;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -9,11 +10,13 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 @Repository
@@ -31,7 +34,8 @@ class ChannelRepository {
                    c.grouping_strategy,
                    c.active,
                    c.last_message_at,
-                   c.metadata_json::text AS metadata_json
+                   c.metadata_json::text AS metadata_json,
+                   CASE WHEN i.provider = 'TELEGRAM' THEN c.metadata_json ->> 'telegramChatType' END AS telegram_chat_type
             FROM channels c
             JOIN integrations i ON i.id = c.integration_id
             LEFT JOIN customers customer ON customer.id = c.customer_id
@@ -68,6 +72,34 @@ class ChannelRepository {
                 .findFirst();
     }
 
+    Optional<Decision> lockTelegramRoute(UUID integrationId, String externalChannelId) {
+        return jdbc.query("""
+                SELECT c.id, c.ignored, c.active AND i.status = 'ENABLED' AS active,
+                       EXISTS (SELECT 1 FROM customers WHERE id = c.customer_id AND active) AS mapped,
+                       GREATEST(c.monitoring_since, i.telegram_enabled_since) AS monitoring_since
+                FROM channels c JOIN integrations i ON c.integration_id = i.id
+                WHERE i.id = ? AND i.provider = 'TELEGRAM' AND c.external_channel_id = ?
+                FOR SHARE OF c, i
+                """, (row, index) -> new Decision(row.getObject("id", UUID.class),
+                        row.getBoolean("ignored"), row.getBoolean("active"), row.getBoolean("mapped"),
+                        nullableInstant(row, "monitoring_since")), integrationId, externalChannelId)
+                .stream().findFirst();
+    }
+
+    List<ChannelRecord> lockTelegramChannels(UUID integrationId, List<UUID> channelIds) {
+        return new NamedParameterJdbcTemplate(jdbc).query(SELECT_COLUMNS + """
+                WHERE i.id = :integration AND i.provider = 'TELEGRAM' AND c.id IN (:channels)
+                ORDER BY c.id FOR NO KEY UPDATE OF c
+                """, Map.of("integration", integrationId, "channels", channelIds), ROW_MAPPER);
+    }
+
+    int setIgnored(List<UUID> channelIds, boolean ignored) {
+        return new NamedParameterJdbcTemplate(jdbc).update("""
+                UPDATE channels SET ignored = :ignored
+                WHERE id IN (:channels) AND ignored IS DISTINCT FROM :ignored
+                """, Map.of("channels", channelIds, "ignored", ignored));
+    }
+
     ChannelRecord upsertDiscovery(DiscoveredChannel discovered) {
         Objects.requireNonNull(discovered, "discovered");
         Objects.requireNonNull(discovered.integrationId(), "integrationId");
@@ -91,7 +123,7 @@ class ChannelRepository {
                     last_message_at,
                     metadata_json
                 )
-                VALUES (?, ?, ?, ?, FALSE, ?, ?, ?, CAST(? AS jsonb))
+                VALUES (?, ?, ?, ?, ? IN ('TELEGRAM_TOPIC', 'TELEGRAM_CHAT_ACTIVE_CASE'), ?, ?, ?, CAST(? AS jsonb))
                 ON CONFLICT (integration_id, external_channel_id)
                 DO UPDATE SET
                     name = EXCLUDED.name,
@@ -109,13 +141,14 @@ class ChannelRepository {
             preparedStatement.setString(3, name);
             preparedStatement.setObject(4, discovered.defaultCustomerId());
             preparedStatement.setString(5, discovered.groupingStrategy().name());
-            preparedStatement.setBoolean(6, discovered.active());
+            preparedStatement.setString(6, discovered.groupingStrategy().name());
+            preparedStatement.setBoolean(7, discovered.active());
             preparedStatement.setObject(
-                    7,
+                    8,
                     discovered.lastMessageAt() == null
                             ? null
                             : OffsetDateTime.ofInstant(discovered.lastMessageAt(), ZoneOffset.UTC));
-            preparedStatement.setString(8, metadataJson);
+            preparedStatement.setString(9, metadataJson);
         }, (resultSet, rowNumber) -> resultSet.getObject("id", UUID.class)).stream()
                 .findFirst()
                 .flatMap(this::findById)
@@ -177,22 +210,40 @@ class ChannelRepository {
                 .orElseThrow(() -> new IllegalArgumentException("Channel was not found."));
     }
 
-    ChannelRecord configure(UUID id, UUID customerId, boolean ignored) {
+    ChannelRecord configure(UUID id, UUID customerId, Boolean ignored) {
         Objects.requireNonNull(id, "id");
         return jdbc.query("""
                 UPDATE channels
                 SET customer_id = ?,
-                    ignored = ?
+                    ignored = COALESCE(?, ignored)
                 WHERE id = ?
                 RETURNING id
                 """, preparedStatement -> {
             preparedStatement.setObject(1, customerId);
-            preparedStatement.setBoolean(2, ignored);
+            preparedStatement.setObject(2, ignored, java.sql.Types.BOOLEAN);
             preparedStatement.setObject(3, id);
         }, (resultSet, rowNumber) -> resultSet.getObject("id", UUID.class)).stream()
                 .findFirst()
                 .flatMap(this::findById)
                 .orElseThrow(() -> new IllegalArgumentException("Channel was not found."));
+    }
+
+    void markInactive(UUID integrationId, String externalChannelId) {
+        jdbc.update("""
+                UPDATE channels SET active = FALSE
+                WHERE integration_id = ? AND external_channel_id = ? AND active
+                """, integrationId, externalChannelId);
+    }
+
+    void markMissingInactive(UUID integrationId, java.util.Set<String> externalChannelIds) {
+        if (externalChannelIds.isEmpty()) {
+            markAllInactive(integrationId);
+            return;
+        }
+        new NamedParameterJdbcTemplate(jdbc).update("""
+                UPDATE channels SET active = FALSE
+                WHERE integration_id = :integration AND active AND external_channel_id NOT IN (:known)
+                """, Map.of("integration", integrationId, "known", externalChannelIds));
     }
 
     void markAllInactive(UUID integrationId) {
@@ -213,7 +264,8 @@ class ChannelRepository {
                 ChannelGroupingStrategy.valueOf(resultSet.getString("grouping_strategy")),
                 resultSet.getBoolean("active"),
                 nullableInstant(resultSet, "last_message_at"),
-                resultSet.getString("metadata_json"));
+                resultSet.getString("metadata_json"),
+                resultSet.getString("telegram_chat_type"));
     }
 
     private static Instant nullableInstant(ResultSet resultSet, String column) throws SQLException {

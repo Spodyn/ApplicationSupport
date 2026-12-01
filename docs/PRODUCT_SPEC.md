@@ -196,7 +196,7 @@ V1: public/private/Slack Connect channels accessible to app; no DM/group DM. Roo
 V1: standard channels + group chats; private/shared channels out. Use RSC least privilege. Standard channel root/replies = Case; group chat = one active Case/chat. No full history import; bounded recovery where API supports it. Normal outbound uses supported app/bot path.
 
 ### Telegram
-V1: private chats, groups/supergroups and forum topics; broadcast channels out. Topic = one active Case; without topics one active Case/chat. Staging/prod webhook secret-token validation required. No historical import. Own bot messages never become CUSTOMER. If provider requires multiple delivery parts, USI still stores one logical Message.
+V1: private chats, groups/supergroups and forum topics; broadcast channels out. Topic = one active Case; without topics one active Case/chat. Staging/prod webhook secret-token validation required. No historical import. Messages sent by the connected bot or user account never become CUSTOMER. The owner-approved account mode authorizes an existing Telegram account and uses explicit per-chat monitoring. See [product contract](PRODUCT_CONTRACT.md#owner-approved-telegram-account-integration-2026-11-30). If provider requires multiple delivery parts, USI still stores one logical Message.
 
 ## 23. Reliability and release
 

@@ -83,6 +83,8 @@ export function ConversationPanel({
   const hasContent = noteMode ? Boolean(noteDraft.trim()) : Boolean(draft.trim() || files.length)
   const submitting = savedDraft.sending || workflow.sendMessage.isPending || workflow.addInternalNote.isPending
 
+  const [quotedId, setQuotedId] = useState<string>()
+  const quoted = messages.find((message) => message.id === quotedId && !message.deleted)
   const lastCustomer = messages.findLast((message) => message.kind === "customer")
   const newMessageId = openedUnread && messages.at(-1)?.kind === "customer" ? messages.at(-1)?.id : undefined
   const channelReply = item.platform === "slack" ? t("Odpowiedź w wątku Slack")
@@ -117,11 +119,14 @@ export function ConversationPanel({
       }
       return
     }
-    const submission: InboxSendInput = savedDraft.submission ?? { body: draft, attachments: files, idempotencyKey: crypto.randomUUID() }
+    const submission: InboxSendInput = savedDraft.submission ?? {
+      body: draft, attachments: files, idempotencyKey: crypto.randomUUID(), replyToMessageId: quoted?.id,
+    }
     updateDraft({ submission })
     setSendError(null)
     try {
       await workflow.sendMessage.mutateAsync(submission)
+      setQuotedId(undefined)
       updateDraft({ body: "", files: [], submission: undefined })
     } catch (error) {
       setSendError(error instanceof Error ? error : new Error(t("Nie udało się wysłać odpowiedzi.")))
@@ -233,13 +238,24 @@ export function ConversationPanel({
             : messagesError ? <p role="alert" className="text-[13px] text-destructive">{t("Nie udało się wczytać wiadomości.")}</p>
             : messages.length === 0 ? <p className="text-center text-[13px] text-muted-foreground">{t("Brak wiadomości.")}</p> : (
               <MessageTimeline item={item} messages={messages} activity={activity} hasOlderMessages={hasOlderMessages} workflow={workflow}
+                onReply={item.platform === "telegram" && record?.integration?.telegramAccount && canReply && !noteMode && !submitting && !savedDraft.submission
+                  ? (message) => setQuotedId(message.id) : undefined}
                 canManageIntegrations={canManageIntegrations} currentUserName={currentUser?.fullName} newMessageId={newMessageId} />
             )}
         </div>
       </div>
 
+      {quoted && !noteMode && !savedDraft.submission && (
+        <div className="flex items-center justify-between gap-2 border-t border-border px-3 py-1 text-xs">
+          <span className="min-w-0 truncate">{quoted.body}</span>
+          <button type="button" className="usi-btn usi-btn-g usi-btn-sm shrink-0" onClick={() => setQuotedId(undefined)}>
+            {t("Usuń cytowaną wiadomość")}
+          </button>
+        </div>
+      )}
       <Composer noteMode={noteMode} draft={draft} noteDraft={noteDraft} files={files} canReply={canReply} submitting={submitting}
-        hasContent={hasContent} error={noteMode ? noteError : sendError} replyTarget={replyTarget}
+        hasContent={hasContent} error={noteMode ? noteError : sendError} replyTarget={quoted?.sender
+          ? t("Odpowiedź na wiadomość od {{author}}", { author: quoted.sender }) : replyTarget}
         onModeChange={setNoteMode} onDraftChange={setDraft} onNoteChange={setNoteDraft} onAddFiles={addFiles}
         onRemoveFile={(index) => { setFiles(files.filter((_, itemIndex) => itemIndex !== index)); setSendError(null) }}
         onSend={() => void send()} />

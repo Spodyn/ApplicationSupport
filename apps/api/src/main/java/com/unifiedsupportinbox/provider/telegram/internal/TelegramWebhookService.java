@@ -2,7 +2,7 @@ package com.unifiedsupportinbox.provider.telegram.internal;
 
 import com.unifiedsupportinbox.ApiProblemException;
 import com.unifiedsupportinbox.integration.ProviderIntegrationCredentialLookup.CredentialReference;
-import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.JacksonException;
@@ -30,10 +30,43 @@ class TelegramWebhookService {
                 || updateId.asLong() < 0) {
             throw ApiProblemException.validationFailed("Telegram update_id is required.");
         }
-        inboundEvents.persistAndWake(
-                integration.integrationId(),
-                Long.toString(updateId.asLong()),
-                new String(rawBody, StandardCharsets.UTF_8),
+        String updateType = payload.has("edited_message") ? "edited_message" : "message";
+        JsonNode message = payload.path(updateType);
+        JsonNode chat = message.path("chat");
+        JsonNode author = message.path("from");
+        JsonNode sentAt = message.path("date");
+        String chatType = chat.path("type").asText();
+        if (!("private".equals(chatType) || "group".equals(chatType) || "supergroup".equals(chatType))
+                || !chat.path("id").isIntegralNumber() || !chat.path("id").canConvertToLong()
+                || !message.path("message_id").isIntegralNumber()
+                || !author.path("id").isIntegralNumber() || author.path("is_bot").asBoolean(false)
+                || !sentAt.isIntegralNumber() || !sentAt.canConvertToInt() || sentAt.asInt() <= 0) {
+            return;
+        }
+
+        // Quoted and forwarded objects can contain content from another conversation.
+        var envelope = objectMapper.createObjectNode().put("update_id", updateId.asLong());
+        var accepted = envelope.putObject(updateType);
+        if ("edited_message".equals(updateType)) {
+            JsonNode editDate = message.path("edit_date");
+            if (!editDate.isIntegralNumber() || !editDate.canConvertToInt() || editDate.asInt() < sentAt.asInt()
+                    || !message.path("text").isTextual()) {
+                return;
+            }
+            accepted.put("edit_date", editDate.asInt());
+        }
+        accepted.put("message_id", message.path("message_id").asLong());
+        accepted.put("date", sentAt.asInt());
+        accepted.putObject("chat").put("id", chat.path("id").asLong());
+        accepted.putObject("from").put("id", author.path("id").asLong());
+        if (message.path("message_thread_id").isIntegralNumber()) {
+            accepted.put("message_thread_id", message.path("message_thread_id").asLong());
+        }
+        if (message.path("text").isTextual()) {
+            accepted.put("text", message.path("text").asText());
+        }
+        inboundEvents.acceptMessage(integration.integrationId(), chat.path("id").asText(),
+                Instant.ofEpochSecond(sentAt.asInt()), updateId.asText(), envelope.toString(),
                 UUID.randomUUID().toString());
     }
     private JsonNode parse(byte[] rawBody) {

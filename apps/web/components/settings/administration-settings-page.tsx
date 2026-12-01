@@ -1,7 +1,8 @@
 "use client"
 
 import { CallbackAddress, ProviderConnectionStatus } from "./provider-connection-status"
-import { useProviderSetup } from "@/lib/services/queries"
+import { useProviderSetup, useTelegramAccountAvailability } from "@/lib/services/queries"
+import { TelegramAccountDialog } from "./telegram-account-dialog"
 import { IntegrationResyncPanel } from "./integration-resync-panel"
 import { TeamsConversationModeControl } from "./teams-conversation-mode"
 
@@ -345,6 +346,11 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
   const t = useT()
   const [configured, setConfigured] = useState<ManagedIntegration | null>(null)
   const runtime = useProviderSetup()
+  const telegramAvailability = useTelegramAccountAvailability()
+  const [telegramId, setTelegramId] = useState<string>()
+  const [telegramCredentialsOpen, setTelegramCredentialsOpen] = useState(false)
+  const [telegramApiId, setTelegramApiId] = useState("")
+  const [telegramApiHash, setTelegramApiHash] = useState("")
   const [teamInput, setTeamInput] = useState("")
   const [defaultCustomer, setDefaultCustomer] = useState("")
   const [automaticDiscovery, setAutomaticDiscovery] = useState(true)
@@ -396,12 +402,46 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
     }
   }
 
+  const connectTelegram = async () => {
+    try {
+      const connection = await actions.createTelegramAccount.mutateAsync()
+      setTelegramId(connection.id)
+    } catch (error) {
+      notify.error(t("Integracja Telegrama jest niedostępna."), getErrorMessage(error))
+    }
+  }
+
+  const saveTelegramCredentials = async () => {
+    const apiId = Number(telegramApiId)
+    const apiHash = telegramApiHash.trim()
+    setTelegramApiHash("")
+    try {
+      await actions.provisionTelegramCredentials.mutateAsync({ apiId, apiHash })
+      setTelegramCredentialsOpen(false)
+      setTelegramApiId("")
+      await connectTelegram()
+    } catch {
+      notify.error(t("Nie udało się zapisać danych aplikacji Telegram."))
+    } finally {
+      actions.provisionTelegramCredentials.reset()
+    }
+  }
+
   const unavailable = data.filter((item) => item.status !== "enabled")
 
   return (
     <SettingsSection title={t("Integracje")} description={t("Konfiguruj połączenia i ignorowane kanały Slack, Teams i Telegram.")} actions={
       <div className="flex flex-wrap gap-2.5">
         <Button size="sm" onClick={() => openConfiguration()}><Plus /> {t("Dodaj Slack")}</Button>
+        {telegramAvailability.data?.available && !data.some((item) => item.platform === "telegram" && item.workspaceId === "tdlib-account") && (
+          <Button size="sm" variant="outline" disabled={actions.createTelegramAccount.isPending}
+            onClick={() => {
+              if (telegramAvailability.data?.credentialsConfigured) void connectTelegram()
+              else setTelegramCredentialsOpen(true)
+            }}>
+            <Plus /> {t("Połącz Telegram")}
+          </Button>
+        )}
         <Button size="sm" variant="outline" disabled={data.some((i) => i.platform === "teams")} onClick={() => openConfiguration(undefined, "teams")}><Plus /> {t("Dodaj Teams")}</Button>
       </div>
     }>
@@ -456,7 +496,12 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
             }} /></div>}
             {(integration.platform === "slack" || integration.platform === "teams") && <IntegrationResyncPanel id={integration.id} disabled={integration.status !== "enabled"} />}
             <div className="mt-auto flex flex-wrap gap-1.5 border-t border-border pt-3">
-              <Button variant="outline" size="sm" onClick={() => openConfiguration(integration)}><Settings2 /> {t("Konfiguruj")}</Button>
+              {integration.platform !== "telegram" && <Button variant="outline" size="sm" onClick={() => openConfiguration(integration)}><Settings2 /> {t("Konfiguruj")}</Button>}
+              {integration.platform === "telegram" && integration.workspaceId === "tdlib-account" && telegramAvailability.data?.available && (
+                <Button variant="outline" size="sm" disabled={integration.status === "disabled"} onClick={() => setTelegramId(integration.id)}>
+                  <Settings2 /> {t("Konto Telegram")}
+                </Button>
+              )}
               <Button variant="outline" size="sm" disabled={integration.status === "disabled" || !integration.hasSecretReference || actions.testIntegration.isPending} onClick={() => void test(integration)}><PlugZap /> {t("Testuj")}</Button>
               {(integration.platform === "slack" || integration.platform === "teams") && <Button variant="outline" size="sm" disabled={integration.status === "disabled" || actions.discoverChannels.isPending} onClick={() => void discover(integration)}><RefreshCw /> {t("Pobierz kanały")}</Button>}
               {integration.platform === "teams" && <Button variant="outline" size="sm" disabled={integration.status === "disabled" || actions.retryTeamsAttachments.isPending} onClick={() => {
@@ -524,6 +569,29 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
           }).catch((error) => notify.error(t("Nie udało się wyłączyć integracji"), getErrorMessage(error)))
         }}
       />
+      <Dialog open={telegramCredentialsOpen} onOpenChange={(open) => {
+        setTelegramCredentialsOpen(open)
+        if (!open) setTelegramApiHash("")
+      }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("Dane aplikacji Telegram")}</DialogTitle>
+            <DialogDescription>{t("Wpisz api_id i api_hash utworzone w API development tools na my.telegram.org.")}</DialogDescription>
+          </DialogHeader>
+          <form className="space-y-3" onSubmit={(event) => {
+            event.preventDefault()
+            void saveTelegramCredentials()
+          }}>
+            <Field label="api_id"><Input inputMode="numeric" value={telegramApiId}
+              autoComplete="off" onChange={(event) => setTelegramApiId(event.target.value)} /></Field>
+            <Field label="api_hash"><Input type="password" value={telegramApiHash} autoComplete="off"
+              onChange={(event) => setTelegramApiHash(event.target.value)} /></Field>
+            <Button type="submit" disabled={!/^[1-9][0-9]{0,9}$/.test(telegramApiId) || !/^[0-9a-f]{32}$/i.test(telegramApiHash.trim())
+              || actions.provisionTelegramCredentials.isPending}>{t("Zapisz")}</Button>
+          </form>
+        </DialogContent>
+      </Dialog>
+      {telegramId && <TelegramAccountDialog integrationId={telegramId} close={() => setTelegramId(undefined)} />}
     </SettingsSection>
   )
 }
@@ -557,8 +625,52 @@ function CustomersPanel({ data, actions }: { data: ManagedCustomer[]; actions: S
   )
 }
 
+const telegramChatTypes: Record<string, string> = {
+  private: "Czat prywatny",
+  group: "Grupa Telegrama",
+  supergroup: "Supergrupa",
+  forum: "Forum Telegrama",
+}
+
 function ChannelsPanel({ data, customers, actions }: { data: ManagedChannel[]; customers: ManagedCustomer[]; actions: SettingsActions }) {
   const t = useT()
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
+  const [chatSearch, setChatSearch] = useState("")
+  const [chatFilter, setChatFilter] = useState("all")
+  const [bulkMonitoring, setBulkMonitoring] = useState<boolean | null>(null)
+  const telegramChats = data.flatMap((channel) =>
+    channel.platform === "telegram" && channel.integrationId ? [{ ...channel, integrationId: channel.integrationId }] : [])
+  const selectedChats = telegramChats.filter((channel) => selectedIds.has(channel.id))
+  const visibleTelegram = telegramChats.filter((channel) => {
+    const monitored = channel.active && Boolean(channel.customerId) && !channel.ignored
+    return channel.channelName.toLocaleLowerCase().includes(chatSearch.trim().toLocaleLowerCase()) &&
+      (chatFilter === "all" || chatFilter === "ignored" && channel.ignored || chatFilter === "monitored" && monitored)
+  })
+  const visibleTelegramIds = new Set(visibleTelegram.map(({ id }) => id))
+  const allVisibleSelected = visibleTelegram.length > 0 && visibleTelegram.every(({ id }) => selectedIds.has(id))
+  const pending = actions.setTelegramMonitoring.isPending
+  const canEnable = selectedChats.length > 0 && selectedChats.every((channel) =>
+    channel.active && customers.some((customer) => customer.id === channel.customerId && customer.active))
+  const setSelection = (ids: Iterable<string>, selected: boolean) => {
+    setSelectedIds((previous) => {
+      const next = new Set(previous)
+      for (const id of ids) {
+        if (selected) next.add(id)
+        else next.delete(id)
+      }
+      return next
+    })
+  }
+  const applyMonitoring = async (monitored: boolean) => {
+    setBulkMonitoring(null)
+    try {
+      await actions.setTelegramMonitoring.mutateAsync({ channels: selectedChats, monitored })
+      setSelectedIds(new Set())
+      notify.success(t("Zapisano monitoring rozmów Telegrama"))
+    } catch (error) {
+      notify.error(t("Nie udało się zapisać monitoringu Telegrama"), getErrorMessage(error))
+    }
+  }
   const configure = async (channel: ManagedChannel, customerId: string | undefined, ignored: boolean) => {
     try {
       await actions.configureChannel.mutateAsync({ id: channel.id, customerId, ignored, groupingStrategy: channel.groupingStrategy })
@@ -573,14 +685,37 @@ function ChannelsPanel({ data, customers, actions }: { data: ManagedChannel[]; c
       <Notice tone="info" icon={Info} title={t("Wiadomości bez case’a i SLA")}>
         {t("Kanały ignorowane nie tworzą nowych spraw. Wiadomości Slack bez przypisanego klienta trafiają do skrzynki jako „Nie przypisano”.")}
       </Notice>
+      {telegramChats.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Input className="w-52" aria-label={t("Szukaj rozmów Telegrama")} placeholder={t("Szukaj rozmów Telegrama")} value={chatSearch} onChange={(event) => setChatSearch(event.target.value)} />
+          <Select value={chatFilter} onValueChange={(value) => setChatFilter(value ?? "all")}>
+            <SelectTrigger aria-label={t("Filtr rozmów Telegrama")} className="w-44"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">{t("Wszystkie")}</SelectItem>
+              <SelectItem value="monitored">{t("Monitorowany")}</SelectItem>
+              <SelectItem value="ignored">{t("Ignorowany")}</SelectItem>
+            </SelectContent>
+          </Select>
+          <Button size="sm" variant="outline" disabled={pending || !canEnable} onClick={() => setBulkMonitoring(true)}>{t("Włącz monitoring wybranych")}</Button>
+          <Button size="sm" variant="outline" disabled={pending || selectedChats.length === 0} onClick={() => setBulkMonitoring(false)}>{t("Wyłącz monitoring wybranych")}</Button>
+        </div>
+      )}
       <div className="overflow-x-auto rounded-[var(--usi-r)] border border-border">
         <Table>
-          <TableHeader><TableRow className="hover:bg-transparent"><TableHead>{t("Platforma")}</TableHead><TableHead>{t("Kanał")}</TableHead><TableHead>{t("Klient")}</TableHead><TableHead>{t("Stan")}</TableHead><TableHead>{t("Grupowanie")}</TableHead><TableHead>{t("Ostatnia wiadomość")}</TableHead></TableRow></TableHeader>
+          <TableHeader><TableRow className="hover:bg-transparent">{telegramChats.length > 0 && (
+            <TableHead><input type="checkbox" className="accent-primary" checked={allVisibleSelected} disabled={pending || visibleTelegram.length === 0}
+              aria-label={t("Zaznacz widoczne rozmowy Telegrama")} onChange={(event) => setSelection(visibleTelegramIds, event.target.checked)} /></TableHead>
+          )}<TableHead>{t("Platforma")}</TableHead><TableHead>{t("Kanał")}</TableHead><TableHead>{t("Klient")}</TableHead><TableHead>{t("Stan")}</TableHead><TableHead>{t("Grupowanie")}</TableHead><TableHead>{t("Ostatnia wiadomość")}</TableHead></TableRow></TableHeader>
           <TableBody>
-            {data.map((channel) => (
+            {data.filter((channel) => channel.platform !== "telegram" || !channel.integrationId || visibleTelegramIds.has(channel.id)).map((channel) => (
               <TableRow key={channel.id}>
+                {telegramChats.length > 0 && <TableCell>{channel.platform === "telegram" && channel.integrationId && (
+                  <input type="checkbox" className="accent-primary" checked={selectedIds.has(channel.id)} disabled={pending}
+                    aria-label={t("Zaznacz rozmowę {{name}}", { name: channel.channelName })}
+                    onChange={(event) => setSelection([channel.id], event.target.checked)} />
+                )}</TableCell>}
                 <TableCell><div className="flex items-center gap-2"><PlatformMark channel={channel.platform} /> <span className="text-xs">{channelLabels[channel.platform]}</span></div></TableCell>
-                <TableCell className="font-medium">{channel.channelName} · {channel.active ? t("Aktywny") : t("Nieaktywny")}</TableCell>
+                <TableCell className="font-medium">{channel.channelName}{channel.telegramChatType && telegramChatTypes[channel.telegramChatType] && <> · {t(telegramChatTypes[channel.telegramChatType])}</>} · {channel.active ? t("Aktywny") : t("Nieaktywny")}</TableCell>
                 <TableCell><Select value={channel.customerId ?? "__unmapped__"} onValueChange={(value) => void configure(channel, value === "__unmapped__" ? undefined : String(value), channel.ignored)}><SelectTrigger className="w-52" aria-label={`${t("Klient")}: ${channel.channelName}`}><SelectValue>{channel.customerId ? (customers.find((customer) => customer.id === channel.customerId)?.name || channel.customer || t("Klient")) : t("Nie przypisano")}</SelectValue></SelectTrigger><SelectContent><SelectItem value="__unmapped__">{t("Nie przypisano")}</SelectItem>{customers.filter((customer) => customer.active).map((customer) => <SelectItem key={customer.id} value={customer.id}>{customer.name}</SelectItem>)}</SelectContent></Select></TableCell>
                 <TableCell><div className="flex items-center gap-2"><Switch checked={!channel.ignored} onCheckedChange={(checked) => void configure(channel, channel.customerId, !checked)} aria-label={`${channel.channelName}: monitoring`} /><span className={`text-xs ${channel.ignored || !channel.customerId && channel.platform !== "slack" ? "text-[var(--usi-rkt)]" : "text-[var(--usi-okt)]"}`}>{!channel.active ? t("Nieaktywny") : channel.ignored ? t("Ignorowany") : !channel.customerId && channel.platform !== "slack" ? t("Nieprzypisany") : t("Monitorowany")}</span></div></TableCell>
                 <TableCell className="text-xs">{channel.platform === "teams" && channel.effectiveConversationMode !== undefined ? <TeamsConversationModeControl id={channel.id} selection={channel.conversationSelection ?? "INHERIT"} effective={channel.effectiveConversationMode ?? "THREAD_BASED"} pending={actions.setTeamsConversationMode.isPending} onChange={(mode) => {
@@ -593,6 +728,13 @@ function ChannelsPanel({ data, customers, actions }: { data: ManagedChannel[]; c
         </Table>
       </div>
       <p className="text-xs text-muted-foreground">{t("Zmiana dotyczy nowych wiadomości przychodzących po zapisaniu reguły.")}</p>
+      <ConfirmDialog
+        open={bulkMonitoring !== null}
+        onOpenChange={(open) => { if (!open) setBulkMonitoring(null) }}
+        title={bulkMonitoring ? t("Włączyć monitoring wybranych rozmów?") : t("Wyłączyć monitoring wybranych rozmów?")}
+        description={t("Liczba wybranych rozmów Telegrama: {{count}}", { count: selectedChats.length })}
+        onConfirm={() => { if (bulkMonitoring !== null) void applyMonitoring(bulkMonitoring) }}
+      />
     </SettingsCard>
   )
 }

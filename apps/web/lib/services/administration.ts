@@ -45,6 +45,14 @@ export interface CredentialActionToken {
 }
 
 export interface AdministrationSettingsRepository {
+  telegramAccountAvailable(): Promise<{ available: boolean; credentialsConfigured: boolean }>
+  provisionTelegramCredentials(apiId: number, apiHash: string): Promise<void>
+  createTelegramAccount(): Promise<ManagedIntegration>
+  telegramAccountState(id: string): Promise<import("@/lib/domain/administration").TelegramAccountState>
+  authorizeTelegramAccount(id: string, action: import("@/lib/domain/administration").TelegramAuthorizationAction, value?: string): Promise<void>
+  discoverTelegramAccount(id: string): Promise<void>
+  configureTelegramAutomaticDiscovery(id: string, enabled: boolean): Promise<void>
+  disconnectTelegramAccount(id: string): Promise<void>
   setTeamsConversationMode(input: { integrationId?: string; channelId?: string; mode: import("@/lib/domain/administration").TeamsConversationSelection; revision: number }): Promise<void>
   getProviderSetup(): Promise<import("@/lib/domain/administration").ProviderRuntimeSetup[]>
   setAutomaticDiscovery(id: string, automatic: boolean): Promise<void>
@@ -65,6 +73,7 @@ export interface AdministrationSettingsRepository {
   discoverChannels(id: string): Promise<ManagedChannel[]>
   retryTeamsAttachments(id: string): Promise<number>
   listCustomers(): Promise<import("@/lib/domain/administration").ManagedCustomerOption[]>
+  setTelegramMonitoring(integrationId: string, channelIds: string[], monitored: boolean): Promise<number>
   configureChannel(id: string, customerId: string | undefined, ignored: boolean, groupingStrategy?: import("@/lib/domain/administration").ChannelGroupingStrategy): Promise<void>
   saveCustomer(input: Pick<ManagedCustomer, "name" | "externalRef">, id?: string): Promise<ManagedCustomer>
   deactivateCustomer(id: string): Promise<ManagedCustomer>
@@ -266,6 +275,15 @@ export const mockAdministrationSettingsRepository: AdministrationSettingsReposit
     return delay(settingsState[key])
   },
 
+  async telegramAccountAvailable() { return { available: false, credentialsConfigured: false } },
+  async provisionTelegramCredentials() { throw new Error(t("Integracja Telegrama jest niedostępna.")) },
+  async createTelegramAccount() { throw new Error(t("Integracja Telegrama jest niedostępna.")) },
+  async telegramAccountState() { throw new Error(t("Integracja Telegrama jest niedostępna.")) },
+  async authorizeTelegramAccount() { throw new Error(t("Integracja Telegrama jest niedostępna.")) },
+  async discoverTelegramAccount() { throw new Error(t("Integracja Telegrama jest niedostępna.")) },
+  async configureTelegramAutomaticDiscovery() { throw new Error(t("Integracja Telegrama jest niedostępna.")) },
+  async disconnectTelegramAccount() { throw new Error(t("Integracja Telegrama jest niedostępna.")) },
+
   async configureIntegration(input) {
     requireCurrentAdministrationPermission("manage_integrations")
     const integration = input.id
@@ -326,6 +344,16 @@ export const mockAdministrationSettingsRepository: AdministrationSettingsReposit
   async listCustomers() {
     requireCurrentAdministrationPermission("manage_integrations")
     return delay(settingsState.customers.filter((customer) => customer.active).map(({ id, name }) => ({ id, name })))
+  },
+
+  async setTelegramMonitoring(integrationId, channelIds, monitored) {
+    requireCurrentAdministrationPermission("manage_integrations")
+    const selected = settingsState.channels.filter((channel) =>
+      channel.platform === "telegram" && channel.integrationId === integrationId && channelIds.includes(channel.id))
+    if (selected.length !== channelIds.length) throw new Error(t("Nie znaleziono kanału."))
+    const changed = selected.filter((channel) => channel.ignored === monitored)
+    for (const channel of changed) channel.ignored = !monitored
+    return delay(changed.length)
   },
 
   async configureChannel(id, customerId, ignored, groupingStrategy) {

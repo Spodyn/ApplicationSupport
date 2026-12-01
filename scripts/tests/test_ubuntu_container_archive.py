@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class UbuntuContainerArchiveTests(unittest.TestCase):
     def test_all_ubuntu_package_installs_use_signed_https_and_require_fresh_metadata(self):
-        for name, stages in (("api", 2), ("web", 1)):
+        for name, stages in (("api", 3), ("web", 1)):
             dockerfile = (ROOT / f"apps/{name}/Dockerfile").read_text(encoding="utf-8")
             installs = dockerfile.split("apt-get install")[0:-1]
             self.assertEqual(len(installs), stages)

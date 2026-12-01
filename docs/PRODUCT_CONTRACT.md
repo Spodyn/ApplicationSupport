@@ -333,6 +333,12 @@ Unified mode retains the combined inbox and advanced filters. Separate mode show
 
 Active authors can edit/delete eligible delivered Slack/Teams support messages with provider confirmation, durable idempotency and retained history. Backend authorization and capability projections govern actions; no new permission or workflow/SLA effects. Missing Teams activity IDs and incomplete multi-resource deletion remain accurately unavailable. See [Outbound message mutations](OUTBOUND_MESSAGE_MUTATIONS.md).
 
+## Owner-approved Telegram account integration, 2026-11-30
+
+The approved target adds the option of connecting an existing Telegram account through an official user session as an additional integration mode. Bot API integrations retain their existing webhook authentication. The account connection requires explicit owner consent to Telegram's account access and must support protected server-held session persistence, reconnect, reauthorization and revocation. Administration requires both ADMIN and manage_integrations.
+
+Discovery retains only configuration metadata. Account onboarding discovers available chats while business ingestion is paused. Newly discovered Telegram conversations default to Ignored. An administrator must enable monitoring for each selected conversation. Discovery preserves the monitoring configuration of known conversations. Only active conversations mapped to a customer and allowed by current configuration can produce business effects. Monitoring uses the existing channel configuration and stops business processing immediately on disable. It never imports earlier messages on enable. Unmonitored content and attachments must be dropped before durable storage. The existing per-chat and per-topic Case grouping, provider-neutral workflow and self-message exclusion apply. Secret chats, self-deleting content and broadcast channels are excluded.
+
 ## Owner-approved operational integration, 2026-11-29
 
 Jira and external lease/heartbeat attestations do not block owner-approved staging integration. Exact-revision owner authorization, complete push and PR CI, strict main protection, concurrency/race checks and deployment gates remain required. Product semantics and production release acceptance are unchanged. [Operational contract](ORCHESTRATOR_CONTRACT.md).

@@ -24,6 +24,18 @@ class ChannelDiscoveryService implements ChannelDiscovery, ChannelDiscoveryCatal
     @org.springframework.beans.factory.annotation.Autowired
     void connectionConfiguration(com.unifiedsupportinbox.integration.ProviderConnectionConfiguration connections) {this.connections=connections;}
 
+    @Override
+    @Transactional
+    public void markInactive(UUID integrationId, String externalChannelId) {
+        channels.markInactive(integrationId, externalChannelId);
+    }
+
+    @Override
+    @Transactional
+    public void markMissingInactive(UUID integrationId, java.util.Set<String> externalChannelIds) {
+        channels.markMissingInactive(integrationId, externalChannelIds);
+    }
+
     @Override @Transactional
     public List<ChannelView> replaceClaim(com.unifiedsupportinbox.integration.ProviderConnectionConfiguration.Claim claim,
             UUID teamId,List<DiscoveredChannel> discovered) {

@@ -38,7 +38,7 @@ export function timelineEntries(messages: InboxMessage[], activity: InboxActivit
   return [...result, ...events.slice(next)]
 }
 
-export function MessageTimeline({ item, messages, activity, hasOlderMessages, workflow, canManageIntegrations, currentUserName, newMessageId }: {
+export function MessageTimeline({ item, messages, activity, hasOlderMessages, workflow, canManageIntegrations, currentUserName, newMessageId, onReply }: {
   item: CasePresentation
   messages: InboxMessage[]
   activity: InboxActivity[]
@@ -47,6 +47,7 @@ export function MessageTimeline({ item, messages, activity, hasOlderMessages, wo
   canManageIntegrations: boolean
   currentUserName?: string
   newMessageId?: string
+  onReply?: (message: InboxMessage) => void
 }) {
   const t = useT()
   return (
@@ -111,6 +112,11 @@ export function MessageTimeline({ item, messages, activity, hasOlderMessages, wo
                   <SafeExternalMessage slack={message.kind === "customer" && item.platform === "slack"} content={message.body} />
                 </p>}
                 <MessageMutationControls message={message} caseId={item.id} />
+                {onReply && message.kind === "customer" && !message.deleted && (
+                  <button type="button" className="usi-btn usi-btn-g usi-btn-sm mt-1" onClick={() => onReply(message)}>
+                    {t("Odpowiedz na wiadomość")}
+                  </button>
+                )}
               <MessageAttachments attachments={message.attachments} canManageIntegrations={canManageIntegrations} />
               <DeliveryNotice message={message} canManageIntegrations={canManageIntegrations} />
               {message.retryAllowed && <button type="button" onClick={() => workflow.retryMessage.mutate(message.id)} disabled={workflow.retryMessage.isPending} className="usi-btn usi-btn-sm usi-btn-danger mt-2"><RotateCcw className="size-3.5" aria-hidden="true" /> {t("Ponów wysyłkę")}</button>}

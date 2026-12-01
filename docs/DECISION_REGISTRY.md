@@ -53,6 +53,7 @@ This is the human-readable index. `decision-registry.yaml` is the machine-readab
 | DEC-AUDIT-001 | audit | append-only, sanitized metadata, hash-chain evidence | E17 |
 | DEC-SLACK-001 | scope | public/private/Connect, no DM/groupDM | E12 |
 | DEC-TEAMS-001 | scope | standard channels + group chats; no private/shared | E18 |
+| DEC-PROVIDER-TELEGRAM-ACCOUNT-001 | Telegram account | Official account authorization with explicit consent; manual monitoring changes and customer mapping; metadata-only discovery storage; no prior-message import | USI-25 / owner expansion, 2026-11-30 |
 | DEC-TG-001 | scope | private/group/supergroup/topics; no broadcast channels | E19 |
 | DEC-SEC-001 | secrets | no prod secrets to browser/repo/Codex/CI | E20 |
 | DEC-OPS-001 | hosting | dedicated EU Linux VM, no K8s baseline | E22 |

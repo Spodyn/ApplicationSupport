@@ -203,6 +203,8 @@ Frozen provider scope:
 
 Exact SDK/API patch details are technical choices based on current official vendor documentation and must not expand product scope.
 
+Telegram account mode runs the pinned TDLib JSON library in a local child process with private stdio and a single file lock per encrypted account session. Authorization and discovery stay in the provider adapter. Approved updates reuse the transactional inbox and shared Case commands. Outbound text and files use durable confirmation checkpoints per provider part and the normal Message delivery worker.
+
 Teams attachment enrichment commits a durable per-message job with the inbound
 message, then performs provider/object-store/scanner I/O outside DB transactions.
 Provider-owned tables checkpoint file transfers and actual asynchronous HTTP 202

@@ -504,6 +504,16 @@ export function useAdministrationSettingsActions() {
       ),
     onSuccess: invalidate,
   })
+  const provisionTelegramCredentials = useMutation({
+    mutationFn: ({ apiId, apiHash }: { apiId: number; apiHash: string }) =>
+      serviceRegistry.administrationSettings.provisionTelegramCredentials(apiId, apiHash),
+    gcTime: 0,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["telegram-account", "availability"] }),
+  })
+  const createTelegramAccount = useMutation({
+    mutationFn: () => serviceRegistry.administrationSettings.createTelegramAccount(),
+    onSuccess: invalidate,
+  })
   const configureIntegration = useMutation({
     mutationFn: (input: IntegrationConfigurationInput) =>
       serviceRegistry.administrationSettings.configureIntegration(input),
@@ -529,6 +539,18 @@ export function useAdministrationSettingsActions() {
   const retryTeamsAttachments = useMutation({
     mutationFn: (id: string) => serviceRegistry.administrationSettings.retryTeamsAttachments(id),
     onSuccess: invalidate,
+  })
+  const setTelegramMonitoring = useMutation({
+    mutationFn: async ({ channels, monitored }: { channels: Array<{ id: string; integrationId: string }>; monitored: boolean }) => {
+      const byIntegration = Map.groupBy(channels, (channel) => channel.integrationId)
+      for (const [integrationId, group] of byIntegration) {
+        for (let offset = 0; offset < group.length; offset += 200) {
+          const channelIds = group.slice(offset, offset + 200).map(({ id }) => id)
+          await serviceRegistry.administrationSettings.setTelegramMonitoring(integrationId, channelIds, monitored)
+        }
+      }
+    },
+    onSettled: invalidate,
   })
   const configureChannel = useMutation({
     mutationFn: ({ id, customerId, ignored, groupingStrategy }: { id: string; customerId?: string; ignored: boolean; groupingStrategy?: import("@/lib/domain/administration").ChannelGroupingStrategy }) =>
@@ -561,12 +583,15 @@ export function useAdministrationSettingsActions() {
   return {
     saveSection,
     configureIntegration,
+    createTelegramAccount,
+    provisionTelegramCredentials,
     setIntegrationStatus,
     testIntegration,
     discoverChannels,
     retryTeamsAttachments,
     setAutomaticDiscovery,
     configureChannel,
+    setTelegramMonitoring,
     setTeamsConversationMode,
     saveCustomer,
     deactivateCustomer,
@@ -615,6 +640,48 @@ export function useIntegrationResyncActions(id: string) {
   const save = useMutation({ mutationFn: (settings: import("@/lib/domain/administration").IntegrationResyncSettings) => serviceRegistry.administrationSettings.saveResync(id, settings), onSuccess: invalidate })
   const start = useMutation({ mutationFn: (input: { mode: "from_date" | "all_history"; from?: string }) => serviceRegistry.administrationSettings.startResync(id, input.mode, input.from), onSuccess: invalidate })
   return { save, start }
+}
+
+export function useTelegramAccountAvailability() {
+  return useQuery({
+    queryKey: ["telegram-account", "availability"],
+    queryFn: () => serviceRegistry.administrationSettings.telegramAccountAvailable(),
+    retry: false,
+  })
+}
+
+export function useTelegramAccount(id: string | undefined) {
+  const repository = serviceRegistry.administrationSettings
+  const queryClient = useQueryClient()
+  const key = ["telegram-account", id]
+  const refresh = () => queryClient.invalidateQueries({ queryKey: key })
+  const state = useQuery({
+    queryKey: key,
+    queryFn: () => repository.telegramAccountState(id!),
+    enabled: Boolean(id),
+    refetchInterval: 2000,
+    gcTime: 0,
+    retry: false,
+  })
+  const authorize = useMutation({
+    mutationFn: ({ action, value }: { action: Parameters<typeof repository.authorizeTelegramAccount>[1]; value?: string }) =>
+      repository.authorizeTelegramAccount(id!, action, value),
+    gcTime: 0,
+    onSettled: refresh,
+  })
+  const discover = useMutation({
+    mutationFn: () => repository.discoverTelegramAccount(id!),
+    onSettled: refresh,
+  })
+  const disconnect = useMutation({
+    mutationFn: () => repository.disconnectTelegramAccount(id!),
+    onSettled: refresh,
+  })
+  const automatic = useMutation({
+    mutationFn: (enabled: boolean) => repository.configureTelegramAutomaticDiscovery(id!, enabled),
+    onSettled: refresh,
+  })
+  return { state, authorize, discover, disconnect, automatic }
 }
 
 export function useProviderSetup() {

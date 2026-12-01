@@ -2,6 +2,7 @@ import type { IntegrationResyncView as ApiResyncView, IntegrationResyncSettings 
   ApiTeamsConversationConfigurationServiceSetting as ApiTeamsConversationSetting,
   ApiConnectionOnboardingControllerView as ApiOnboarding,
   ApiConnectionOnboardingControllerRuntimeView as ApiRuntimeSetup } from "@usi/api-client/generated"
+import { createApiClient } from "@usi/api-client/generated"
 import { translate as t } from "@/lib/i18n/catalog"
 import type {
   AdministrationSettings,
@@ -60,6 +61,7 @@ type ApiChannelRecord = {
   groupingStrategy: ChannelGroupingStrategy
   active: boolean
   lastMessageAt?: string | null
+  telegramChatType?: string | null
 }
 
 export type ApiBusinessHoursInterval = {
@@ -178,6 +180,7 @@ let slaPolicyVersion: number | undefined
 function mapChannel(channel: ApiChannelRecord): ManagedChannel {
   return {
     id: channel.id,
+    integrationId: channel.integrationId,
     platform: mapApiChannel(channel.provider),
     externalChannelId: channel.externalChannelId,
     channelName: channel.name,
@@ -187,6 +190,7 @@ function mapChannel(channel: ApiChannelRecord): ManagedChannel {
     groupingStrategy: channel.groupingStrategy,
     active: channel.active,
     lastMessageAt: channel.lastMessageAt ?? undefined,
+    telegramChatType: channel.telegramChatType ?? undefined,
   }
 }
 
@@ -712,6 +716,49 @@ export const apiAdministrationSettingsRepository: AdministrationSettingsReposito
     throw new Error(t("Sekcja {{value0}} nie obsługuje bezpośredniego zapisu.", { value0: String(key) }))
   },
 
+  async telegramAccountAvailable() {
+    return createApiClient(browserApiTransport).getTelegramAccountAvailability()
+  },
+
+  async provisionTelegramCredentials(apiId, apiHash) {
+    await createApiClient(browserApiTransport).provisionTelegramApplicationCredentials({ body: { apiId, apiHash } })
+  },
+
+  async createTelegramAccount() {
+    const account = await createApiClient(browserApiTransport).createTelegramAccount()
+    if (!account.id || !account.provider || !account.status || !account.health || !account.displayName) {
+      throw new Error(t("Integracja Telegrama jest niedostępna."))
+    }
+    return mapIntegration({
+      ...account,
+      id: account.id,
+      provider: account.provider,
+      status: account.status,
+      health: account.health,
+      displayName: account.displayName,
+    })
+  },
+
+  async telegramAccountState(id) {
+    return createApiClient(browserApiTransport).getTelegramAccountState({ integrationId: id })
+  },
+
+  async authorizeTelegramAccount(id, action, value) {
+    await createApiClient(browserApiTransport).advanceTelegramAuthorization({ integrationId: id, body: { action, value } })
+  },
+
+  async discoverTelegramAccount(id) {
+    await createApiClient(browserApiTransport).discoverTelegramAccountChats({ integrationId: id })
+  },
+
+  async configureTelegramAutomaticDiscovery(id, enabled) {
+    await createApiClient(browserApiTransport).configureTelegramAutomaticDiscovery({ integrationId: id, body: { enabled } })
+  },
+
+  async disconnectTelegramAccount(id) {
+    await createApiClient(browserApiTransport).disconnectTelegramAccount({ integrationId: id })
+  },
+
   async configureIntegration(input) {
     const provider = input.platform === "teams" ? "teams" : "slack"
     const body = provider === "teams"
@@ -756,6 +803,13 @@ export const apiAdministrationSettingsRepository: AdministrationSettingsReposito
 
   async listCustomers() {
     return (await listCustomers()).filter((customer) => customer.active).map(({ id, name }) => ({ id, name }))
+  },
+
+  async setTelegramMonitoring(integrationId, channelIds, monitored) {
+    const { updatedCount } = await createApiClient(browserApiTransport).updateTelegramMonitoring({
+      body: { integrationId, channelIds, monitored },
+    })
+    return updatedCount
   },
 
   async configureChannel(id, customerId, ignored, groupingStrategy) {

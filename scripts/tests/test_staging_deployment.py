@@ -168,10 +168,15 @@ class StagingComposeTests(unittest.TestCase):
         self.assertEqual(api["environment"]["USI_CORE_SECRETS_DIRECTORY"], "/run/usi-core/")
         self.assertFalse(any(name.endswith(("PASSWORD", "SECRET_KEY", "BOT_TOKEN")) for name in api["environment"]))
         self.assertTrue(api["read_only"])
-        self.assertTrue(all(v.get("read_only") for v in api["volumes"]))
+        mounted = {mount["target"]: mount for mount in api["volumes"]}
+        self.assertEqual(set(mounted), {"/run/usi-core", "/run/usi-integrations", "/run/usi-trust", "/run/usi-telegram"})
+        self.assertTrue(all(mounted[path].get("read_only") for path in ("/run/usi-core", "/run/usi-integrations", "/run/usi-trust")))
+        self.assertEqual(mounted["/run/usi-telegram"]["type"], "volume")
+        self.assertEqual(mounted["/run/usi-telegram"]["source"], "telegram_sessions")
+        self.assertFalse(mounted["/run/usi-telegram"].get("read_only", False))
 
     def test_data_and_acme_state_are_persistent(self):
-        self.assertEqual(set(self.model["volumes"]), {"postgres_data", "rabbitmq_data", "minio_data", "clamav_data", "caddy_data", "caddy_config"})
+        self.assertEqual(set(self.model["volumes"]), {"postgres_data", "rabbitmq_data", "minio_data", "clamav_data", "caddy_data", "caddy_config", "telegram_sessions"})
         self.assertEqual(self.model["services"]["api"]["environment"]["STAGING_BOOTSTRAP_ENABLED"] if "STAGING_BOOTSTRAP_ENABLED" in self.model["services"]["api"]["environment"] else self.model["services"]["api"]["environment"]["USI_BOOTSTRAP_ADMIN_ENABLED"], "false")
 
 

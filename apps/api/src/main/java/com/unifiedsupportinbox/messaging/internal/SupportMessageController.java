@@ -73,6 +73,7 @@ class SupportMessageController {
                 request.body(),
                 request.bodyFormat(),
                 request.attachmentIds(),
+                request.replyToMessageId(),
                 correlationId(httpRequest));
         return ResponseEntity.status(result.status()).body(result.body());
     }
@@ -98,6 +99,7 @@ class SupportMessageController {
     record SendMessageRequest(
             String body,
             MessageBodyFormat bodyFormat,
-            List<UUID> attachmentIds) {
+            List<UUID> attachmentIds,
+            UUID replyToMessageId) {
     }
 }

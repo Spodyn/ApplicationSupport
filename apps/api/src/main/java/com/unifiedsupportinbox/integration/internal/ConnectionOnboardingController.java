@@ -20,9 +20,11 @@ class ConnectionOnboardingController {
     private final List<ProviderConnectionRuntime> runtime;
     private final AuditEventStore audit;
     private final TeamsInstallationPackage packages;
+    private final org.springframework.beans.factory.ObjectProvider<TelegramAccountRuntime> telegram;
     ConnectionOnboardingController(IntegrationService integrations,IntegrationRepository repository,ProviderConnectionConfiguration configuration,
-            List<ProviderConnectionRuntime> runtime,AuditEventStore audit,TeamsInstallationPackage packages) {
-        this.integrations=integrations;this.repository=repository;this.configuration=configuration;this.runtime=runtime;this.audit=audit;this.packages=packages;
+            List<ProviderConnectionRuntime> runtime,AuditEventStore audit,TeamsInstallationPackage packages,
+            org.springframework.beans.factory.ObjectProvider<TelegramAccountRuntime> telegram) {
+        this.integrations=integrations;this.repository=repository;this.configuration=configuration;this.runtime=runtime;this.audit=audit;this.packages=packages;this.telegram=telegram;
     }
     record RuntimeView(IntegrationProvider provider,String callbackUrl,boolean botConfigured,String clientId) { }
     record View(UUID integrationId,boolean automaticDiscovery,String state,String callbackUrl,boolean botConfigured,
@@ -30,6 +32,51 @@ class ConnectionOnboardingController {
     record TeamsInput(String displayName,String team,UUID defaultCustomerId,Boolean automaticDiscovery) { }
     record SlackInput(String displayName,String workspaceExternalId,String workspaceName,String secretRef,Boolean automaticDiscovery) { }
     record DiscoveryInput(boolean automaticDiscovery) { }
+
+    @GetMapping("/telegram/availability")
+    TelegramAvailability telegramAvailability(Authentication actor) {
+        authorize(actor);
+        var account = telegram.getIfAvailable();
+        return new TelegramAvailability(account != null && account.available(), account != null && account.configured());
+    }
+
+    @PostMapping("/telegram") @ResponseStatus(HttpStatus.CREATED)
+    IntegrationView createTelegram(Authentication actor) {
+        authorize(actor);
+        if (!telegramConfigured()) {
+            throw ApiProblemException.conflict("Telegram account integration is unavailable on this deployment.");
+        }
+        var existing = repository.findAll().stream()
+                .filter(row -> row.provider() == IntegrationProvider.TELEGRAM
+                        && TelegramAccountRuntime.WORKSPACE.equals(row.workspaceExternalId()))
+                .findFirst();
+        if (existing.isPresent()) return existing.get().toView();
+        return integrations.create(actor, new IntegrationService.IntegrationConfigurationInput(
+                IntegrationProvider.TELEGRAM, "Telegram", TelegramAccountRuntime.WORKSPACE,
+                "Telegram", TelegramAccountRuntime.SECRET_REF));
+    }
+
+    private boolean telegramConfigured() {
+        var account = telegram.getIfAvailable();
+        return account != null && account.configured();
+    }
+
+    @PostMapping("/telegram/credentials")
+    ResponseEntity<TelegramAvailability> provisionTelegram(Authentication actor,
+            @RequestBody TelegramCredentialInput input) {
+        authorize(actor);
+        var account = telegram.getIfAvailable();
+        if (account == null || input.apiId() == null) {
+            throw ApiProblemException.validationFailed("Telegram application credentials are required.");
+        }
+        account.provision(input.apiId(), input.apiHash());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new TelegramAvailability(true, true));
+    }
+
+    record TelegramAvailability(boolean available, boolean credentialsConfigured) {}
+    record TelegramCredentialInput(Integer apiId, String apiHash) {
+        @Override public String toString() { return "TelegramCredentialInput[redacted]"; }
+    }
 
     @GetMapping("/setup") List<RuntimeView> runtime(Authentication actor) {
         authorize(actor);return runtime.stream().map(r->view(r.provider(),r.runtime(null))).toList();
