@@ -3268,7 +3268,7 @@
       "feature": "Admin Slack/Teams connection setup and channel discovery",
       "status": "PARTIALLY_IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "Per-instance server secrets/callbacks; selected Teams team checked before persistence; durable paginated discovery; first-message retry; mapping/monitoring preservation; protected team-only RSC package",
+      "expected": "Per-instance server secrets/callbacks; selected Teams team checked before persistence; durable paginated discovery; first-message retry; mapping/monitoring preservation; protected team-only RSC package; provider setup guides and credential links in Settings",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/ConnectionOnboardingIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/TeamIdentifierTests.java",
@@ -3534,7 +3534,7 @@
     {
       "id": "MESSAGE_MUTATIONS",
       "status": "IMPLEMENTED",
-      "expected": "Author-only durable provider-confirmed Slack/Teams edits/deletes, safe retry and callback races, retained history, accurate attachment/target limitations, localized controls and realtime without workflow/SLA changes.",
+      "expected": "Author-only durable provider-confirmed edits/deletes, safe retry and callback races, retained history, accurate attachment/target limitations, localized context menu and keyboard-accessible controls without workflow/SLA changes.",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/messaging/internal/MessageMutationIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackMutationHttpTests.java",

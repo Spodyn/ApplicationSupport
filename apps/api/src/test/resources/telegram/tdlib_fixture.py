@@ -128,6 +128,9 @@ for line in sys.stdin:
         (file_directory / "sample.txt").unlink(missing_ok=True)
         emit("ok", **extra)
     elif name == "sendMessage":
+        content = request["input_message_content"]
+        if content["@type"] == "inputMessageDocument":
+            assert Path(content["document"]["document"]["path"]).read_bytes() == b"synthetic outbound"
         counter += 1
         pending = {"chat_id": request["chat_id"], "id": counter, "is_outgoing": True}
         emit("message", sending_state={"@type": "messageSendingStatePending"}, **pending, **extra)
@@ -144,7 +147,12 @@ for line in sys.stdin:
         break
     elif name == "getMessageProperties":
         emit("messageProperties", can_be_edited=True, can_be_deleted_for_all_users=True, **extra)
-    elif name in ("deleteMessages", "editMessageText"):
+    elif name == "editMessageText":
+        assert request["chat_id"] == 700 and request["message_id"] == 201
+        assert request["input_message_content"]["text"]["text"] == "Edited synthetic text"
+        emit("ok", **extra)
+    elif name == "deleteMessages":
+        assert request["chat_id"] == 700 and request["message_ids"] == [201] and request["revoke"]
         emit("ok", **extra)
     else:
         emit("error", code=400, **extra)

@@ -1,7 +1,8 @@
 "use client"
 
-import { useRef, useState } from "react"
-import { Check, Copy, MoreHorizontal, Pencil, Trash2 } from "lucide-react"
+import { useRef, useState, type ReactNode } from "react"
+import { ContextMenu } from "@base-ui/react/context-menu"
+import { Check, Copy, MoreHorizontal, Pencil, Reply, Trash2 } from "lucide-react"
 import type { InboxMessage } from "@/lib/domain/inbox"
 import { useInboxMessageMutations } from "@/lib/services/queries"
 import { useT } from "@/lib/i18n/provider"
@@ -10,7 +11,13 @@ import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 
-export function MessageMutationControls({ message, caseId }: { message: InboxMessage; caseId: string }) {
+export function MessageMutationControls({ message, caseId, children, footer, onReply }: {
+  message: InboxMessage
+  caseId: string
+  children?: ReactNode
+  footer?: ReactNode
+  onReply?: () => void
+}) {
   const t = useT()
   const actions = useInboxMessageMutations(caseId)
   const [editor, setEditor] = useState<{ body: string; revision: number; operation?: string } | null>(null)
@@ -19,6 +26,7 @@ export function MessageMutationControls({ message, caseId }: { message: InboxMes
   const [copied, setCopied] = useState(false)
   const submission = useRef<{ key: string; body?: string; action: "edit" | "delete" } | null>(null)
   const locked = useRef(false)
+  const replying = useRef(false)
   const view = message.mutation
   const active = Boolean(view?.state && ["queued", "running", "retry", "uncertain"].includes(view.state))
   const pending = actions.mutate.isPending || actions.retry.isPending
@@ -66,23 +74,50 @@ export function MessageMutationControls({ message, caseId }: { message: InboxMes
     try { await navigator.clipboard.writeText(message.body); setCopied(true); setError(null) }
     catch { setError(new Error(t("Nie udało się skopiować tekstu. Zaznacz go i skopiuj ręcznie."))) }
   }
+  const restoreFocus = () => {
+    if (!replying.current) return true
+    replying.current = false
+    onReply?.()
+    return false
+  }
+  const menuItems = (Item: typeof ContextMenu.Item | typeof DropdownMenuItem) => <>
+    {onReply && <Item onClick={() => { replying.current = true }}><Reply />{t("Odpowiedz na wiadomość")}</Item>}
+    <Item disabled={!message.body} onClick={() => void copy()}><Copy />{t("Kopiuj tekst")}</Item>
+    {view?.isAuthor && !message.deleted && <>
+      <Item disabled={!view.canEdit || pending} onClick={() => {
+        setEditor({ body: message.body, revision: view.revision }); setError(null); submission.current = null
+      }}><Pencil />{t("Edytuj wiadomość")}</Item>
+      <Item disabled={!view.canDelete || pending} onClick={() => {
+        setConfirmDelete(true); setError(null); submission.current = null
+      }}><Trash2 />{t("Usuń wiadomość")}</Item>
+    </>}
+    {view?.isAuthor && !message.deleted && !active && (!view.canEdit || !view.canDelete) && (
+      <div className="max-w-64 space-y-1 px-2 py-1 text-xs text-muted-foreground" data-mutation-unavailable>
+        {!view.canEdit && <p>{t("Edytuj wiadomość")}: {reason(view.editUnavailable)}</p>}
+        {!view.canDelete && <p>{t("Usuń wiadomość")}: {reason(view.deleteUnavailable)}</p>}
+      </div>
+    )}
+  </>
   return <>
+    <ContextMenu.Root>
+      <ContextMenu.Portal>
+        <ContextMenu.Positioner className="z-50">
+          <ContextMenu.Popup aria-label={t("Akcje wiadomości")} finalFocus={restoreFocus}
+            className="min-w-44 rounded-lg border border-line2 bg-popover p-1 text-popover-foreground shadow-[var(--usi-shadow)] outline-none [&_[role=menuitem]]:flex [&_[role=menuitem]]:items-center [&_[role=menuitem]]:gap-2 [&_[role=menuitem]]:rounded-md [&_[role=menuitem]]:px-2 [&_[role=menuitem]]:py-1.5 [&_[role=menuitem]]:text-sm [&_[role=menuitem]]:outline-none [&_[role=menuitem]:focus]:bg-accent [&_[aria-disabled=true]]:opacity-50 [&_svg]:size-4">
+            {menuItems(ContextMenu.Item)}
+          </ContextMenu.Popup>
+        </ContextMenu.Positioner>
+      </ContextMenu.Portal>
+      <ContextMenu.Trigger className="usi-bub group/message">
+        {children}
     <div className="usi-mact">
       <button type="button" disabled={!message.body} onClick={() => void copy()} aria-label={t("Skopiuj tekst wiadomości")} title={t("Kopiuj tekst")}>
         {copied ? <Check aria-hidden="true" className="size-3.5" /> : <Copy aria-hidden="true" className="size-3.5" />}
       </button>
       <DropdownMenu>
         <DropdownMenuTrigger render={<button type="button" aria-label={t("Akcje wiadomości")} />}><MoreHorizontal aria-hidden="true" className="size-[15px]" /></DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem disabled={!message.body} onClick={() => void copy()}><Copy />{t("Kopiuj tekst")}</DropdownMenuItem>
-          {view?.isAuthor && !message.deleted && <>
-            <DropdownMenuItem disabled={!view.canEdit || pending} onClick={() => { setEditor({ body: message.body, revision: view.revision }); setError(null); submission.current = null }}><Pencil />{t("Edytuj wiadomość")}</DropdownMenuItem>
-            <DropdownMenuItem disabled={!view.canDelete || pending} onClick={() => { setConfirmDelete(true); setError(null); submission.current = null }}><Trash2 />{t("Usuń wiadomość")}</DropdownMenuItem>
-          </>}
-          {view?.isAuthor && !message.deleted && !active && (!view.canEdit || !view.canDelete) && <div className="max-w-64 space-y-1 px-2 py-1 text-xs text-muted-foreground" data-mutation-unavailable>
-            {!view.canEdit && <p>{t("Edytuj wiadomość")}: {reason(view.editUnavailable)}</p>}
-            {!view.canDelete && <p>{t("Usuń wiadomość")}: {reason(view.deleteUnavailable)}</p>}
-          </div>}
+        <DropdownMenuContent align="end" finalFocus={restoreFocus}>
+          {menuItems(DropdownMenuItem)}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
@@ -109,6 +144,9 @@ export function MessageMutationControls({ message, caseId }: { message: InboxMes
     </div>}
     {error && <p role="alert" className="mt-1 text-xs text-destructive">{userError(error)}</p>}
     {copied && <span role="status" className="sr-only">{t("Tekst skopiowany")}</span>}
+        {footer}
+      </ContextMenu.Trigger>
+    </ContextMenu.Root>
     <Dialog open={confirmDelete} onOpenChange={(open) => { if (!pending) setConfirmDelete(open) }}>
       <DialogContent>
         <DialogHeader><DialogTitle>{t("Usunąć wiadomość?")}</DialogTitle>

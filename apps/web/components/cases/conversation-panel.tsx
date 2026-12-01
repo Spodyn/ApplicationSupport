@@ -59,6 +59,7 @@ export function ConversationPanel({
   // message stays marked after the read acknowledgement.
   const [openedUnread] = useState(item.unread)
   const sending = useRef(false)
+  const replyInput = useRef<HTMLTextAreaElement>(null)
   const workflowActionKey = useRef<string | null>(null)
   const canClaim = Boolean(record?.availableActions?.includes("CLAIM"))
   const canReply = Boolean(record?.availableActions?.includes("REPLY"))
@@ -238,8 +239,13 @@ export function ConversationPanel({
             : messagesError ? <p role="alert" className="text-[13px] text-destructive">{t("Nie udało się wczytać wiadomości.")}</p>
             : messages.length === 0 ? <p className="text-center text-[13px] text-muted-foreground">{t("Brak wiadomości.")}</p> : (
               <MessageTimeline item={item} messages={messages} activity={activity} hasOlderMessages={hasOlderMessages} workflow={workflow}
-                onReply={item.platform === "telegram" && record?.integration?.telegramAccount && canReply && !noteMode && !submitting && !savedDraft.submission
-                  ? (message) => setQuotedId(message.id) : undefined}
+                inlineReply={item.platform === "telegram" && record?.integration?.telegramAccount}
+                onReply={canReply && !noteMode && !submitting && !savedDraft.submission ? (message) => {
+                  if (item.platform === "telegram" && record?.integration?.telegramAccount) {
+                    setQuotedId(message.kind === "customer" ? message.id : undefined)
+                  }
+                  replyInput.current?.focus()
+                } : undefined}
                 canManageIntegrations={canManageIntegrations} currentUserName={currentUser?.fullName} newMessageId={newMessageId} />
             )}
         </div>
@@ -253,7 +259,7 @@ export function ConversationPanel({
           </button>
         </div>
       )}
-      <Composer noteMode={noteMode} draft={draft} noteDraft={noteDraft} files={files} canReply={canReply} submitting={submitting}
+      <Composer inputRef={replyInput} noteMode={noteMode} draft={draft} noteDraft={noteDraft} files={files} canReply={canReply} submitting={submitting}
         hasContent={hasContent} error={noteMode ? noteError : sendError} replyTarget={quoted?.sender
           ? t("Odpowiedź na wiadomość od {{author}}", { author: quoted.sender }) : replyTarget}
         onModeChange={setNoteMode} onDraftChange={setDraft} onNoteChange={setNoteDraft} onAddFiles={addFiles}

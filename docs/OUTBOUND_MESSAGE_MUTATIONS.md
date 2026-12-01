@@ -4,9 +4,9 @@ Owner-approved extension, 2026-11-28, DEC-OUTBOUND-MESSAGE-MUTATIONS-001. This s
 
 ## Eligibility and presentation
 
-Active authenticated USER/ADMIN accounts may mutate their own successfully delivered public SUPPORT messages when they can access the Case, have never voted Ignore on it, and the provider exposes a safe target and supported operation. Administrators cannot override authorship. Customer messages, internal notes, system messages, Telegram and unconfirmed deliveries are ineligible. Assignment is not authorship: later reassignment or resolution does not transfer message ownership or reopen the Case. Backend capabilities are authoritative.
+Active authenticated USER/ADMIN accounts may mutate their own successfully delivered public SUPPORT messages when they can access the Case, have never voted Ignore on it, and the provider exposes a safe target and supported operation. Administrators cannot override authorship. Eligibility applies to confirmed public support messages. Assignment is not authorship: later reassignment or resolution does not transfer message ownership or reopen the Case. Backend capabilities are authoritative.
 
-The compact action menu supports hover, keyboard focus and touch. Copy text requires no provider call. Edit uses an inline draft and Save/Cancel; deletion requires confirmation. English and Polish show pending states, failure explanations, edited labels and retained deleted-message placeholders. HTTP 202 from ApplicationSupport accepts a durable command; it does not confirm a provider mutation. Content changes only after a positive final provider receipt or matching authenticated callback.
+The compact action menu supports hover, keyboard focus and touch. Right-clicking a message opens the same actions. Reply opens the Case composer when replying is allowed. Telegram account mode can quote an eligible incoming message. Copy text requires no provider call. Edit uses an inline draft and Save/Cancel; deletion requires confirmation. English and Polish show pending states, failure explanations, edited labels and retained deleted-message placeholders. HTTP 202 from ApplicationSupport accepts a durable command; the provider confirms the result separately. Content changes only after a positive final provider receipt or matching authenticated callback.
 
 ## Provider capabilities
 
@@ -19,6 +19,8 @@ The compact action menu supports hover, keyboard focus and touch. Copy text requ
 | Teams activity containing only inline images | Add/edit text, preserving inline images | Supported with actual activity ID; one resource |
 | Attachment-only message | Teams can gain text with actual activity ID and saved attachment payload; Slack has no separate text resource | Teams inline-only activity with actual ID supported; separate files unavailable |
 | Teams accepted without activity ID | Unavailable | Unavailable |
+| Telegram account mode, one confirmed support text message | TDLib edit against the original chat and message, subject to current provider capabilities | TDLib revoke against the same target, subject to current provider capabilities |
+| Telegram account message split into multiple parts or sent with attachments | Unavailable | Unavailable |
 
 Microsoft documents that an update can change the original activity type, including an attachment-only activity. Teams caption edits preserve the saved attachment payload; no-ID acceptance remains unavailable.
 

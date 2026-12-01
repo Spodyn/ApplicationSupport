@@ -3,6 +3,7 @@
 import { CallbackAddress, ProviderConnectionStatus } from "./provider-connection-status"
 import { useProviderSetup, useTelegramAccountAvailability } from "@/lib/services/queries"
 import { TelegramAccountDialog } from "./telegram-account-dialog"
+import { IntegrationGuide, ProviderSetupLinks } from "./integration-guide"
 import { IntegrationResyncPanel } from "./integration-resync-panel"
 import { TeamsConversationModeControl } from "./teams-conversation-mode"
 
@@ -13,6 +14,7 @@ import { LanguageSelector, useT } from "@/lib/i18n/provider"
 import { useState, type ReactNode } from "react"
 import {
   BellRing,
+  BookOpen,
   Building2,
   CalendarClock,
   CheckCircle2,
@@ -130,6 +132,7 @@ export function AdministrationSettingsPage({ initialTab = "general" }: { initial
         { value: "integrations", label: "Integracje", icon: PlugZap, attention: unavailableIntegrations.length ? t("Nie wszystkie integracje są włączone") : undefined, content: section((data) => <IntegrationsPanel data={data.integrations} customers={data.customers} actions={actions} />) },
         { value: "channels", label: "Kanały", icon: Radio, content: section((data) => <ChannelsPanel data={data.channels} customers={data.customers} actions={actions} />) },
         { value: "customers", label: "Klienci", icon: Building2, content: section((data) => <CustomersPanel data={data.customers} actions={actions} />) },
+        { value: "guide", label: "Instrukcja połączeń", icon: BookOpen, content: <IntegrationGuide /> },
       ],
     },
     {
@@ -522,6 +525,7 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
           <DialogHeader><DialogTitle>{configured?.platform === "teams" ? configured.id ? t("Konfiguruj Teams") : t("Dodaj Teams") : configured?.id ? t("Konfiguruj Slack") : t("Dodaj Slack")}</DialogTitle><DialogDescription>{t("Połączenie korzysta z poświadczeń zapisanych wyłącznie w magazynie serwera.")}</DialogDescription></DialogHeader>
           <div className="grid gap-4">
             <CallbackAddress value={runtime.data?.find((r) => r.platform === configured?.platform)?.callbackUrl} />
+            <ProviderSetupLinks provider={configured?.platform === "teams" ? "teams" : "slack"} />
             <Field label={t("Nazwa połączenia")}><Input value={displayName} onChange={(event) => setDisplayName(event.target.value)} /></Field>
             {configured?.platform === "teams" ? <>
               <Field label={t("Link do zespołu Teams lub Team ID")} hint={t("W Teams wybierz zespół → Więcej opcji → Pobierz link do zespołu. Z linku odczytamy groupId.")}><Input value={teamInput} onChange={(event) => setTeamInput(event.target.value)} /></Field>
@@ -578,6 +582,7 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
             <DialogTitle>{t("Dane aplikacji Telegram")}</DialogTitle>
             <DialogDescription>{t("Wpisz api_id i api_hash utworzone w API development tools na my.telegram.org.")}</DialogDescription>
           </DialogHeader>
+          <ProviderSetupLinks provider="telegram" />
           <form className="space-y-3" onSubmit={(event) => {
             event.preventDefault()
             void saveTelegramCredentials()

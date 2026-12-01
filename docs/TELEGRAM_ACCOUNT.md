@@ -20,6 +20,8 @@ CI uses a synthetic process with no provider network and the same orchestration 
 
 To exercise Cases on a disposable local stack, configure RabbitMQ and enable both `USI_OUTBOX_RELAY_ENABLED=true` and `USI_TELEGRAM_INBOUND_WORKER_ENABLED=true`. These settings deliver the stored inbound event to the Case worker. The test profile disables the relay by default.
 
+Replies and message edits/deletions also require `USI_MESSAGES_DELIVERY_WORKER_ENABLED=true`. For attachments, provision the configured S3 bucket and set the local object-storage endpoint and credentials and the ClamAV host and port. The upload route requires object storage and the attachment must pass scanning before delivery.
+
 ## Delivery and recovery
 
 A native connection reconnects automatically. A process restart restores the encrypted session, binds it to the original Telegram account and reloads chat metadata. There is no full-history download and no resync control in the account mode. A newly authorized session never imports past messages. Approved updates flow through the normal inbox, conversation grouping, SLA, unread and activity services.

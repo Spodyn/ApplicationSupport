@@ -9,9 +9,13 @@ import com.unifiedsupportinbox.integration.IntegrationProvider;
 import com.unifiedsupportinbox.integration.TelegramAccountRuntime;
 import com.unifiedsupportinbox.messaging.MessageBodyFormat;
 import com.unifiedsupportinbox.messaging.MessageDeliveryProvider.DeliveryCommand;
+import com.unifiedsupportinbox.messaging.MessageDeliveryProvider.MutationCommand;
+import com.unifiedsupportinbox.messaging.MessageDeliveryProvider.MutationOutcome;
+import com.unifiedsupportinbox.messaging.MessageDeliveryProvider.MutationTarget;
 import com.unifiedsupportinbox.messaging.MessageDeliveryProvider.Outcome;
 import com.unifiedsupportinbox.testing.TestInfrastructure;
 import com.unifiedsupportinbox.storage.AttachmentMetadata;
+import com.unifiedsupportinbox.storage.AttachmentMetadataCatalog;
 import com.unifiedsupportinbox.storage.AttachmentObjectStorage;
 import com.unifiedsupportinbox.storage.AttachmentScanStatus;
 import com.unifiedsupportinbox.storage.AttachmentSecurityService;
@@ -51,6 +55,7 @@ class TdlibAccountIntegrationTests {
     @Autowired private TdlibAccountController controller;
     @Autowired private TdlibMessageDeliveryProvider delivery;
     @Autowired private TelegramInboundWorker inbound;
+    @Autowired private AttachmentMetadataCatalog attachmentCatalog;
     @MockitoBean private AttachmentObjectStorage objects;
     @MockitoBean private AttachmentSecurityService scanner;
 
@@ -151,11 +156,33 @@ class TdlibAccountIntegrationTests {
         UUID caseId = jdbc.queryForObject("SELECT id FROM cases WHERE integration_id=?", UUID.class, integration);
         UUID message = jdbc.queryForObject("SELECT id FROM messages WHERE case_id=?", UUID.class, caseId);
         assertThat(jdbc.queryForObject("SELECT body FROM messages WHERE id=?", String.class, message)).isEqualTo("accepted synthetic text");
+        var target = new java.util.concurrent.atomic.AtomicReference<MutationTarget>();
         var first = new DeliveryCommand(message, "synthetic-delivery", caseId, IntegrationProvider.TELEGRAM,
-                integration, "700", null, "Synthetic answer", MessageBodyFormat.PLAIN_TEXT, "synthetic-correlation");
+                integration, "700", null, "Synthetic answer", MessageBodyFormat.PLAIN_TEXT, "synthetic-correlation",
+                null, ignored -> {}, target::set);
         var sent = delivery.deliver(first);
         assertThat(sent.outcome()).isEqualTo(Outcome.SENT);
         assertThat(delivery.deliver(first).providerMessageRef()).isEqualTo(sent.providerMessageRef());
+        assertThat(target.get().providerMessageRef()).isEqualTo(sent.providerMessageRef());
+        assertThat(delivery.mutate(new MutationCommand(UUID.randomUUID(), message, integration, IntegrationProvider.TELEGRAM,
+                "700", "EDIT", "Edited synthetic text", MessageBodyFormat.PLAIN_TEXT, target.get())).outcome())
+                .isEqualTo(MutationOutcome.CONFIRMED);
+        assertThat(delivery.mutate(new MutationCommand(UUID.randomUUID(), message, integration, IntegrationProvider.TELEGRAM,
+                "700", "DELETE", null, MessageBodyFormat.PLAIN_TEXT, target.get())).outcome())
+                .isEqualTo(MutationOutcome.CONFIRMED);
+
+        UUID upload = jdbc.queryForObject("""
+                INSERT INTO attachments(id,message_id,case_id,original_filename,content_type,size_bytes,
+                    storage_key,sha256,scan_status)
+                VALUES (uuidv7(),?,?,'outgoing.txt','text/plain',18,'synthetic-outbound',repeat('0',64),'CLEAN') RETURNING id
+                """, UUID.class, message, caseId);
+        org.mockito.Mockito.when(scanner.requireClean(upload)).thenReturn(attachmentCatalog.findById(upload).orElseThrow());
+        org.mockito.Mockito.when(objects.open("synthetic-outbound")).thenAnswer(invocation ->
+                new java.io.ByteArrayInputStream("synthetic outbound".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        var withFile = delivery.deliver(new DeliveryCommand(message, "synthetic-attachment", caseId, IntegrationProvider.TELEGRAM,
+                integration, "700", null, "", MessageBodyFormat.PLAIN_TEXT, "synthetic-correlation"));
+        assertThat(withFile.outcome()).isEqualTo(Outcome.SENT);
+        assertThat(attachmentCatalog.findById(upload).orElseThrow().providerFileId()).isEqualTo(withFile.providerMessageRef());
 
         org.mockito.Mockito.doAnswer(invocation -> {
             try (var contents = invocation.<java.io.InputStream>getArgument(1)) {
