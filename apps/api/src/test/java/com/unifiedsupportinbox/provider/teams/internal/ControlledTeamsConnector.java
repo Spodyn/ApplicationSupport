@@ -98,8 +98,8 @@ public final class ControlledTeamsConnector implements AutoCloseable {
                 }
 
                 @Override
-                MutationResult mutate(URI endpoint,String token,MutationCommand command) {
-                    return super.mutate(fixture.base.resolve(endpoint.getRawPath()),token,command);
+                MutationResult mutate(URI endpoint,String token,MutationCommand command,String quotedMessageId) {
+                    return super.mutate(fixture.base.resolve(endpoint.getRawPath()),token,command,quotedMessageId);
                 }
 
                 @Override
