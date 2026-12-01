@@ -60,25 +60,33 @@ final class TdlibProcess implements AutoCloseable {
     }
 
     JsonNode execute(ObjectNode request, Duration timeout) {
+        try {
+            return submit(request, timeout).get();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new Unavailable();
+        } catch (ExecutionException failure) {
+            throw new Unavailable();
+        }
+    }
+
+    CompletableFuture<JsonNode> submit(ObjectNode request, Duration timeout) {
         String id = UUID.randomUUID().toString();
         request.put("@extra", id);
         var result = new CompletableFuture<JsonNode>();
         pending.put(id, result);
+        result.orTimeout(timeout.toMillis(), TimeUnit.MILLISECONDS)
+                .whenComplete((response, failure) -> pending.remove(id, result));
         try {
             synchronized (requests) {
                 requests.write(request.toString());
                 requests.newLine();
                 requests.flush();
             }
-            return result.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new Unavailable();
-        } catch (IOException | ExecutionException | TimeoutException failure) {
-            throw new Unavailable();
-        } finally {
-            pending.remove(id);
+        } catch (IOException failure) {
+            result.completeExceptionally(new Unavailable());
         }
+        return result;
     }
 
     void awaitUpdates() {

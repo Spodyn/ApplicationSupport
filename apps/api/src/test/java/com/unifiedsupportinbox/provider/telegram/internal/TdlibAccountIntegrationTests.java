@@ -96,6 +96,31 @@ class TdlibAccountIntegrationTests {
                 List.of(new SimpleGrantedAuthority("ROLE_ADMIN"), new SimpleGrantedAuthority("manage_integrations")));
         assertThatThrownBy(() -> controller.view(delegatedUser, integration)).isInstanceOf(ApiProblemException.class);
         await().atMost(Duration.ofSeconds(15)).until(() -> "WAIT_LOGIN".equals(account.view(integration).state()));
+        account.authorize(integration, "phone", "+9996610000");
+        await().atMost(Duration.ofSeconds(5)).until(() -> "WAIT_CODE".equals(account.view(integration).state())
+                && !account.view(integration).authorizing());
+        assertThat(account.view(integration).codeDelivery()).isEqualTo("TELEGRAM");
+        assertThat(account.view(integration).resendInSeconds()).isZero();
+        account.authorize(integration, "resend", null);
+        await().atMost(Duration.ofSeconds(5)).until(() -> "SMS".equals(account.view(integration).codeDelivery())
+                && !account.view(integration).authorizing());
+        assertThat(account.view(integration).resendInSeconds()).isNull();
+        assertThatThrownBy(() -> account.authorize(integration, "resend", null)).isInstanceOf(ApiProblemException.class);
+        account.authorize(integration, "code", "00000");
+        await().atMost(Duration.ofSeconds(5)).until(() -> "INVALID_CODE".equals(account.view(integration).authorizationIssue())
+                && !account.view(integration).authorizing());
+        assertThat(account.view(integration).state()).isEqualTo("WAIT_CODE");
+        assertThat(controller.authorize(administrator, integration,
+                new TdlibAccountController.AuthorizationRequest("code", "12345")).getStatusCode().value()).isEqualTo(200);
+        assertThat(account.view(integration).state()).isEqualTo("WAIT_CODE");
+        assertThat(account.view(integration).authorizing()).isTrue();
+        assertThatThrownBy(() -> account.authorize(integration, "restart", null)).isInstanceOf(ApiProblemException.class);
+        await().atMost(Duration.ofSeconds(5)).until(() -> Files.exists(session(integration).resolve("pending-code")));
+        inject(integration, "{\"kind\":\"finishCode\"}");
+        await().atMost(Duration.ofSeconds(5)).until(() -> "WAIT_PASSWORD".equals(account.view(integration).state())
+                && !account.view(integration).authorizing());
+        account.authorize(integration, "restart", null);
+        await().atMost(Duration.ofSeconds(15)).until(() -> "WAIT_LOGIN".equals(account.view(integration).state()));
         assertThat(controller.authorize(administrator, integration,
                 new TdlibAccountController.AuthorizationRequest("qr", null)).getStatusCode().value()).isEqualTo(200);
         await().atMost(Duration.ofSeconds(5)).until(() -> "WAIT_PASSWORD".equals(account.view(integration).state()));
@@ -180,7 +205,8 @@ class TdlibAccountIntegrationTests {
         await().atMost(Duration.ofSeconds(15)).until(() -> "WAIT_LOGIN".equals(account.view(integration).state()));
         assertThat(Files.exists(session(integration).resolve("authorized"))).isFalse();
         assertThat(jdbc.queryForList("SELECT action FROM audit_events WHERE entity_id = ?", String.class, integration))
-                .containsExactlyInAnyOrder("TELEGRAM_AUTHORIZATION_ADVANCED", "TELEGRAM_SESSION_REVOCATION_REQUESTED");
+                .containsExactlyInAnyOrder("TELEGRAM_AUTHORIZATION_SUBMITTED", "TELEGRAM_AUTHORIZATION_SUBMITTED",
+                        "TELEGRAM_SESSION_REVOCATION_REQUESTED");
         if (POSIX_VAULT) {
             account.provision(2, "1".repeat(32));
             await().atMost(Duration.ofSeconds(15)).until(() -> "WAIT_LOGIN".equals(account.view(integration).state()));

@@ -1504,6 +1504,70 @@ for (const look of ["VIOLET", "PRECISION"] as const) {
   }
 }
 
+test("Telegram phone authorization waits for the code result and allows resend or restart", async ({ page }) => {
+  await preparePage(page, true, { english: true })
+  await prepareSettingsApi(page)
+  const integrationId = "018f0000-0000-7000-8000-000000000311"
+  const integration = { id: integrationId, provider: "TELEGRAM", displayName: "Telegram", status: "CONFIGURING",
+    health: "UNKNOWN", workspaceExternalId: "tdlib-account", workspaceName: "Telegram", secretConfigured: true }
+  const actions: string[] = []
+  let state = "WAIT_LOGIN"
+  let authorizing = false
+  let authorizationIssue: string | null = null
+  let resendInSeconds: number | null = null
+  const view = () => ({ state, authorizing, authorizationIssue, resendInSeconds,
+    codeDelivery: state === "WAIT_CODE" ? "TELEGRAM" : null, qrUrl: null,
+    connected: false, discovering: false, discoveredAt: null, automaticDiscovery: true })
+  await page.route("**/api/v1/admin/integrations", (route) => route.fulfill({ json: [integration] }))
+  await page.route("**/api/v1/admin/integrations/telegram/availability", (route) =>
+    route.fulfill({ json: { available: true, credentialsConfigured: true } }))
+  const accountPath = `**/api/v1/admin/integrations/${integrationId}/telegram-account`
+  await page.route(accountPath, (route) => route.fulfill({ json: view() }))
+  await page.route(accountPath + "/authorize", (route) => {
+    const { action } = route.request().postDataJSON()
+    actions.push(action)
+    if (action === "phone") {
+      state = "WAIT_CODE"
+      resendInSeconds = 12
+    } else if (action === "code") {
+      authorizing = true
+    } else if (action === "resend") {
+      resendInSeconds = null
+      authorizationIssue = null
+    } else if (action === "restart") {
+      state = "WAIT_LOGIN"
+    }
+    return route.fulfill({ json: view() })
+  })
+
+  await page.goto("/settings")
+  await page.getByRole("tab", { name: "Integrations", exact: true }).click()
+  await page.getByRole("button", { name: "Telegram account", exact: true }).click()
+  const dialog = page.getByRole("dialog", { name: "Telegram account" })
+  const phone = dialog.getByLabel("Phone number in international format")
+  await phone.fill("+9996610000")
+  await dialog.getByRole("button", { name: "Send code", exact: true }).click()
+  await expect(dialog.getByRole("button", { name: "Resend code in 12 s" })).toBeDisabled()
+  await expect(dialog.getByText(/Check the message from Telegram/)).toBeVisible()
+
+  const code = dialog.getByLabel("Telegram login code")
+  await code.fill("12345")
+  await dialog.getByRole("button", { name: "Confirm", exact: true }).click()
+  await expect(dialog.getByText("Waiting for Telegram to respond…")).toBeVisible()
+  await expect(code).toBeVisible()
+  await expect(dialog.getByRole("button", { name: "Start sign-in over" })).toBeDisabled()
+  authorizing = false
+  authorizationIssue = "INVALID_CODE"
+  resendInSeconds = 0
+  await expect(dialog.getByRole("alert")).toContainText("Telegram rejected the code")
+  const resend = dialog.getByRole("button", { name: "Resend code", exact: true })
+  await resend.click()
+  await expect(resend).toBeDisabled()
+  await dialog.getByRole("button", { name: "Start sign-in over" }).click()
+  await expect(phone).toBeVisible()
+  expect(actions).toEqual(["phone", "code", "resend", "restart"])
+})
+
 test("Settings disables Telegram monitoring only for chats selected by the administrator", async ({ page }) => {
   await preparePage(page, true, { english: true })
   await prepareSettingsApi(page, { provider: "TEAMS" })

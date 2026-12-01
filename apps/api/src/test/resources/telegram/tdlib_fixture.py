@@ -37,7 +37,13 @@ def consume_events():
             updates = json.loads(pending.read_text(encoding="utf-8"))
             pending.unlink()
             for update in updates:
-                emit(**update)
+                if update["kind"] == "finishCode":
+                    reply = session / "pending-code"
+                    emit("ok", **{"@extra": reply.read_text(encoding="ascii")})
+                    reply.unlink()
+                    authorization("authorizationStateWaitPassword")
+                else:
+                    emit(**update)
 
 
 def ready():
@@ -66,6 +72,23 @@ for line in sys.stdin:
         emit("ok", **extra)
         authorization("authorizationStateWaitOtherDeviceConfirmation", link="tg://login?token=synthetic-fixture")
         authorization("authorizationStateWaitPassword")
+    elif name == "setAuthenticationPhoneNumber":
+        emit("ok", **extra)
+        authorization("authorizationStateWaitCode", code_info={
+            "type": {"@type": "authenticationCodeTypeTelegramMessage", "length": 5},
+            "next_type": {"@type": "authenticationCodeTypeSms", "length": 5}, "timeout": 0,
+        })
+    elif name == "checkAuthenticationCode":
+        # A controlled test event releases the pending reply without a timing dependency.
+        if request["code"] == "12345":
+            (session / "pending-code").write_text(extra["@extra"], encoding="ascii")
+        else:
+            emit("error", code=400, message="PHONE_CODE_INVALID", **extra)
+    elif name == "resendAuthenticationCode":
+        emit("ok", **extra)
+        authorization("authorizationStateWaitCode", code_info={
+            "type": {"@type": "authenticationCodeTypeSms", "length": 5},
+        })
     elif name == "checkAuthenticationPassword":
         assert request["password"] == "synthetic-passphrase"
         (session / "authorized").touch()

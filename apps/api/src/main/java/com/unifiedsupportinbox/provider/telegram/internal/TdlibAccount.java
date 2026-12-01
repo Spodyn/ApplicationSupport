@@ -37,6 +37,10 @@ import tools.jackson.databind.node.ObjectNode;
 @ConditionalOnProperty(name = "usi.providers.telegram.account.enabled", havingValue = "true")
 class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccountRuntime {
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(15);
+    private static final Duration AUTHORIZATION_TIMEOUT = Duration.ofSeconds(90);
+    private static final java.util.Set<String> RESTARTABLE_AUTHORIZATION = java.util.Set.of(
+            "WAIT_QR", "WAIT_CODE", "WAIT_EMAIL", "WAIT_EMAIL_CODE", "WAIT_PASSWORD",
+            "ACCOUNT_NOT_REGISTERED", "AUTHORIZATION_UNAVAILABLE");
 
     private final ProviderIntegrationCredentialLookup integrations;
     private final ConfiguredProviderSecretResolver secrets;
@@ -142,6 +146,7 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
             current = null;
             previous.transport.close();
         }
+        if (current != null && "VERIFYING_ACCOUNT".equals(current.state)) current.verifyIdentity();
         if (current != null && current.connected && "READY".equals(current.state) && current.automaticDiscovery
                 && (current.discoveredAt == null || current.discoveredAt.isBefore(Instant.now().minus(Duration.ofMinutes(5))))
                 && (current.discoveryAttemptAt == null || current.discoveryAttemptAt.isBefore(Instant.now().minusSeconds(30)))) {
@@ -163,15 +168,18 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
     View view(UUID integration) {
         Session session = current;
         if (session != null && session.reference.integrationId().equals(integration)
-                && (session.transport.alive() || "DISCONNECTING".equals(session.state))) {
+                && (session.transport.alive() || "DISCONNECTING".equals(session.state) || "RESTARTING_LOGIN".equals(session.state))) {
             return new View(session.state, "READY".equals(session.state) && session.connected, session.qr, session.discovering.get(),
-                    session.discoveredAt, session.automaticDiscovery);
+                    session.discoveredAt, session.automaticDiscovery, session.authorizing, session.authorizationIssue,
+                    session.codeDelivery, session.resendInSeconds());
         }
-        return new View("UNAVAILABLE", false, null, false, null, false);
+        return new View("UNAVAILABLE", false, null, false, null, false, false, null, null, null);
     }
 
     synchronized void authorize(UUID integration, String action, String input) {
         Session session = session(integration);
+        String phase = session.state;
+        if (session.authorizing) throw ApiProblemException.conflict("A Telegram authorization request is still in progress.");
         String required;
         ObjectNode command;
         switch (action) {
@@ -187,7 +195,7 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
             }
             case "code" -> {
                 required = "WAIT_CODE";
-                if (input == null || !input.matches("[0-9]{3,12}")) throw invalidAuthorization();
+                if (input == null || input.isBlank() || input.length() > 100) throw invalidAuthorization();
                 command = payloads.command("checkAuthenticationCode").put("code", input);
             }
             case "password" -> {
@@ -206,19 +214,28 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
                 command = payloads.command("checkAuthenticationEmailCode");
                 command.set("code", payloads.command("emailAddressAuthenticationCode").put("code", input));
             }
+            case "resend" -> {
+                Integer retryIn = session.resendInSeconds();
+                if (retryIn == null) throw ApiProblemException.conflict("Telegram does not offer another delivery method.");
+                if (retryIn > 0) throw ApiProblemException.rateLimited("Wait before requesting another Telegram code.");
+                required = phase;
+                command = payloads.command("resendAuthenticationCode");
+            }
+            case "restart" -> {
+                if (!RESTARTABLE_AUTHORIZATION.contains(phase)) {
+                    throw ApiProblemException.conflict("Telegram sign-in cannot be restarted in this state.");
+                }
+                required = phase;
+                command = payloads.command("logOut");
+            }
             default -> throw invalidAuthorization();
         }
         if (!required.equals(session.state)) throw ApiProblemException.conflict("Telegram authorization step is no longer active.");
         if ("WAIT_LOGIN".equals(required)) session.authorizationStarted = true;
-        try {
-            if ("error".equals(type(session.call(command)))) {
-                if ("WAIT_LOGIN".equals(session.state)) session.authorizationStarted = false;
-                throw invalidAuthorization();
-            }
-        } catch (TdlibProcess.Unavailable unavailable) {
-            session.transport.close();
-            throw unavailable;
-        }
+        if ("resend".equals(action)) session.resendAt = Instant.now().plusSeconds(30);
+        boolean restarting = "restart".equals(action);
+        if (restarting) session.state = "RESTARTING_LOGIN";
+        session.submitAuthorization(command, restarting ? phase : null);
     }
 
     synchronized boolean disconnect(UUID integration) {
@@ -273,6 +290,19 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
         return ApiProblemException.validationFailed("Telegram did not accept the authorization input.");
     }
 
+    private static String authorizationIssue(JsonNode response) {
+        String providerCode = response.path("message").asText();
+        if (response.path("code").asInt() == 429 || providerCode.startsWith("FLOOD_WAIT")) return "RATE_LIMITED";
+        return switch (providerCode) {
+            case "PHONE_CODE_INVALID", "EMAIL_CODE_INVALID", "CODE_INVALID" -> "INVALID_CODE";
+            case "PHONE_CODE_EXPIRED", "EMAIL_CODE_EXPIRED", "CODE_EXPIRED" -> "EXPIRED_CODE";
+            case "PHONE_NUMBER_INVALID" -> "INVALID_PHONE";
+            case "PASSWORD_HASH_INVALID" -> "INVALID_PASSWORD";
+            case "API_ID_INVALID", "API_ID_PUBLISHED_FLOOD" -> "INVALID_API_CREDENTIALS";
+            default -> "REJECTED";
+        };
+    }
+
     private ObjectNode parameters(CredentialReference reference) {
         byte[] apiId = secrets.resolve(reference.secretRef(), "telegram-api-id").orElse(null);
         byte[] apiHash = secrets.resolve(reference.secretRef(), "telegram-api-hash").orElse(null);
@@ -321,12 +351,15 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
         return Path.of(System.getProperty("java.io.tmpdir"), "usi-tdlib-" + integrationId).toAbsolutePath().normalize();
     }
 
-    record View(String state, boolean connected, String qrUrl, boolean discovering, Instant discoveredAt, boolean automaticDiscovery) {}
+    record View(String state, boolean connected, String qrUrl, boolean discovering, Instant discoveredAt,
+            boolean automaticDiscovery, boolean authorizing, String authorizationIssue, String codeDelivery,
+            Integer resendInSeconds) {}
 
     final class Session {
         final CredentialReference reference;
         final TdlibProcess transport;
         private final AtomicBoolean discovering = new AtomicBoolean();
+        private final AtomicBoolean verifyingIdentity = new AtomicBoolean();
         private final Map<Long, JsonNode> senders = new ConcurrentHashMap<>();
         private final Map<Long, JsonNode> chats = new ConcurrentHashMap<>();
         private final Map<Long, JsonNode> supergroups = new ConcurrentHashMap<>();
@@ -335,6 +368,10 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
         private ObjectNode parameters;
         private volatile String state = "STARTING";
         private volatile boolean authorizationStarted;
+        private volatile boolean authorizing;
+        private volatile String authorizationIssue;
+        private volatile String codeDelivery;
+        private volatile Instant resendAt;
         private volatile String qr;
         private volatile boolean connected;
         private volatile Instant discoveredAt;
@@ -353,6 +390,27 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
 
         JsonNode call(ObjectNode request) {
             return transport.execute(request, REQUEST_TIMEOUT);
+        }
+
+        private Integer resendInSeconds() {
+            String phase = state;
+            Instant retryAt = resendAt;
+            if (retryAt == null || (!"WAIT_CODE".equals(phase) && !"WAIT_EMAIL_CODE".equals(phase))) return null;
+            long millis = Duration.between(Instant.now(), retryAt).toMillis();
+            return Math.toIntExact(Math.max(0, (millis + 999) / 1000));
+        }
+
+        private void submitAuthorization(ObjectNode command, String restartFrom) {
+            authorizationIssue = null;
+            authorizing = true;
+            transport.submit(command, AUTHORIZATION_TIMEOUT).whenComplete((response, failure) -> {
+                if (failure != null || "error".equals(type(response))) {
+                    authorizationIssue = failure == null ? TdlibAccount.authorizationIssue(response) : "TIMEOUT";
+                    if ("WAIT_LOGIN".equals(state)) authorizationStarted = false;
+                    if (restartFrom != null && "RESTARTING_LOGIN".equals(state) && transport.alive()) state = restartFrom;
+                }
+                authorizing = false;
+            });
         }
 
         JsonNode send(ObjectNode request) {
@@ -457,7 +515,11 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
 
         private void authorization(JsonNode authorization) {
             String type = type(authorization);
+            if ("RESTARTING_LOGIN".equals(state)) return;
             qr = null;
+            Instant now = Instant.now();
+            codeDelivery = null;
+            resendAt = null;
             if ("authorizationStateWaitTdlibParameters".equals(type)) {
                 var request = parameters;
                 parameters = null;
@@ -471,25 +533,56 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
                     authorizationStarted = false;
                     yield "WAIT_LOGIN";
                 }
-                case "authorizationStateWaitCode" -> "WAIT_CODE";
+                case "authorizationStateWaitCode" -> {
+                    var info = authorization.path("code_info");
+                    codeDelivery = switch (type(info.path("type"))) {
+                        case "authenticationCodeTypeTelegramMessage" -> "TELEGRAM";
+                        case "authenticationCodeTypeSms", "authenticationCodeTypeSmsWord", "authenticationCodeTypeSmsPhrase" -> "SMS";
+                        case "authenticationCodeTypeCall", "authenticationCodeTypeFlashCall", "authenticationCodeTypeMissedCall" -> "CALL";
+                        default -> null;
+                    };
+                    if (info.path("next_type").isObject()) resendAt = now.plusSeconds(Math.max(0, info.path("timeout").asInt()));
+                    yield "WAIT_CODE";
+                }
                 case "authorizationStateWaitPassword" -> "WAIT_PASSWORD";
+                case "authorizationStateWaitRegistration" -> "ACCOUNT_NOT_REGISTERED";
                 case "authorizationStateWaitEmailAddress" -> "WAIT_EMAIL";
-                case "authorizationStateWaitEmailCode" -> "WAIT_EMAIL_CODE";
+                case "authorizationStateWaitEmailCode" -> {
+                    codeDelivery = "EMAIL";
+                    resendAt = now.plusSeconds(30);
+                    yield "WAIT_EMAIL_CODE";
+                }
                 case "authorizationStateWaitOtherDeviceConfirmation" -> {
                     String link = authorization.path("link").asText();
                     qr = link.matches("tg://login\\?token=[A-Za-z0-9_-]+={0,2}") ? link : null;
                     yield "WAIT_QR";
                 }
-                case "authorizationStateReady" -> bindIdentity() ? "READY" : "ACCOUNT_MISMATCH";
+                case "authorizationStateReady" -> "VERIFYING_ACCOUNT";
                 case "authorizationStateLoggingOut", "authorizationStateClosing", "authorizationStateClosed" -> "DISCONNECTING";
                 default -> "AUTHORIZATION_UNAVAILABLE";
             };
-            if ("READY".equals(state) && connected) discover(automaticDiscovery);
+            if ("VERIFYING_ACCOUNT".equals(state)) verifyIdentity();
         }
 
-        private boolean bindIdentity() {
-            long id = call(payloads.command("getMe")).path("id").asLong();
-            if (id <= 0) return false;
+        private void verifyIdentity() {
+            if (!verifyingIdentity.compareAndSet(false, true)) return;
+            Thread.ofVirtual().name("telegram-account-verification").start(() -> {
+                try {
+                    long id = call(payloads.command("getMe")).path("id").asLong();
+                    if (id <= 0 || current != this || !"VERIFYING_ACCOUNT".equals(state)) return;
+                    boolean matches = bindIdentity(id);
+                    if (current != this || !"VERIFYING_ACCOUNT".equals(state)) return;
+                    state = matches ? "READY" : "ACCOUNT_MISMATCH";
+                    if (matches && connected) discover(automaticDiscovery);
+                } catch (TdlibProcess.Unavailable unavailable) {
+                    // Retry identity lookup without discarding the active authorization.
+                } finally {
+                    verifyingIdentity.set(false);
+                }
+            });
+        }
+
+        private boolean bindIdentity(long id) {
             jdbc.update("""
                     INSERT INTO telegram_account_bindings (integration_id, account_user_id)
                     VALUES (?, ?) ON CONFLICT (integration_id) DO NOTHING

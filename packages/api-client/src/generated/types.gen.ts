@@ -1212,7 +1212,7 @@ export type SnoozeResponse = {
 }
 
 export type TelegramAccountAuthorization = {
-  "action": "qr" | "phone" | "code" | "password" | "email" | "email-code"
+  "action": "qr" | "phone" | "code" | "password" | "email" | "email-code" | "resend" | "restart"
   "value"?: string | null
 }
 
@@ -1228,6 +1228,10 @@ export type TelegramAccountState = {
   "discovering": boolean
   "discoveredAt": string | null
   "automaticDiscovery": boolean
+  "authorizing"?: boolean
+  "authorizationIssue"?: string | null
+  "codeDelivery"?: string | null
+  "resendInSeconds"?: number | null
 }
 
 export type TelegramApplicationCredentials = {

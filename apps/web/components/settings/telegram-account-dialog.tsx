@@ -28,11 +28,33 @@ const statusLabels: Record<string, string> = {
   WAIT_EMAIL_CODE: "Oczekuje na kod z e-maila",
   READY: "Konto zalogowane",
   DISCONNECTING: "Trwa odłączanie konta",
+  RESTARTING_LOGIN: "Rozpoczynanie logowania od nowa…",
+  AUTHORIZATION_UNAVAILABLE: "Telegram wymaga kroku, którego USI nie obsługuje. Rozpocznij od nowa lub użyj kodu QR.",
+  ACCOUNT_NOT_REGISTERED: "Telegram nie znalazł istniejącego konta w tym środowisku. Rozpocznij od nowa z kontem zarejestrowanym w tym środowisku.",
   ACCOUNT_MISMATCH: "To połączenie jest przypisane do innego konta Telegram.",
   CONFIGURATION_ERROR: "Sprawdź poświadczenia aplikacji Telegram na serwerze.",
   UNAVAILABLE: "Integracja Telegrama jest niedostępna.",
   STARTING: "Uruchamianie sesji Telegrama",
+  VERIFYING_ACCOUNT: "Sprawdzanie tożsamości konta Telegram…",
 }
+const authorizationIssues: Record<string, string> = {
+  INVALID_CODE: "Telegram odrzucił kod. Sprawdź najnowszy kod i spróbuj ponownie.",
+  EXPIRED_CODE: "Kod wygasł. Poproś o nowy kod lub rozpocznij logowanie od nowa.",
+  INVALID_PHONE: "Telegram odrzucił numer telefonu. Sprawdź numer z kodem kraju.",
+  ["INVALID_PASSWORD"]: "Telegram odrzucił hasło weryfikacji dwuetapowej.",
+  ["INVALID_API_CREDENTIALS"]: "Telegram odrzucił dane aplikacji. Sprawdź api_id i api_hash.",
+  RATE_LIMITED: "Telegram ograniczył liczbę prób. Odczekaj przed ponowieniem.",
+  TIMEOUT: "Telegram nie odpowiedział na czas. Sprawdź stan logowania przed ponowieniem.",
+  REJECTED: "Telegram odrzucił żądanie. Spróbuj ponownie lub rozpocznij logowanie od nowa.",
+}
+const deliveryLabels: Record<string, string> = {
+  TELEGRAM: "Sprawdź wiadomość od Telegrama na urządzeniu, na którym jesteś już zalogowany.",
+  SMS: "Sprawdź SMS z kodem logowania.",
+  CALL: "Telegram przekaże kod przez połączenie telefoniczne.",
+  EMAIL: "Sprawdź skrzynkę e-mail, w tym spam.",
+}
+const restartablePhases = new Set(["WAIT_QR", "WAIT_CODE", "WAIT_EMAIL", "WAIT_EMAIL_CODE", "WAIT_PASSWORD",
+  "ACCOUNT_NOT_REGISTERED", "AUTHORIZATION_UNAVAILABLE"])
 
 function TelegramQr({ url }: { url: string }) {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -69,9 +91,15 @@ export function TelegramAccountDialog({ integrationId, close, editCredentials }:
   const field = phase === "WAIT_LOGIN"
     ? { action: "phone" as const, label: "Numer telefonu w formacie międzynarodowym", type: "tel" }
     : inputs[phase]
-  const busy = authorize.isPending || discover.isPending || disconnect.isPending
+  const authorizing = authorize.isPending || Boolean(account?.authorizing)
+  const busy = authorizing || discover.isPending || disconnect.isPending
+  const checkingCode = phase === "WAIT_CODE" || phase === "WAIT_EMAIL_CODE"
+  const retryIn = account?.resendInSeconds
+  const issue = account?.authorizationIssue ? authorizationIssues[account.authorizationIssue] : null
+  const delivery = account?.codeDelivery ? deliveryLabels[account.codeDelivery] : null
 
   const submit = async (action: TelegramAuthorizationAction, value?: string) => {
+    if (busy) return
     setCredential("")
     try {
       await authorize.mutateAsync({ action, value })
@@ -89,7 +117,10 @@ export function TelegramAccountDialog({ integrationId, close, editCredentials }:
           <DialogTitle>{t("Konto Telegram")}</DialogTitle>
           <DialogDescription>{t("Telegram udziela dostępu do konta. USI zapisuje metadane rozmów, a do Cases przyjmuje wiadomości wyłącznie po ręcznym włączeniu monitoringu.")}</DialogDescription>
         </DialogHeader>
-        <p role="status">{t(state.isError ? "Integracja Telegrama jest niedostępna." : statusLabels[phase] ?? "Integracja Telegrama jest niedostępna.")}</p>
+        <p role="status">{t(state.isError && !account ? "Integracja Telegrama jest niedostępna." : statusLabels[phase] ?? "Integracja Telegrama jest niedostępna.")}</p>
+        {authorizing && <p role="status">{t("Czekamy na odpowiedź Telegrama…")}</p>}
+        {!authorizing && issue && phase !== "READY" && <p role="alert" className="text-sm text-destructive">{t(issue)}</p>}
+        {checkingCode && delivery && <p className="text-sm text-muted-foreground">{t(delivery)}</p>}
         {phase === "WAIT_LOGIN" && (
           <Button type="button" disabled={busy} onClick={() => void submit("qr")}>{t("Połącz kodem QR")}</Button>
         )}
@@ -110,10 +141,29 @@ export function TelegramAccountDialog({ integrationId, close, editCredentials }:
             void submit(field.action, credential)
           }}>
             <Label htmlFor="telegram-login-value">{t(field.label)}</Label>
-            <Input id="telegram-login-value" type={field.type} value={credential} autoComplete="off"
+            <Input id="telegram-login-value" type={field.type} value={credential}
+              autoComplete={checkingCode ? "one-time-code" : "off"}
               onChange={(event) => setCredential(event.target.value)} />
-            <Button type="submit" disabled={!credential || busy}>{t("Potwierdź")}</Button>
+            <Button type="submit" disabled={!credential.trim() || busy}>{t(phase === "WAIT_LOGIN" ? "Wyślij kod" : "Potwierdź")}</Button>
           </form>
+        )}
+        {restartablePhases.has(phase) && (
+          <div className="flex flex-wrap gap-2">
+            {checkingCode && (
+              <Button type="button" variant="outline" disabled={busy || retryIn == null || retryIn > 0}
+                onClick={() => void submit("resend")}>
+                {retryIn && retryIn > 0
+                  ? t("Wyślij kod ponownie za {{seconds}} s", { seconds: retryIn })
+                  : t("Wyślij kod ponownie")}
+              </Button>
+            )}
+            <Button type="button" variant="ghost" disabled={busy} onClick={() => void submit("restart")}>
+              {t("Zacznij logowanie od nowa")}
+            </Button>
+            {checkingCode && retryIn == null && (
+              <p className="w-full text-sm text-muted-foreground">{t("Telegram nie udostępnia teraz ponownego wysłania kodu.")}</p>
+            )}
+          </div>
         )}
         {phase === "READY" && (
           <div className="space-y-2">

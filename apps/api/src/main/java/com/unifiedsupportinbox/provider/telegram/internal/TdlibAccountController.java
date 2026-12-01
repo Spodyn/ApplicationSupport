@@ -48,7 +48,7 @@ class TdlibAccountController {
         requireAdministrator(actor);
         try {
             account().authorize(integrationId, input.action(), input.value());
-            appendAudit(actor, integrationId, "TELEGRAM_AUTHORIZATION_ADVANCED");
+            appendAudit(actor, integrationId, "TELEGRAM_AUTHORIZATION_SUBMITTED");
             return view(actor, integrationId);
         } catch (TdlibProcess.Unavailable unavailable) {
             throw ApiProblemException.conflict("Telegram account is unavailable.");

@@ -94,7 +94,7 @@ export type IntegrationHealth = "unknown" | "healthy" | "degraded" | "unavailabl
 export type TeamsConversationMode = "THREAD_BASED" | "CHANNEL_BASED"
 export type TeamsConversationSelection = TeamsConversationMode | "INHERIT"
 
-export type TelegramAuthorizationAction = "qr" | "phone" | "code" | "password" | "email" | "email-code"
+export type TelegramAuthorizationAction = "qr" | "phone" | "code" | "password" | "email" | "email-code" | "resend" | "restart"
 
 export interface TelegramAccountState {
   state: string
@@ -103,6 +103,10 @@ export interface TelegramAccountState {
   automaticDiscovery: boolean
   discovering: boolean
   discoveredAt: string | null
+  authorizing?: boolean
+  authorizationIssue?: string | null
+  codeDelivery?: string | null
+  resendInSeconds?: number | null
 }
 
 export interface ManagedIntegration {
