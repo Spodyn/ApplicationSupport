@@ -2609,7 +2609,7 @@
       "feature": "Teams/Telegram supported boundaries",
       "status": "PARTIALLY_IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "Frozen supported types and synthetic delivery contracts; Telegram excludes unapproved payloads before durable storage, rechecks authorization when draining queues, keeps a pending sign-in alive, supports resend and restart, audits authorization and revocation, and allows credential replacement after disconnect",
+      "expected": "Frozen supported types and synthetic delivery contracts; Telegram excludes unapproved payloads before durable storage, rechecks authorization when draining queues, preserves the monitoring window after reconnect, keeps a pending sign-in alive, supports resend and restart, audits authorization and revocation, and allows credential replacement after disconnect",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/ProviderAttachmentGatewayContractTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackProviderAttachmentGatewayTests.java",

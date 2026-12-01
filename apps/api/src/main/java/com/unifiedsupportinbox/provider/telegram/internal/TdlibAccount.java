@@ -639,7 +639,11 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
             if (current != this || !"READY".equals(state)) return;
             if (route != null && (automaticDiscovery || discoverNewChats
                     || policy.resolve(reference.integrationId(), route.externalChannelId()).isPresent())) channels.upsert(route);
-            else channels.markInactive(reference.integrationId(), Long.toString(id));
+            else if (discoveredAt != null) {
+                // Initial updates can lack list membership or group metadata. The first complete snapshot
+                // reconciles missing chats without resetting valid monitoring windows.
+                channels.markInactive(reference.integrationId(), Long.toString(id));
+            }
         }
 
         private boolean monitored(long chatId) {

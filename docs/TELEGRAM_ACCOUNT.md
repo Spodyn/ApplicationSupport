@@ -18,6 +18,8 @@ The API image builds TDLib from the immutable official source revision `b29c8c09
 
 CI uses a synthetic process with no provider network and the same orchestration and PostgreSQL pipeline. Linux uses `/usr/bin/python3` for the process fixture. On Windows set the Maven property `usi.test.python` to the actual Python executable, obtainable via `python -c "import sys; print(sys.executable)"`. The native bridge requires Linux and can be run in the API container with disposable dependencies, a distinct session volume, and `USI_PROVIDERS_TELEGRAM_ACCOUNT_TEST_DC=true` when exercising Telegram's isolated test data centers. Use separately provisioned credentials and test accounts for provider acceptance.
 
+To exercise Cases on a disposable local stack, configure RabbitMQ and enable both `USI_OUTBOX_RELAY_ENABLED=true` and `USI_TELEGRAM_INBOUND_WORKER_ENABLED=true`. These settings deliver the stored inbound event to the Case worker. The test profile disables the relay by default.
+
 ## Delivery and recovery
 
 A native connection reconnects automatically. A process restart restores the encrypted session, binds it to the original Telegram account and reloads chat metadata. There is no full-history download and no resync control in the account mode. A newly authorized session never imports past messages. Approved updates flow through the normal inbox, conversation grouping, SLA, unread and activity services.

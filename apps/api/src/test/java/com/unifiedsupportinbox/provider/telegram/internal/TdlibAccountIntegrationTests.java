@@ -193,8 +193,16 @@ class TdlibAccountIntegrationTests {
         var previous = account.requireReady(integration);
         previous.transport.close();
         await().atMost(Duration.ofSeconds(15)).ignoreException(TdlibProcess.Unavailable.class)
-                .until(() -> account.requireReady(integration) != previous);
+                .until(() -> account.requireReady(integration) != previous && account.view(integration).discoveredAt() != null);
         assertThat(jdbc.queryForObject("SELECT ignored FROM channels WHERE integration_id=?", Boolean.class, integration)).isFalse();
+        assertThat(jdbc.queryForObject("""
+                SELECT active AND monitoring_since = to_timestamp(1600000000) AND customer_id = ?
+                FROM channels WHERE integration_id=?
+                """, Boolean.class, customer, integration)).isTrue();
+        inject(integration, message(505, "message after reconnect", false));
+        await().atMost(Duration.ofSeconds(6)).until(() -> jdbc.queryForObject("""
+                SELECT count(*) FROM inbound_events WHERE integration_id=? AND external_event_id='account:700:505:create'
+                """, Integer.class, integration) == 1);
 
         Files.createFile(session(integration).resolve("reject-logout"));
         assertThatThrownBy(() -> account.disconnect(integration)).isInstanceOf(ApiProblemException.class);
