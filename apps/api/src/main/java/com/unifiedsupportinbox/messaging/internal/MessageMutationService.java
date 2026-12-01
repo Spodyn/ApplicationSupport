@@ -223,7 +223,8 @@ class MessageMutationService implements OutboundMutationCallbacks {
                  WHERE c.provider=? AND c.integration_id=? AND c.external_conversation_id=?
                    AND COALESCE(t.conversation_id,c.external_conversation_id)=?
                    AND (t.provider_message_ref=? OR (t.message_id IS NULL AND c.provider='SLACK' AND m.external_message_id=?))
-                   AND (? OR t.sender_id=? OR (t.message_id IS NULL AND c.provider='SLACK'))
+                   AND (? OR t.sender_id=? OR (t.message_id IS NULL AND c.provider='SLACK')
+                        OR (c.provider='TELEGRAM' AND t.message_id IS NOT NULL))
                    AND m.kind='SUPPORT' AND NOT m.inbound FOR UPDATE OF m
                 """,this::map,provider.name(),integration,channel,conversation,reference,reference,deleted,sender);
         for(Message row:matches) {
@@ -239,7 +240,7 @@ class MessageMutationService implements OutboundMutationCallbacks {
                 return true;
             }
             if(body==null)return true;
-            if(op!=null && op.action().equals("EDIT") && Set.of("RUNNING","UNCERTAIN").contains(op.state()) && op.dispatchedAt()!=null && !occurred.isBefore(op.dispatchedAt()) && body.equals(op.body()) && row.revision()==op.revision()) {
+            if(op!=null && op.action().equals("EDIT") && Set.of("RUNNING","UNCERTAIN").contains(op.state()) && op.dispatchedAt()!=null && !occurred.isBefore(op.dispatchedAt()) && sameContent(provider,body,op.body()) && row.revision()==op.revision()) {
                 confirm(op,row); jdbc.update("UPDATE messages SET provider_mutated_at=? WHERE id=?",at(occurred),row.id()); return true;
             }
             if(row.callbackAt()!=null && !occurred.isAfter(row.callbackAt()))return true;
@@ -250,6 +251,11 @@ class MessageMutationService implements OutboundMutationCallbacks {
             providerChanged(row,"SUPPORT_MESSAGE_EDITED",occurred);
         }
         return !matches.isEmpty();
+    }
+
+    /** Telegram trims surrounding whitespace, so its echo of a requested edit is the same content. */
+    private static boolean sameContent(IntegrationProvider provider,String observed,String requested) {
+        return observed.equals(requested) || provider==IntegrationProvider.TELEGRAM && requested!=null && observed.equals(requested.strip());
     }
 
     private void confirm(Operation op,Message row) {

@@ -9,9 +9,13 @@ import com.unifiedsupportinbox.integration.IntegrationProvider;
 import com.unifiedsupportinbox.integration.TelegramAccountRuntime;
 import com.unifiedsupportinbox.messaging.MessageBodyFormat;
 import com.unifiedsupportinbox.messaging.MessageDeliveryProvider.DeliveryCommand;
+import com.unifiedsupportinbox.messaging.MessageDeliveryProvider.MutationCommand;
+import com.unifiedsupportinbox.messaging.MessageDeliveryProvider.MutationOutcome;
+import com.unifiedsupportinbox.messaging.MessageDeliveryProvider.MutationTarget;
 import com.unifiedsupportinbox.messaging.MessageDeliveryProvider.Outcome;
 import com.unifiedsupportinbox.testing.TestInfrastructure;
 import com.unifiedsupportinbox.storage.AttachmentMetadata;
+import com.unifiedsupportinbox.storage.AttachmentMetadataCatalog;
 import com.unifiedsupportinbox.storage.AttachmentObjectStorage;
 import com.unifiedsupportinbox.storage.AttachmentScanStatus;
 import com.unifiedsupportinbox.storage.AttachmentSecurityService;
@@ -44,12 +48,14 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 class TdlibAccountIntegrationTests {
     private static final PostgreSQLContainer POSTGRES = TestInfrastructure.postgres();
     private static final Path FILES = fixtureDirectory();
+    private static final boolean POSIX_VAULT = FILES.getFileSystem().supportedFileAttributeViews().contains("posix");
 
     @Autowired private JdbcTemplate jdbc;
     @Autowired private TdlibAccount account;
     @Autowired private TdlibAccountController controller;
     @Autowired private TdlibMessageDeliveryProvider delivery;
     @Autowired private TelegramInboundWorker inbound;
+    @Autowired private AttachmentMetadataCatalog attachmentCatalog;
     @MockitoBean private AttachmentObjectStorage objects;
     @MockitoBean private AttachmentSecurityService scanner;
 
@@ -84,20 +90,50 @@ class TdlibAccountIntegrationTests {
 
     @Test
     void authorizesDiscoversFiltersConfirmsDeliveryAndRestoresSession() throws Exception {
+        if (POSIX_VAULT) account.provision(1, "0".repeat(32));
         UUID integration = jdbc.queryForObject("""
                 INSERT INTO integrations(provider,display_name,status,workspace_external_id,secret_ref)
                 VALUES ('TELEGRAM','Synthetic Telegram','CONFIGURING',?,?) RETURNING id
                 """, UUID.class, TelegramAccountRuntime.WORKSPACE, TelegramAccountRuntime.SECRET_REF);
         var delegatedUser = UsernamePasswordAuthenticationToken.authenticated("synthetic-user", null,
                 List.of(new SimpleGrantedAuthority("ROLE_USER"), new SimpleGrantedAuthority("manage_integrations")));
+        var administrator = UsernamePasswordAuthenticationToken.authenticated("synthetic-admin", null,
+                List.of(new SimpleGrantedAuthority("ROLE_ADMIN"), new SimpleGrantedAuthority("manage_integrations")));
         assertThatThrownBy(() -> controller.view(delegatedUser, integration)).isInstanceOf(ApiProblemException.class);
         await().atMost(Duration.ofSeconds(15)).until(() -> "WAIT_LOGIN".equals(account.view(integration).state()));
-        account.authorize(integration, "qr", null);
+        account.authorize(integration, "phone", "+9996610000");
+        await().atMost(Duration.ofSeconds(5)).until(() -> "WAIT_CODE".equals(account.view(integration).state())
+                && !account.view(integration).authorizing());
+        assertThat(account.view(integration).codeDelivery()).isEqualTo("TELEGRAM");
+        assertThat(account.view(integration).resendInSeconds()).isZero();
+        account.authorize(integration, "resend", null);
+        await().atMost(Duration.ofSeconds(5)).until(() -> "SMS".equals(account.view(integration).codeDelivery())
+                && !account.view(integration).authorizing());
+        assertThat(account.view(integration).resendInSeconds()).isNull();
+        assertThatThrownBy(() -> account.authorize(integration, "resend", null)).isInstanceOf(ApiProblemException.class);
+        account.authorize(integration, "code", "00000");
+        await().atMost(Duration.ofSeconds(5)).until(() -> "INVALID_CODE".equals(account.view(integration).authorizationIssue())
+                && !account.view(integration).authorizing());
+        assertThat(account.view(integration).state()).isEqualTo("WAIT_CODE");
+        assertThat(controller.authorize(administrator, integration,
+                new TdlibAccountController.AuthorizationRequest("code", "12345")).getStatusCode().value()).isEqualTo(200);
+        assertThat(account.view(integration).state()).isEqualTo("WAIT_CODE");
+        assertThat(account.view(integration).authorizing()).isTrue();
+        assertThatThrownBy(() -> account.authorize(integration, "restart", null)).isInstanceOf(ApiProblemException.class);
+        await().atMost(Duration.ofSeconds(5)).until(() -> Files.exists(session(integration).resolve("pending-code")));
+        inject(integration, "{\"kind\":\"finishCode\"}");
+        await().atMost(Duration.ofSeconds(5)).until(() -> "WAIT_PASSWORD".equals(account.view(integration).state())
+                && !account.view(integration).authorizing());
+        account.authorize(integration, "restart", null);
+        await().atMost(Duration.ofSeconds(15)).until(() -> "WAIT_LOGIN".equals(account.view(integration).state()));
+        assertThat(controller.authorize(administrator, integration,
+                new TdlibAccountController.AuthorizationRequest("qr", null)).getStatusCode().value()).isEqualTo(200);
         await().atMost(Duration.ofSeconds(5)).until(() -> "WAIT_PASSWORD".equals(account.view(integration).state()));
         account.authorize(integration, "password", "synthetic-passphrase");
 
         await().atMost(Duration.ofSeconds(12)).until(() -> account.view(integration).discoveredAt() != null);
         assertThat(account.view(integration).state()).isEqualTo("READY");
+        assertThatThrownBy(() -> account.provision(2, "1".repeat(32))).isInstanceOf(ApiProblemException.class);
         assertThat(jdbc.queryForObject("SELECT name FROM channels WHERE integration_id = ?", String.class, integration))
                 .isEqualTo("Synthetic support");
         assertThat(jdbc.queryForObject("SELECT ignored FROM channels WHERE integration_id = ?", Boolean.class, integration))
@@ -120,11 +156,73 @@ class TdlibAccountIntegrationTests {
         UUID caseId = jdbc.queryForObject("SELECT id FROM cases WHERE integration_id=?", UUID.class, integration);
         UUID message = jdbc.queryForObject("SELECT id FROM messages WHERE case_id=?", UUID.class, caseId);
         assertThat(jdbc.queryForObject("SELECT body FROM messages WHERE id=?", String.class, message)).isEqualTo("accepted synthetic text");
+        var target = new java.util.concurrent.atomic.AtomicReference<MutationTarget>();
         var first = new DeliveryCommand(message, "synthetic-delivery", caseId, IntegrationProvider.TELEGRAM,
-                integration, "700", null, "Synthetic answer", MessageBodyFormat.PLAIN_TEXT, "synthetic-correlation");
+                integration, "700", null, "Synthetic answer", MessageBodyFormat.PLAIN_TEXT, "synthetic-correlation",
+                null, ignored -> {}, target::set);
         var sent = delivery.deliver(first);
         assertThat(sent.outcome()).isEqualTo(Outcome.SENT);
         assertThat(delivery.deliver(first).providerMessageRef()).isEqualTo(sent.providerMessageRef());
+        assertThat(target.get().providerMessageRef()).isEqualTo(sent.providerMessageRef());
+        assertThat(delivery.mutate(new MutationCommand(UUID.randomUUID(), message, integration, IntegrationProvider.TELEGRAM,
+                "700", "EDIT", "Edited synthetic text", MessageBodyFormat.PLAIN_TEXT, target.get())).outcome())
+                .isEqualTo(MutationOutcome.CONFIRMED);
+        assertThat(delivery.mutate(new MutationCommand(UUID.randomUUID(), message, integration, IntegrationProvider.TELEGRAM,
+                "700", "DELETE", null, MessageBodyFormat.PLAIN_TEXT, target.get())).outcome())
+                .isEqualTo(MutationOutcome.CONFIRMED);
+
+        UUID author = jdbc.queryForObject("""
+                INSERT INTO users(email,display_name,role,active)
+                VALUES ('synthetic-author@example.com','Synthetic author','USER',TRUE) RETURNING id
+                """, UUID.class);
+        UUID documentMessage = jdbc.queryForObject("""
+                INSERT INTO messages(case_id,kind,inbound,author_user_id,body,body_format,delivery_status,correlation_id)
+                VALUES (?,'SUPPORT',FALSE,?,'','PLAIN_TEXT','SENDING','synthetic-correlation') RETURNING id
+                """, UUID.class, caseId, author);
+        UUID upload = jdbc.queryForObject("""
+                INSERT INTO attachments(id,message_id,case_id,original_filename,content_type,size_bytes,
+                    storage_key,sha256,scan_status)
+                VALUES (uuidv7(),?,?,'outgoing.txt','text/plain',18,'synthetic-outbound',repeat('0',64),'CLEAN') RETURNING id
+                """, UUID.class, documentMessage, caseId);
+        org.mockito.Mockito.when(scanner.requireClean(upload)).thenReturn(attachmentCatalog.findById(upload).orElseThrow());
+        org.mockito.Mockito.when(objects.open("synthetic-outbound")).thenAnswer(invocation ->
+                new java.io.ByteArrayInputStream("synthetic outbound".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        var documentTarget = new java.util.concurrent.atomic.AtomicReference<MutationTarget>();
+        var acceptedDocument = new java.util.concurrent.atomic.AtomicReference<String>();
+        var withFile = delivery.deliver(new DeliveryCommand(documentMessage, "synthetic-attachment", caseId, IntegrationProvider.TELEGRAM,
+                integration, "700", null, "", MessageBodyFormat.PLAIN_TEXT, "synthetic-correlation",
+                null, acceptedDocument::set, documentTarget::set));
+        assertThat(withFile.outcome()).isEqualTo(Outcome.SENT);
+        assertThat(attachmentCatalog.findById(upload).orElseThrow().providerFileId()).isEqualTo(withFile.providerMessageRef());
+        assertThat(documentTarget.get()).isNotNull();
+        assertThat(acceptedDocument.get()).isEqualTo(documentTarget.get().providerMessageRef());
+        assertThat(delivery.mutationCapability(documentTarget.get(), true, false).canEdit()).isTrue();
+        assertThat(delivery.mutationCapability(documentTarget.get(), true, false).canDelete()).isTrue();
+        assertThat(delivery.mutate(new MutationCommand(UUID.randomUUID(), documentMessage, integration, IntegrationProvider.TELEGRAM,
+                "700", "EDIT", "Edited synthetic caption", MessageBodyFormat.PLAIN_TEXT, documentTarget.get())).outcome())
+                .isEqualTo(MutationOutcome.CONFIRMED);
+        assertThat(delivery.mutate(new MutationCommand(UUID.randomUUID(), documentMessage, integration, IntegrationProvider.TELEGRAM,
+                "700", "DELETE", null, MessageBodyFormat.PLAIN_TEXT, documentTarget.get())).outcome())
+                .isEqualTo(MutationOutcome.CONFIRMED);
+        jdbc.update("UPDATE messages SET delivery_status='SENT',external_message_id=? WHERE id=?",
+                withFile.providerMessageRef(), documentMessage);
+        new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(new org.springframework.core.io.ClassPathResource(
+                "db/migration/V65__telegram_document_mutation_targets.sql")).execute(jdbc.getDataSource());
+        assertThat(jdbc.queryForObject("""
+                SELECT provider_message_ref FROM message_mutation_targets WHERE message_id=?
+                """, String.class, documentMessage)).isEqualTo(withFile.providerMessageRef());
+
+        // Changes made to the account's own message directly in Telegram reach the saved USI message.
+        inject(integration, """
+                {"kind":"updateMessageEdited","chat_id":700,"message_id":202}
+                """);
+        await().atMost(Duration.ofSeconds(6)).until(() -> "Caption changed in Telegram".equals(jdbc.queryForObject(
+                "SELECT body FROM messages WHERE id=?", String.class, documentMessage)));
+        inject(integration, """
+                {"kind":"updateDeleteMessages","chat_id":700,"message_ids":[202],"is_permanent":true,"from_cache":false}
+                """);
+        await().atMost(Duration.ofSeconds(6)).until(() -> jdbc.queryForObject(
+                "SELECT deleted_at IS NOT NULL FROM messages WHERE id=?", Boolean.class, documentMessage));
 
         org.mockito.Mockito.doAnswer(invocation -> {
             try (var contents = invocation.<java.io.InputStream>getArgument(1)) {
@@ -162,12 +260,38 @@ class TdlibAccountIntegrationTests {
         var previous = account.requireReady(integration);
         previous.transport.close();
         await().atMost(Duration.ofSeconds(15)).ignoreException(TdlibProcess.Unavailable.class)
-                .until(() -> account.requireReady(integration) != previous);
+                .until(() -> account.requireReady(integration) != previous && account.view(integration).discoveredAt() != null);
         assertThat(jdbc.queryForObject("SELECT ignored FROM channels WHERE integration_id=?", Boolean.class, integration)).isFalse();
+        assertThat(jdbc.queryForObject("""
+                SELECT active AND monitoring_since = to_timestamp(1600000000) AND customer_id = ?
+                FROM channels WHERE integration_id=?
+                """, Boolean.class, customer, integration)).isTrue();
+        inject(integration, message(505, "message after reconnect", false));
+        await().atMost(Duration.ofSeconds(6)).until(() -> jdbc.queryForObject("""
+                SELECT count(*) FROM inbound_events WHERE integration_id=? AND external_event_id='account:700:505:create'
+                """, Integer.class, integration) == 1);
 
-        account.disconnect(integration);
+        Files.createFile(session(integration).resolve("reject-logout"));
+        assertThatThrownBy(() -> account.disconnect(integration)).isInstanceOf(ApiProblemException.class);
+        assertThat(account.view(integration).state()).isEqualTo("READY");
+        assertThat(account.requireReady(integration)).isNotNull();
+        assertThat(controller.disconnect(administrator, integration).getStatusCode().value()).isEqualTo(200);
+        assertThat(controller.disconnect(administrator, integration).getStatusCode().value()).isEqualTo(200);
         await().atMost(Duration.ofSeconds(15)).until(() -> "WAIT_LOGIN".equals(account.view(integration).state()));
         assertThat(Files.exists(session(integration).resolve("authorized"))).isFalse();
+        assertThat(jdbc.queryForList("SELECT action FROM audit_events WHERE entity_id = ?", String.class, integration))
+                .containsExactlyInAnyOrder("TELEGRAM_AUTHORIZATION_SUBMITTED", "TELEGRAM_AUTHORIZATION_SUBMITTED",
+                        "TELEGRAM_SESSION_REVOCATION_REQUESTED");
+        if (POSIX_VAULT) {
+            account.provision(2, "1".repeat(32));
+            await().atMost(Duration.ofSeconds(15)).until(() -> "WAIT_LOGIN".equals(account.view(integration).state()));
+            assertThat(Files.readString(session(integration).resolve("application-id"))).isEqualTo("2");
+            account.authorize(integration, "qr", null);
+            await().atMost(Duration.ofSeconds(5)).until(() -> "WAIT_PASSWORD".equals(account.view(integration).state()));
+            account.authorize(integration, "password", "synthetic-passphrase");
+            await().atMost(Duration.ofSeconds(15)).until(() -> "READY".equals(account.view(integration).state()));
+            assertThat(jdbc.queryForObject("SELECT ignored FROM channels WHERE integration_id=?", Boolean.class, integration)).isFalse();
+        }
     }
 
     private static Path session(UUID integration) {
@@ -201,10 +325,13 @@ class TdlibAccountIntegrationTests {
             try (var source = TdlibAccountIntegrationTests.class.getResourceAsStream("/telegram/tdlib_fixture.py")) {
                 Files.copy(java.util.Objects.requireNonNull(source), root.resolve("fixture.py"));
             }
-            Path credentials = Files.createDirectories(root.resolve("credentials").resolve(TelegramAccountRuntime.SECRET_REF));
-            Files.writeString(credentials.resolve("telegram-api-id"), "1");
-            Files.writeString(credentials.resolve("telegram-api-hash"), "0".repeat(32));
-            Files.writeString(credentials.resolve("telegram-session-key"), Base64.getEncoder().encodeToString(new byte[32]));
+            Files.createDirectory(root.resolve("sessions"));
+            if (!root.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+                Path credentials = Files.createDirectories(root.resolve("credentials").resolve(TelegramAccountRuntime.SECRET_REF));
+                Files.writeString(credentials.resolve("telegram-api-id"), "1");
+                Files.writeString(credentials.resolve("telegram-api-hash"), "0".repeat(32));
+                Files.writeString(credentials.resolve("telegram-session-key"), Base64.getEncoder().encodeToString(new byte[32]));
+            }
             return root;
         } catch (IOException failure) {
             throw new IllegalStateException(failure);

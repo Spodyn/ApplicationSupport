@@ -47,7 +47,16 @@ class TeamsRouteStore {
                 """,(rs,n)->new Route(rs.getString("connector_conversation_id"),rs.getString("service_url"),rs.getString("bot_id"),
                     rs.getString("context_type"),true,channel),integration,channel).stream().findFirst().orElse(null);
     }
-    record Route(String conversationId, String serviceUrl, String botId, String contextType,boolean channelPost,String channelId) {
-        Route(String conversationId,String serviceUrl,String botId,String contextType){this(conversationId,serviceUrl,botId,contextType,false,null);}
+    /** Provider activity ID selected by the author for a quoted reply, or null for an ordinary message. */
+    String replyReference(UUID messageId) {
+        return jdbc.query("SELECT provider_message_ref FROM message_reply_targets WHERE message_id=?",
+                (rs, row) -> rs.getString(1), messageId).stream().findFirst().orElse(null);
+    }
+    record Route(String conversationId, String serviceUrl, String botId, String contextType,boolean channelPost,String channelId,
+            String quotedMessageId) {
+        Route(String conversationId,String serviceUrl,String botId,String contextType){this(conversationId,serviceUrl,botId,contextType,false,null,null);}
+        Route(String conversationId,String serviceUrl,String botId,String contextType,boolean channelPost,String channelId){
+            this(conversationId,serviceUrl,botId,contextType,channelPost,channelId,null);}
+        Route quoting(String messageId){return new Route(conversationId,serviceUrl,botId,contextType,channelPost,channelId,messageId);}
     }
 }

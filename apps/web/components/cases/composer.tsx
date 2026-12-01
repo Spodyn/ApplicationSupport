@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, type Ref } from "react"
 import { File as FileIcon, Paperclip, Send, X } from "lucide-react"
 import { useT } from "@/lib/i18n/provider"
 import { userError } from "@/lib/i18n/errors"
@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils"
 
 export function Composer({
   noteMode, draft, noteDraft, files, canReply, submitting, hasContent, error, replyTarget,
-  onModeChange, onDraftChange, onNoteChange, onAddFiles, onRemoveFile, onSend,
+  onModeChange, onDraftChange, onNoteChange, onAddFiles, onRemoveFile, onSend, inputRef,
 }: {
   noteMode: boolean
   draft: string
@@ -26,6 +26,7 @@ export function Composer({
   onAddFiles: (files: File[]) => void
   onRemoveFile: (index: number) => void
   onSend: () => void
+  inputRef?: Ref<HTMLTextAreaElement>
 }) {
   const t = useT()
   const composing = useRef(false)
@@ -42,7 +43,7 @@ export function Composer({
             {noteMode ? <span className="text-[var(--usi-nlb)]">{t("Widoczna tylko w USI")}</span> : replyTarget}
           </span>
         </div>
-        <textarea aria-describedby="composer-help" onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onKeyDown={(event) => {
+        <textarea ref={inputRef} aria-describedby="composer-help" onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onKeyDown={(event) => {
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && !composing.current && event.nativeEvent.keyCode !== 229) {
             event.preventDefault()
             if (!event.repeat) onSend()

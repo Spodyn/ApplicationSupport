@@ -68,7 +68,7 @@ class TeamsConnectorClient {
             body.put("type","message"); body.put("id",command.messageId().toString());
             body.put("from",Map.of("id",route.botId()));
             if(!route.channelPost())body.put("conversation",Map.of("id",route.conversationId()));
-            body.put("text",command.body()); body.put("textFormat",command.bodyFormat()==com.unifiedsupportinbox.messaging.MessageBodyFormat.MARKDOWN ? "markdown" : "plain");
+            putText(body,command.body(),command.bodyFormat(),route.quotedMessageId());
             if (!route.channelPost() && command.externalThreadKey()!=null) body.put("replyToId",command.externalThreadKey());
             if(!attachments.isEmpty())body.put("attachments",attachments);
             Object requestBody=route.channelPost()?Map.of("isGroup",true,"bot",Map.of("id",route.botId()),
@@ -117,14 +117,39 @@ class TeamsConnectorClient {
             return DeliveryResult.permanentFailure("TEAMS_DELIVERY_UNCONFIRMED");
         }
     }
+    /**
+     * A quoted reply is the Teams SDK wire contract: a quotedReply entity plus its placeholder in the text.
+     * Teams only renders the placeholder in its default text format, so plain format is not forced then.
+     */
+    private static void putText(java.util.Map<String,Object> body,String text,
+            com.unifiedsupportinbox.messaging.MessageBodyFormat format,String quotedMessageId) {
+        boolean markdown=format==com.unifiedsupportinbox.messaging.MessageBodyFormat.MARKDOWN;
+        if(quotedMessageId==null) {
+            body.put("text",text); body.put("textFormat",markdown ? "markdown" : "plain");
+            return;
+        }
+        String placeholder="<quoted messageId=\""+quotedMessageId+"\"/>";
+        body.put("text",text==null||text.isBlank()?placeholder:placeholder+" "+text);
+        if(markdown)body.put("textFormat","markdown");
+        body.put("entities",java.util.List.of(Map.of("type","quotedReply","quotedReply",Map.of("messageId",quotedMessageId))));
+    }
+
     MutationResult mutate(String token,MutationCommand command) {
+        return mutate(token,command,(String)null);
+    }
+
+    MutationResult mutate(String token,MutationCommand command,String quotedMessageId) {
         var target=command.target();
         if(!TeamsJwtAuthenticator.safeServiceUrl(target.serviceUrl()))return MutationResult.failed("TEAMS_UNTRUSTED_SERVICE_URL");
         String path=target.serviceUrl().replaceAll("/+$","")+"/v3/conversations/"+encode(target.conversationId())+"/activities/"+encode(target.providerMessageRef());
-        return mutate(URI.create(path),token,command);
+        return mutate(URI.create(path),token,command,quotedMessageId);
     }
 
     MutationResult mutate(URI endpoint,String token,MutationCommand command) {
+        return mutate(endpoint,token,command,null);
+    }
+
+    MutationResult mutate(URI endpoint,String token,MutationCommand command,String quotedMessageId) {
         try {
             var target=command.target();
             var request=HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(15))
@@ -134,7 +159,7 @@ class TeamsConnectorClient {
                 var body=new java.util.LinkedHashMap<String,Object>();
                 body.put("type","message");body.put("id",target.providerMessageRef());
                 body.put("from",Map.of("id",target.senderId()));body.put("conversation",Map.of("id",target.conversationId()));
-                body.put("text",command.body());body.put("textFormat",command.bodyFormat()==com.unifiedsupportinbox.messaging.MessageBodyFormat.MARKDOWN?"markdown":"plain");
+                putText(body,command.body(),command.bodyFormat(),quotedMessageId);
                 var attachments=json.readTree(target.attachmentPayload());
                 if(attachments!=null&&attachments.isArray()&&!attachments.isEmpty())body.put("attachments",attachments);
                 request.PUT(HttpRequest.BodyPublishers.ofByteArray(json.writeValueAsBytes(body)));

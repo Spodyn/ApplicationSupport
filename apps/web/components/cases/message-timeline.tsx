@@ -38,7 +38,7 @@ export function timelineEntries(messages: InboxMessage[], activity: InboxActivit
   return [...result, ...events.slice(next)]
 }
 
-export function MessageTimeline({ item, messages, activity, hasOlderMessages, workflow, canManageIntegrations, currentUserName, newMessageId, onReply }: {
+export function MessageTimeline({ item, messages, activity, hasOlderMessages, workflow, canManageIntegrations, currentUserName, newMessageId, onReply, inlineReply }: {
   item: CasePresentation
   messages: InboxMessage[]
   activity: InboxActivity[]
@@ -48,6 +48,7 @@ export function MessageTimeline({ item, messages, activity, hasOlderMessages, wo
   currentUserName?: string
   newMessageId?: string
   onReply?: (message: InboxMessage) => void
+  inlineReply?: boolean
 }) {
   const t = useT()
   return (
@@ -97,7 +98,18 @@ export function MessageTimeline({ item, messages, activity, hasOlderMessages, wo
             aria-label={message.deleted ? t("Usunięta wiadomość") : undefined}
             className={message.deleted ? "usi-msg grayscale" : "usi-msg"}>
             <InitialsAvatar name={sender} size={32} tone={outgoing && sender === currentUserName ? "me" : "soft"} />
-            <div className="usi-bub group/message">
+            <MessageMutationControls message={message} caseId={item.id}
+              onReply={onReply && message.replyable && !message.deleted ? () => onReply(message) : undefined}
+              footer={<>
+                {inlineReply && onReply && message.replyable && message.kind === "customer" && !message.deleted && (
+                  <button type="button" className="usi-btn usi-btn-g usi-btn-sm mt-1" onClick={() => onReply(message)}>
+                    {t("Odpowiedz na wiadomość")}
+                  </button>
+                )}
+                <MessageAttachments attachments={message.attachments} canManageIntegrations={canManageIntegrations} />
+                <DeliveryNotice message={message} canManageIntegrations={canManageIntegrations} />
+                {message.retryAllowed && <button type="button" onClick={() => workflow.retryMessage.mutate(message.id)} disabled={workflow.retryMessage.isPending} className="usi-btn usi-btn-sm usi-btn-danger mt-2"><RotateCcw className="size-3.5" aria-hidden="true" /> {t("Ponów wysyłkę")}</button>}
+              </>}>
                 <div className="usi-meta">
                   {!outgoing && <b data-message-author>{sender}</b>}
                   {time}
@@ -111,16 +123,7 @@ export function MessageTimeline({ item, messages, activity, hasOlderMessages, wo
                 {message.body && <p className={message.deleted ? "usi-body !text-muted-foreground" : "usi-body"}>
                   <SafeExternalMessage slack={message.kind === "customer" && item.platform === "slack"} content={message.body} />
                 </p>}
-                <MessageMutationControls message={message} caseId={item.id} />
-                {onReply && message.kind === "customer" && !message.deleted && (
-                  <button type="button" className="usi-btn usi-btn-g usi-btn-sm mt-1" onClick={() => onReply(message)}>
-                    {t("Odpowiedz na wiadomość")}
-                  </button>
-                )}
-              <MessageAttachments attachments={message.attachments} canManageIntegrations={canManageIntegrations} />
-              <DeliveryNotice message={message} canManageIntegrations={canManageIntegrations} />
-              {message.retryAllowed && <button type="button" onClick={() => workflow.retryMessage.mutate(message.id)} disabled={workflow.retryMessage.isPending} className="usi-btn usi-btn-sm usi-btn-danger mt-2"><RotateCcw className="size-3.5" aria-hidden="true" /> {t("Ponów wysyłkę")}</button>}
-            </div>
+            </MessageMutationControls>
           </article>
         )
       })}

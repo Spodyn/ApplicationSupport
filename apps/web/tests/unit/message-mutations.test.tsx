@@ -39,12 +39,25 @@ describe("provider-neutral message mutations", () => {
       editUnavailable: "NO_TEXT_RESOURCE", deleteUnavailable: "MULTIPLE_PROVIDER_RESOURCES"}}
     const view = render(<LanguageProvider initialLanguage="en"><MessageMutationControls message={unavailable} caseId="case" /></LanguageProvider>)
     fireEvent.click(screen.getByRole("button", {name: "Message actions"}))
-    expect(await screen.findByRole("menuitem", {name: /^Edit message$/})).toHaveAttribute("aria-disabled", "true")
-    expect(screen.getByRole("menuitem", {name: /^Delete message$/})).toHaveAttribute("aria-disabled", "true")
-    expect(screen.getByText(/This message has no editable text resource/)).toBeVisible()
+    expect(await screen.findByText(/This message has no editable text resource/)).toBeVisible()
+    expect(screen.queryByRole("menuitem", {name: /^Edit message$/})).not.toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", {name: /^Delete message$/})).not.toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", {name: /^Copy text$/})).not.toBeInTheDocument()
     expect(screen.getByText(/Complete deletion is unavailable/)).toBeVisible()
     view.rerender(<LanguageProvider initialLanguage="en"><MessageMutationControls message={{...message, mutation: {...unavailable.mutation, editUnavailable: "PROVIDER_TARGET_UNAVAILABLE", deleteUnavailable: "PROVIDER_TARGET_UNAVAILABLE"}}} caseId="case" /></LanguageProvider>)
     expect(screen.getAllByText(/The provider did not return a safe target/)).toHaveLength(2)
+  })
+
+  it("offers Reply only when the server marks a deliverable target and gives no empty menu", async () => {
+    const reply = vi.fn()
+    const incoming: InboxMessage = {...message, kind: "customer", body: "", mutation: undefined}
+    const view = render(<LanguageProvider initialLanguage="en"><MessageMutationControls message={incoming} caseId="case" /></LanguageProvider>)
+    expect(screen.queryByRole("button", {name: "Message actions"})).not.toBeInTheDocument()
+    view.rerender(<LanguageProvider initialLanguage="en"><MessageMutationControls message={incoming} caseId="case" onReply={reply} /></LanguageProvider>)
+    fireEvent.click(screen.getByRole("button", {name: "Message actions"}))
+    expect(screen.queryByRole("menuitem", {name: /^Copy text$/})).not.toBeInTheDocument()
+    fireEvent.click(await screen.findByRole("menuitem", {name: "Reply to message"}))
+    await waitFor(() => expect(reply).toHaveBeenCalledOnce())
   })
 
   it.each(["en", "pl"] as const)("keeps the editor open after acceptance until provider confirmation in %s", async (language) => {

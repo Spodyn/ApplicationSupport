@@ -6,6 +6,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
@@ -48,27 +49,45 @@ final class TdlibCredentialVault {
     }
 
     void create(int apiId, String apiHash) {
+        byte[] session = new byte[32];
+        RANDOM.nextBytes(session);
+        try {
+            write(apiId, apiHash, Base64.getEncoder().encodeToString(session), false);
+        } finally {
+            Arrays.fill(session, (byte) 0);
+        }
+    }
+
+    void replace(int apiId, String apiHash) {
+        var previous = read();
+        if (previous == null) throw ApiProblemException.conflict("Telegram credential storage is unavailable.");
+        // The authorization database remains encrypted with the same key.
+        write(apiId, apiHash, previous.sessionKey(), true);
+    }
+
+    private void write(int apiId, String apiHash, String sessionKey, boolean replace) {
         if (apiId <= 0 || !validHash(apiHash)) throw ApiProblemException.validationFailed("Invalid Telegram application credentials.");
         byte[] nonce = new byte[NONCE_SIZE];
-        byte[] session = new byte[32];
         RANDOM.nextBytes(nonce);
-        RANDOM.nextBytes(session);
-        byte[] payload = json.writeValueAsBytes(new Credentials(apiId, apiHash, Base64.getEncoder().encodeToString(session)));
+        byte[] payload = json.writeValueAsBytes(new Credentials(apiId, apiHash, sessionKey));
         Path staging = null;
         try {
             var encrypted = cipher(Cipher.ENCRYPT_MODE, nonce).doFinal(payload);
             staging = Files.createTempFile(directory, ".telegram-application-", ".tmp",
                     PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
             Files.write(staging, ByteBuffer.allocate(nonce.length + encrypted.length).put(nonce).put(encrypted).array());
-            // Atomic create-if-absent on the protected volume, including concurrent API processes.
-            Files.createLink(file, staging);
+            if (replace) {
+                Files.move(staging, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } else {
+                // Atomic create-if-absent on the protected volume.
+                Files.createLink(file, staging);
+            }
         } catch (java.nio.file.FileAlreadyExistsException conflict) {
             throw ApiProblemException.conflict("Telegram application credentials are already configured.");
         } catch (IOException | GeneralSecurityException | UnsupportedOperationException unavailable) {
             throw ApiProblemException.conflict("Telegram credential storage is unavailable.");
         } finally {
             Arrays.fill(payload, (byte) 0);
-            Arrays.fill(session, (byte) 0);
             if (staging != null) {
                 try { Files.deleteIfExists(staging); } catch (IOException ignored) { }
             }

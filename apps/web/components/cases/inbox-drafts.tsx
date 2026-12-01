@@ -4,7 +4,7 @@ import { createContext, useContext, useState, useSyncExternalStore, type ReactNo
 import type { InboxSendInput } from "@/lib/services/inbox"
 
 type Draft = {
-  body: string; note: string; files: File[]; noteMode: boolean
+  body: string; note: string; files: File[]; noteMode: boolean; replyToMessageId?: string
   submission?: InboxSendInput; noteKey?: string; sending: boolean
 }
 const empty: Draft = { body: "", note: "", files: [], noteMode: false, sending: false }

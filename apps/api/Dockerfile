@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM eclipse-temurin:25-jdk-noble@sha256:8599ea2d8f71696f00dcdf46213a4b65fa97ceeaa318671fccba6b0af2727792 AS tdlib
+FROM eclipse-temurin:25-jdk-noble@sha256:8599ea2d8f71696f00dcdf46213a4b65fa97ceeaa318671fccba6b0af2727792 AS tdlib-build
 RUN sed -E -i \
     -e 's#^URIs: http://(archive|security)\.ubuntu\.com/ubuntu/?$#URIs: https://azure.archive.ubuntu.com/ubuntu/#' \
     -e 's#^URIs: http://ports\.ubuntu\.com/#URIs: https://ports.ubuntu.com/#' \
@@ -16,6 +16,11 @@ RUN cmake -S /src -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPIL
     && mkdir /out \
     && cp -L /build/libtdjson.so /out/libtdjson.so \
     && cp /src/LICENSE_1_0.txt /out/TDLib-LICENSE
+
+# Only the compiled artifacts. Trusted builds replace this stage with the same output from their cache
+# (infra/staging/tdlib_cache.py); without that named context it compiles from the pinned source.
+FROM scratch AS tdlib
+COPY --from=tdlib-build /out/ /out/
 
 FROM scratch AS maven-cache
 COPY infra/maven-cache-empty/.keep /.keep

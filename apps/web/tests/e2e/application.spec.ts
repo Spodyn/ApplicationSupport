@@ -176,7 +176,7 @@ const caseListItem = {
 }
 const inboundMessage = {
   id: inboundMessageId, kind: "CUSTOMER", body: "Hello from Slack - USI test 1", bodyFormat: "PLAIN_TEXT",
-  inbound: true, deliveryStatus: null, providerCreatedAt: caseListItem.createdAt,
+  inbound: true, deliveryStatus: null, replyable: true, providerCreatedAt: caseListItem.createdAt,
   createdAt: caseListItem.createdAt, editedAt: null, deletedAt: null, authorName: "Customer",
   attachments: [] as Array<{
     id: string
@@ -480,6 +480,7 @@ async function preparePage(page: Page, initiallyAuthenticated = true, options: {
   let read = false
   const supportMessages: Array<Omit<typeof inboundMessage, "deliveryStatus"> & { deliveryStatus: string | null; retryAllowed?: boolean }> = []
   const sends: string[] = []
+  const replyTargets: Array<string | undefined> = []
   const uploads: string[] = []
   const retries: string[] = []
   const historyBefore: Array<string | null> = []
@@ -667,8 +668,9 @@ async function preparePage(page: Page, initiallyAuthenticated = true, options: {
     if (requestUrl.pathname === `/api/v1/cases/${caseId}/messages` && request.method() === "POST") {
       expect(request.headers()["idempotency-key"]).toMatch(/^[0-9a-f-]{36}$/)
       expect(request.headers()["x-xsrf-token"]).toBe("e2e-csrf")
-      const body = request.postDataJSON() as { body: string; attachmentIds?: string[] }
+      const body = request.postDataJSON() as { body: string; attachmentIds?: string[]; replyToMessageId?: string }
       sends.push(body.body)
+      replyTargets.push(body.replyToMessageId)
       if (options.sendGate) await options.sendGate
       const id = `018f0000-0000-7000-8000-00000000020${3 + supportMessages.length}`
       supportMessages.push({
@@ -711,7 +713,7 @@ async function preparePage(page: Page, initiallyAuthenticated = true, options: {
     await route.continue()
   })
 
-  return { externalRequests, sends, uploads, retries, historyBefore, supportMessages }
+  return { externalRequests, sends, replyTargets, uploads, retries, historyBefore, supportMessages }
 }
 
 for (const [kind, warningSeconds] of [["FRT", 225], ["NRT", 450]] as const) {
@@ -1090,6 +1092,57 @@ for (const english of [true, false]) {
   })
 }
 
+test("Settings explains provider setup and links to the source of credentials", async ({ page }) => {
+  await preparePage(page, true, { english: true })
+  await prepareSettingsApi(page)
+  await page.route("**/api/v1/admin/integrations/telegram/availability", (route) =>
+    route.fulfill({ json: { available: true, credentialsConfigured: false } }))
+  await page.goto("/settings")
+  await page.getByRole("tab", { name: "Connection guide", exact: true }).click()
+  const guide = page.getByRole("tabpanel", { name: "Connection guide" })
+  await expect(guide.getByRole("heading", { name: "Slack", exact: true })).toBeVisible()
+  await expect(guide.getByRole("heading", { name: "Microsoft Teams", exact: true })).toBeVisible()
+  await expect(guide.getByRole("heading", { name: "Telegram", exact: true })).toBeVisible()
+  await expect(guide.getByRole("link", { name: "Slack apps" })).toHaveAttribute("href", "https://api.slack.com/apps")
+  await expect(guide.getByRole("link", { name: "Teams Developer Portal" })).toHaveAttribute("href", "https://dev.teams.microsoft.com/")
+  await expect(guide.getByText(/manually enable monitoring for the selected conversation/)).toBeVisible()
+  await expect(guide.getByRole("heading", { name: "Required permissions" })).toHaveCount(3)
+  await expect(guide.getByRole("heading", { name: "Common problems" })).toHaveCount(3)
+  await expect(guide.getByRole("link", { name: "IDs and secret in Microsoft Entra" })).toHaveAttribute("href", "https://entra.microsoft.com/")
+  await page.getByRole("tab", { name: "Integrations", exact: true }).click()
+  await page.getByRole("button", { name: "Add Telegram", exact: true }).click()
+  const credentials = page.getByRole("dialog", { name: "Telegram application credentials" })
+  await expect(credentials.getByRole("link", { name: "Telegram API development tools" })).toHaveAttribute("href", "https://my.telegram.org/apps")
+})
+
+for (const look of ["VIOLET", "PRECISION"] as const) {
+  for (const theme of ["LIGHT", "DARK"] as const) {
+    test(`Message context menu and connection guide stay readable in ${look} ${theme}`, async ({ page }) => {
+      await preparePage(page, true, { english: true })
+      await prepareSettingsApi(page)
+      await page.route("**/api/v1/users/me/appearance-preferences", (route) =>
+        route.fulfill({ json: { look, mode: theme, saved: true } }))
+      await page.goto("/cases")
+      await expect(page.locator("html")).toHaveAttribute("data-look", look.toLowerCase())
+      const conversation = page.getByRole("region", { name: "Conversation Slack Test Customer" })
+      await conversation.getByText("Hello from Slack - USI test 1", { exact: true }).click({ button: "right" })
+      const menu = page.getByRole("menu", { name: "Message actions" })
+      await expect(menu.getByRole("menuitem", { name: "Copy text" })).toBeVisible()
+      await expect(menu).toBeInViewport()
+      expect(await menu.evaluate((element) => {
+        const style = getComputedStyle(element)
+        return style.backgroundColor !== "rgba(0, 0, 0, 0)" && style.backgroundColor !== style.color
+      })).toBe(true)
+      await page.screenshot({ path: `test-results/browser/context-menu-${look}-${theme}.png` })
+      await page.keyboard.press("Escape")
+      await page.goto("/settings")
+      await page.getByRole("tab", { name: "Connection guide", exact: true }).click()
+      await expect(page.getByRole("heading", { name: "Required permissions" }).first()).toBeVisible()
+      await page.screenshot({ path: `test-results/browser/guide-${look}-${theme}.png` })
+    })
+  }
+}
+
 test("Teams onboarding saves team and customer with automatic discovery on, while Slack shows its callback", async ({page}) => {
   await preparePage(page)
   const {writes}=await prepareSettingsApi(page)
@@ -1145,7 +1198,7 @@ test("niezalogowany użytkownik trafia na login i może utworzyć sesję", async
 })
 
 test("real API Case opens, is marked read, claimed, and receives one persisted support reply", async ({ page }) => {
-  const { externalRequests, sends } = await preparePage(page)
+  const { externalRequests, sends, replyTargets } = await preparePage(page)
   await page.goto("/cases")
   const chat = page.locator(`button[data-case-id="${caseId}"]`)
   await expect(chat).toContainText("Hello from Slack - USI test 1")
@@ -1155,10 +1208,16 @@ test("real API Case opens, is marked read, claimed, and receives one persisted s
   await expect(conversation.getByText("Hello from Slack - USI test 1")).toBeVisible()
   await conversation.getByRole("button", { name: "Przejmij" }).click()
   await expect(page.getByRole("complementary", { name: "Szczegóły sprawy" }).locator("[data-case-detail-owner]")).toHaveText("Anna Kowalska")
+  await conversation.getByText("Hello from Slack - USI test 1", { exact: true }).click({ button: "right" })
+  await page.getByRole("menuitem", { name: "Odpowiedz na wiadomość", exact: true }).click()
+  await expect(conversation.getByLabel("Treść odpowiedzi")).toBeFocused()
+  await expect(conversation.locator("[data-quoted-message]")).toContainText("Hello from Slack - USI test 1")
   await conversation.getByLabel("Treść odpowiedzi").fill("USI test reply")
   await conversation.getByRole("button", { name: "Wyślij" }).click()
   await expect(conversation.getByRole("paragraph").filter({hasText:/^USI test reply$/})).toBeVisible()
   expect(sends).toEqual(["USI test reply"])
+  expect(replyTargets).toEqual([inboundMessageId])
+  await expect(conversation.locator("[data-quoted-message]")).toHaveCount(0)
   expect(externalRequests).toEqual([])
 })
 
@@ -1445,6 +1504,7 @@ for (const look of ["VIOLET", "PRECISION"] as const) {
       const integrationId = "018f0000-0000-7000-8000-000000000311"
       let state = "WAIT_LOGIN"
       let created = false
+      let updatedCredentials = false
       const integration = { id: integrationId, provider: "TELEGRAM", displayName: "Telegram", status: "CONFIGURING",
         health: "UNKNOWN", workspaceExternalId: "tdlib-account", workspaceName: "Telegram", secretConfigured: true }
       await page.route("**/api/v1/users/me/appearance-preferences", (route) =>
@@ -1452,7 +1512,13 @@ for (const look of ["VIOLET", "PRECISION"] as const) {
       await page.route("**/api/v1/admin/integrations", (route) => route.fulfill({ json: created ? [integration] : [] }))
       await page.route("**/api/v1/admin/integrations/telegram/availability", (route) =>
         route.fulfill({ json: { available: true, credentialsConfigured: true } }))
+      await page.route("**/api/v1/admin/integrations/telegram/credentials", (route) => {
+        expect(route.request().postDataJSON()).toEqual({ apiId: 2, apiHash: "a".repeat(32) })
+        updatedCredentials = true
+        return route.fulfill({ json: { available: true, credentialsConfigured: true } })
+      })
       await page.route("**/api/v1/admin/integrations/telegram", (route) => {
+        expect(created).toBe(false)
         created = true
         return route.fulfill({ status: 201, json: integration })
       })
@@ -1465,10 +1531,14 @@ for (const look of ["VIOLET", "PRECISION"] as const) {
         state = action === "qr" ? "WAIT_QR" : "READY"
         return route.fulfill({ json: view() })
       })
+      await page.route(`**/api/v1/admin/integrations/${integrationId}/telegram-account/disconnect`, (route) => {
+        state = "WAIT_LOGIN"
+        return route.fulfill({ json: view() })
+      })
 
       await page.goto("/settings")
       await page.getByRole("tab", { name: "Integrations", exact: true }).click()
-      await page.getByRole("button", { name: "Connect Telegram", exact: true }).click()
+      await page.getByRole("button", { name: "Add Telegram", exact: true }).click()
       const dialog = page.getByRole("dialog", { name: "Telegram account" })
       await dialog.getByRole("button", { name: "Connect with QR code" }).click()
       await expect(dialog.getByRole("img", { name: "Telegram sign-in QR code" })).toBeVisible()
@@ -1479,9 +1549,83 @@ for (const look of ["VIOLET", "PRECISION"] as const) {
       await expect(dialog.getByText("Account authorized")).toBeVisible()
       await expect(page.locator("html")).toHaveAttribute("data-look", look.toLowerCase())
       await expect(page.locator("html")).toHaveClass(new RegExp(theme.toLowerCase()))
+      await expect(dialog.getByRole("button", { name: "Change Telegram application credentials" })).toHaveCount(0)
+      await dialog.getByRole("button", { name: "Disconnect Telegram account" }).click()
+      await page.getByRole("alertdialog").getByRole("button", { name: "Confirm" }).click()
+      await dialog.getByRole("button", { name: "Change Telegram application credentials" }).click()
+      const credentials = page.getByRole("dialog", { name: "Telegram application credentials" })
+      await credentials.getByLabel("api_id").fill("2")
+      await credentials.getByLabel("api_hash").fill("a".repeat(32))
+      await credentials.getByRole("button", { name: "Save" }).click()
+      await expect(dialog.getByRole("button", { name: "Connect with QR code" })).toBeVisible()
+      expect(updatedCredentials).toBe(true)
     })
   }
 }
+
+test("Telegram phone authorization waits for the code result and allows resend or restart", async ({ page }) => {
+  await preparePage(page, true, { english: true })
+  await prepareSettingsApi(page)
+  const integrationId = "018f0000-0000-7000-8000-000000000311"
+  const integration = { id: integrationId, provider: "TELEGRAM", displayName: "Telegram", status: "CONFIGURING",
+    health: "UNKNOWN", workspaceExternalId: "tdlib-account", workspaceName: "Telegram", secretConfigured: true }
+  const actions: string[] = []
+  let state = "WAIT_LOGIN"
+  let authorizing = false
+  let authorizationIssue: string | null = null
+  let resendInSeconds: number | null = null
+  const view = () => ({ state, authorizing, authorizationIssue, resendInSeconds,
+    codeDelivery: state === "WAIT_CODE" ? "TELEGRAM" : null, qrUrl: null,
+    connected: false, discovering: false, discoveredAt: null, automaticDiscovery: true })
+  await page.route("**/api/v1/admin/integrations", (route) => route.fulfill({ json: [integration] }))
+  await page.route("**/api/v1/admin/integrations/telegram/availability", (route) =>
+    route.fulfill({ json: { available: true, credentialsConfigured: true } }))
+  const accountPath = `**/api/v1/admin/integrations/${integrationId}/telegram-account`
+  await page.route(accountPath, (route) => route.fulfill({ json: view() }))
+  await page.route(accountPath + "/authorize", (route) => {
+    const { action } = route.request().postDataJSON()
+    actions.push(action)
+    if (action === "phone") {
+      state = "WAIT_CODE"
+      resendInSeconds = 12
+    } else if (action === "code") {
+      authorizing = true
+    } else if (action === "resend") {
+      resendInSeconds = null
+      authorizationIssue = null
+    } else if (action === "restart") {
+      state = "WAIT_LOGIN"
+    }
+    return route.fulfill({ json: view() })
+  })
+
+  await page.goto("/settings")
+  await page.getByRole("tab", { name: "Integrations", exact: true }).click()
+  await page.getByRole("button", { name: "Telegram account", exact: true }).click()
+  const dialog = page.getByRole("dialog", { name: "Telegram account" })
+  const phone = dialog.getByLabel("Phone number in international format")
+  await phone.fill("+9996610000")
+  await dialog.getByRole("button", { name: "Send code", exact: true }).click()
+  await expect(dialog.getByRole("button", { name: "Resend code in 12 s" })).toBeDisabled()
+  await expect(dialog.getByText(/Check the message from Telegram/)).toBeVisible()
+
+  const code = dialog.getByLabel("Telegram login code")
+  await code.fill("12345")
+  await dialog.getByRole("button", { name: "Confirm", exact: true }).click()
+  await expect(dialog.getByText("Waiting for Telegram to respond…")).toBeVisible()
+  await expect(code).toBeVisible()
+  await expect(dialog.getByRole("button", { name: "Start sign-in over" })).toBeDisabled()
+  authorizing = false
+  authorizationIssue = "INVALID_CODE"
+  resendInSeconds = 0
+  await expect(dialog.getByRole("alert")).toContainText("Telegram rejected the code")
+  const resend = dialog.getByRole("button", { name: "Resend code", exact: true })
+  await resend.click()
+  await expect(resend).toBeDisabled()
+  await dialog.getByRole("button", { name: "Start sign-in over" }).click()
+  await expect(phone).toBeVisible()
+  expect(actions).toEqual(["phone", "code", "resend", "restart"])
+})
 
 test("Settings disables Telegram monitoring only for chats selected by the administrator", async ({ page }) => {
   await preparePage(page, true, { english: true })
@@ -1514,9 +1658,9 @@ test("Settings disables Telegram monitoring only for chats selected by the admin
   const confirmation = page.getByRole("alertdialog")
   await expect(confirmation).toContainText("Selected Telegram chats: 1")
   await confirmation.getByRole("button", { name: "Confirm" }).click()
-  await expect(page.getByRole("row", { name: /Customer support/ })).toContainText("Ignored")
+  await expect(page.getByRole("row", { name: /Customer support/ }).locator("[data-channel-state]")).toHaveText("Monitoring disabled")
   await chatSearch.clear()
-  await expect(page.getByRole("row", { name: /Team discussion/ })).toContainText("Monitored")
+  await expect(page.getByRole("row", { name: /Team discussion/ }).locator("[data-channel-state]")).toHaveText("Ready to receive")
   expect(writes).toEqual([{ integrationId, channelIds: [first], monitored: false }])
 })
 
@@ -2065,7 +2209,8 @@ for (const english of [true, false]) {
     await actions.focus();await page.keyboard.press('Enter')
     await page.getByRole('menuitem', {name: english ? 'Copy text' : 'Kopiuj tekst', exact: true}).click()
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Editable provider text')
-    await actions.click()
+    if (english) await message.getByText('Editable provider text', {exact:true}).click({button:'right'})
+    else await actions.click()
     await page.getByRole('menuitem', {name: english ? 'Edit message' : 'Edytuj wiadomość', exact: true}).click()
     const editor = message.getByRole('textbox', {name: english ? 'New message text' : 'Nowa treść wiadomości'})
     await editor.fill('Discard this draft')
@@ -2077,7 +2222,9 @@ for (const english of [true, false]) {
     await expect(message.locator('[data-message-editor]')).toHaveCount(0)
     await expect(message).toContainText('Provider confirmed replacement')
     await expect(message).toContainText(english ? 'Edited' : 'Edytowano')
-    await actions.click();await page.getByRole('menuitem', {name: english ? 'Delete message' : 'Usuń wiadomość', exact: true}).click()
+    if (english) await message.getByText('Provider confirmed replacement', {exact:true}).click({button:'right'})
+    else await actions.click()
+    await page.getByRole('menuitem', {name: english ? 'Delete message' : 'Usuń wiadomość', exact: true}).click()
     let dialog = page.getByRole('dialog')
     await dialog.getByRole('button', {name: english ? 'Cancel' : 'Anuluj', exact: true}).click()
     expect(commands).toHaveLength(1);expect(deletedAt).toBeNull()

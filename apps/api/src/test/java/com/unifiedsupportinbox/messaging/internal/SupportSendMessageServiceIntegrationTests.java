@@ -319,6 +319,70 @@ class SupportSendMessageServiceIntegrationTests {
                 "SELECT count(*) FROM outbox_events WHERE type = 'message.send_requested'", Integer.class)).isZero();
     }
 
+    @Test
+    void slackReplyTargetsTheSelectedMessagesThreadAndHistoryExposesOnlyDeliverableTargets() {
+        UUID owner = createUser("owner-slack-reply");
+        UUID caseId = createCase(owner, "VERIFICATION");
+        UUID selected = createMessage(caseId, "CUSTOMER", "1700000000.000200", "1700000000.000100", null);
+        UUID queued = createMessage(caseId, "SUPPORT", null, "1700000000.000100", "QUEUED");
+        UUID deleted = createMessage(caseId, "CUSTOMER", "1700000000.000300", "1700000000.000100", null);
+        jdbc.update("UPDATE messages SET deleted_at=CURRENT_TIMESTAMP WHERE id=?", deleted);
+
+        assertThat(history.history(caseId, null, 10, owner).items())
+                .filteredOn(MessageHistoryService.MessageHistoryItem::replyable)
+                .extracting(MessageHistoryService.MessageHistoryItem::id).containsExactly(selected);
+        var sent = service.send(caseId, owner, "slack-reply", "Threaded answer", null, List.of(), selected, "corr-reply");
+        UUID reply = UUID.fromString(sent.body().get("messageId").asText());
+        assertThat(jdbc.queryForObject("SELECT external_thread_key FROM messages WHERE id=?", String.class, reply))
+                .isEqualTo("1700000000.000100");
+
+        UUID otherCase = createCase(owner, "VERIFICATION");
+        for (UUID rejected : List.of(queued, deleted, UUID.randomUUID())) {
+            assertThatThrownBy(() -> service.send(caseId, owner, "rejected-" + rejected, "No", null, List.of(), rejected, "corr"))
+                    .isInstanceOfSatisfying(ApiProblemException.class,
+                            problem -> assertThat(problem.status()).isEqualTo(HttpStatus.BAD_REQUEST));
+        }
+        assertThatThrownBy(() -> service.send(otherCase, owner, "cross-case", "No", null, List.of(), selected, "corr"))
+                .isInstanceOf(ApiProblemException.class);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM messages WHERE case_id=?", Integer.class, otherCase)).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"standardChannel", "groupChat"})
+    void teamsReplyPersistsTheQuotedActivityAndTheThreadItBelongsTo(String context) {
+        UUID owner = createUser("owner-teams-reply");
+        UUID caseId = createCase(owner, "VERIFICATION");
+        jdbc.update("UPDATE integrations SET provider='TEAMS' WHERE id=(SELECT integration_id FROM cases WHERE id=?)", caseId);
+        jdbc.update("""
+                UPDATE channels SET metadata_json=jsonb_build_object('teamsContextType', ?::text)
+                WHERE id=(SELECT channel_id FROM cases WHERE id=?)
+                """, context, caseId);
+        jdbc.update("UPDATE cases SET provider='TEAMS', external_thread_key=NULL WHERE id=?", caseId);
+        UUID selected = createMessage(caseId, "CUSTOMER", "1772050244572",
+                context.equals("groupChat") ? null : "1772050244000", null);
+
+        var sent = service.send(caseId, owner, "teams-reply", "Quoted answer", null, List.of(), selected, "corr-reply");
+        UUID reply = UUID.fromString(sent.body().get("messageId").asText());
+
+        assertThat(jdbc.queryForObject("SELECT provider_message_ref FROM message_reply_targets WHERE message_id=?",
+                String.class, reply)).isEqualTo("1772050244572");
+        assertThat(jdbc.queryForObject("SELECT external_thread_key FROM messages WHERE id=?", String.class, reply))
+                .isEqualTo(context.equals("groupChat") ? null : "1772050244000");
+    }
+
+    private UUID createMessage(UUID caseId, String kind, String externalId, String thread, String delivery) {
+        boolean inbound = kind.equals("CUSTOMER");
+        return jdbc.queryForObject("""
+                INSERT INTO messages (case_id, external_message_id, external_thread_key, kind, author_user_id,
+                    author_external_id, author_name, body, body_format, inbound, delivery_status, correlation_id,
+                    provider_created_at)
+                VALUES (?, ?, ?, ?, (SELECT CASE WHEN ? THEN NULL ELSE owner_user_id END FROM cases WHERE id = ?),
+                    ?, 'Author', 'Body', 'PLAIN_TEXT', ?, ?, 'synthetic', CURRENT_TIMESTAMP)
+                RETURNING id
+                """, UUID.class, caseId, externalId, thread, kind, inbound, caseId,
+                inbound ? "customer" : null, inbound, delivery);
+    }
+
     private UUID createAttachment(UUID caseId, String scanStatus, long sizeBytes) {
         UUID id = UUID.randomUUID();
         jdbc.update("""

@@ -3,6 +3,7 @@
 import { CallbackAddress, ProviderConnectionStatus } from "./provider-connection-status"
 import { useProviderSetup, useTelegramAccountAvailability } from "@/lib/services/queries"
 import { TelegramAccountDialog } from "./telegram-account-dialog"
+import { IntegrationGuide, ProviderSetupLinks } from "./integration-guide"
 import { IntegrationResyncPanel } from "./integration-resync-panel"
 import { TeamsConversationModeControl } from "./teams-conversation-mode"
 
@@ -13,6 +14,7 @@ import { LanguageSelector, useT } from "@/lib/i18n/provider"
 import { useState, type ReactNode } from "react"
 import {
   BellRing,
+  BookOpen,
   Building2,
   CalendarClock,
   CheckCircle2,
@@ -128,8 +130,9 @@ export function AdministrationSettingsPage({ initialTab = "general" }: { initial
       label: "Połączenia",
       entries: [
         { value: "integrations", label: "Integracje", icon: PlugZap, attention: unavailableIntegrations.length ? t("Nie wszystkie integracje są włączone") : undefined, content: section((data) => <IntegrationsPanel data={data.integrations} customers={data.customers} actions={actions} />) },
-        { value: "channels", label: "Kanały", icon: Radio, content: section((data) => <ChannelsPanel data={data.channels} customers={data.customers} actions={actions} />) },
+        { value: "channels", label: "Kanały", icon: Radio, content: section((data) => <ChannelsPanel data={data.channels} integrations={data.integrations} customers={data.customers} actions={actions} />) },
         { value: "customers", label: "Klienci", icon: Building2, content: section((data) => <CustomersPanel data={data.customers} actions={actions} />) },
+        { value: "guide", label: "Instrukcja połączeń", icon: BookOpen, content: <IntegrationGuide /> },
       ],
     },
     {
@@ -419,9 +422,9 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
       await actions.provisionTelegramCredentials.mutateAsync({ apiId, apiHash })
       setTelegramCredentialsOpen(false)
       setTelegramApiId("")
-      await connectTelegram()
-    } catch {
-      notify.error(t("Nie udało się zapisać danych aplikacji Telegram."))
+      if (!telegramId) await connectTelegram()
+    } catch (error) {
+      notify.error(t("Nie udało się zapisać danych aplikacji Telegram."), getErrorMessage(error))
     } finally {
       actions.provisionTelegramCredentials.reset()
     }
@@ -439,7 +442,7 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
               if (telegramAvailability.data?.credentialsConfigured) void connectTelegram()
               else setTelegramCredentialsOpen(true)
             }}>
-            <Plus /> {t("Połącz Telegram")}
+            <Plus /> {t("Dodaj Telegram")}
           </Button>
         )}
         <Button size="sm" variant="outline" disabled={data.some((i) => i.platform === "teams")} onClick={() => openConfiguration(undefined, "teams")}><Plus /> {t("Dodaj Teams")}</Button>
@@ -522,6 +525,7 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
           <DialogHeader><DialogTitle>{configured?.platform === "teams" ? configured.id ? t("Konfiguruj Teams") : t("Dodaj Teams") : configured?.id ? t("Konfiguruj Slack") : t("Dodaj Slack")}</DialogTitle><DialogDescription>{t("Połączenie korzysta z poświadczeń zapisanych wyłącznie w magazynie serwera.")}</DialogDescription></DialogHeader>
           <div className="grid gap-4">
             <CallbackAddress value={runtime.data?.find((r) => r.platform === configured?.platform)?.callbackUrl} />
+            <ProviderSetupLinks provider={configured?.platform === "teams" ? "teams" : "slack"} />
             <Field label={t("Nazwa połączenia")}><Input value={displayName} onChange={(event) => setDisplayName(event.target.value)} /></Field>
             {configured?.platform === "teams" ? <>
               <Field label={t("Link do zespołu Teams lub Team ID")} hint={t("W Teams wybierz zespół → Więcej opcji → Pobierz link do zespołu. Z linku odczytamy groupId.")}><Input value={teamInput} onChange={(event) => setTeamInput(event.target.value)} /></Field>
@@ -578,20 +582,24 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
             <DialogTitle>{t("Dane aplikacji Telegram")}</DialogTitle>
             <DialogDescription>{t("Wpisz api_id i api_hash utworzone w API development tools na my.telegram.org.")}</DialogDescription>
           </DialogHeader>
+          <ProviderSetupLinks provider="telegram" />
           <form className="space-y-3" onSubmit={(event) => {
             event.preventDefault()
             void saveTelegramCredentials()
           }}>
-            <Field label="api_id"><Input inputMode="numeric" value={telegramApiId}
+            <Field label="api_id" hint={t("Liczba z pola App api_id na https://my.telegram.org/apps.")}><Input inputMode="numeric" value={telegramApiId}
               autoComplete="off" onChange={(event) => setTelegramApiId(event.target.value)} /></Field>
-            <Field label="api_hash"><Input type="password" value={telegramApiHash} autoComplete="off"
+            <Field label="api_hash" hint={t("Wartość App api_hash z https://my.telegram.org/apps. Traktuj ją jak hasło.")}><Input type="password" value={telegramApiHash} autoComplete="off"
               onChange={(event) => setTelegramApiHash(event.target.value)} /></Field>
             <Button type="submit" disabled={!/^[1-9][0-9]{0,9}$/.test(telegramApiId) || !/^[0-9a-f]{32}$/i.test(telegramApiHash.trim())
               || actions.provisionTelegramCredentials.isPending}>{t("Zapisz")}</Button>
           </form>
         </DialogContent>
       </Dialog>
-      {telegramId && <TelegramAccountDialog integrationId={telegramId} close={() => setTelegramId(undefined)} />}
+      {telegramId && !telegramCredentialsOpen && (
+        <TelegramAccountDialog integrationId={telegramId} close={() => setTelegramId(undefined)}
+          editCredentials={() => setTelegramCredentialsOpen(true)} />
+      )}
     </SettingsSection>
   )
 }
@@ -632,8 +640,23 @@ const telegramChatTypes: Record<string, string> = {
   forum: "Forum Telegrama",
 }
 
-function ChannelsPanel({ data, customers, actions }: { data: ManagedChannel[]; customers: ManagedCustomer[]; actions: SettingsActions }) {
+function ChannelsPanel({ data, integrations, customers, actions }: { data: ManagedChannel[]; integrations: ManagedIntegration[]; customers: ManagedCustomer[]; actions: SettingsActions }) {
   const t = useT()
+  /** A Telegram conversation receives only when every prerequisite holds, so name the first missing one. */
+  const channelState = (channel: ManagedChannel) => {
+    if (!channel.active) return { ready: false, label: t("Nieaktywny") }
+    if (channel.platform === "telegram") {
+      if (!channel.customerId) return { ready: false, label: t("Brak przypisanego klienta") }
+      if (channel.ignored) return { ready: false, label: t("Monitoring wyłączony") }
+      const connection = integrations.find((item) => item.id === channel.integrationId)
+      return connection && connection.status !== "enabled"
+        ? { ready: false, label: t("Połączenie nie jest włączone") }
+        : { ready: true, label: t("Gotowe do odbioru") }
+    }
+    if (channel.ignored) return { ready: false, label: t("Ignorowany") }
+    if (!channel.customerId && channel.platform !== "slack") return { ready: false, label: t("Nieprzypisany") }
+    return { ready: true, label: t("Monitorowany") }
+  }
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [chatSearch, setChatSearch] = useState("")
   const [chatFilter, setChatFilter] = useState("all")
@@ -717,7 +740,7 @@ function ChannelsPanel({ data, customers, actions }: { data: ManagedChannel[]; c
                 <TableCell><div className="flex items-center gap-2"><PlatformMark channel={channel.platform} /> <span className="text-xs">{channelLabels[channel.platform]}</span></div></TableCell>
                 <TableCell className="font-medium">{channel.channelName}{channel.telegramChatType && telegramChatTypes[channel.telegramChatType] && <> · {t(telegramChatTypes[channel.telegramChatType])}</>} · {channel.active ? t("Aktywny") : t("Nieaktywny")}</TableCell>
                 <TableCell><Select value={channel.customerId ?? "__unmapped__"} onValueChange={(value) => void configure(channel, value === "__unmapped__" ? undefined : String(value), channel.ignored)}><SelectTrigger className="w-52" aria-label={`${t("Klient")}: ${channel.channelName}`}><SelectValue>{channel.customerId ? (customers.find((customer) => customer.id === channel.customerId)?.name || channel.customer || t("Klient")) : t("Nie przypisano")}</SelectValue></SelectTrigger><SelectContent><SelectItem value="__unmapped__">{t("Nie przypisano")}</SelectItem>{customers.filter((customer) => customer.active).map((customer) => <SelectItem key={customer.id} value={customer.id}>{customer.name}</SelectItem>)}</SelectContent></Select></TableCell>
-                <TableCell><div className="flex items-center gap-2"><Switch checked={!channel.ignored} onCheckedChange={(checked) => void configure(channel, channel.customerId, !checked)} aria-label={`${channel.channelName}: monitoring`} /><span className={`text-xs ${channel.ignored || !channel.customerId && channel.platform !== "slack" ? "text-[var(--usi-rkt)]" : "text-[var(--usi-okt)]"}`}>{!channel.active ? t("Nieaktywny") : channel.ignored ? t("Ignorowany") : !channel.customerId && channel.platform !== "slack" ? t("Nieprzypisany") : t("Monitorowany")}</span></div></TableCell>
+                <TableCell><div className="flex items-center gap-2"><Switch checked={!channel.ignored} onCheckedChange={(checked) => void configure(channel, channel.customerId, !checked)} aria-label={`${channel.channelName}: monitoring`} /><span data-channel-state className={`text-xs ${channelState(channel).ready ? "text-[var(--usi-okt)]" : "text-[var(--usi-rkt)]"}`}>{channelState(channel).label}</span></div></TableCell>
                 <TableCell className="text-xs">{channel.platform === "teams" && channel.effectiveConversationMode !== undefined ? <TeamsConversationModeControl id={channel.id} selection={channel.conversationSelection ?? "INHERIT"} effective={channel.effectiveConversationMode ?? "THREAD_BASED"} pending={actions.setTeamsConversationMode.isPending} onChange={(mode) => {
                   void actions.setTeamsConversationMode.mutateAsync({ channelId: channel.id, mode, revision: channel.conversationRevision ?? 0 }).catch((error) => notify.error(t("Nie udało się zapisać trybu konwersacji."), getErrorMessage(error)))
                 }} /> : channel.platform === "telegram" ? <Select value={channel.groupingStrategy} onValueChange={(value) => { if (channel.customerId) void actions.configureChannel.mutateAsync({ id: channel.id, customerId: channel.customerId, ignored: channel.ignored, groupingStrategy: value as ChannelGroupingStrategy }).catch((error) => notify.error(t("Nie udało się zapisać grupowania"), getErrorMessage(error))) }}><SelectTrigger aria-label={t("{{value0}}: grupowanie", { value0: channel.channelName })}><SelectValue /></SelectTrigger><SelectContent><SelectItem value="TELEGRAM_TOPIC">{t("Temat forum")}</SelectItem><SelectItem value="TELEGRAM_CHAT_ACTIVE_CASE">{t("Aktywny case na czat")}</SelectItem></SelectContent></Select> : channel.groupingStrategy === "SLACK_ROOT_THREAD" ? t("Root + wątek") : channel.groupingStrategy}</TableCell>

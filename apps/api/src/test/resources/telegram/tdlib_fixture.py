@@ -37,7 +37,13 @@ def consume_events():
             updates = json.loads(pending.read_text(encoding="utf-8"))
             pending.unlink()
             for update in updates:
-                emit(**update)
+                if update["kind"] == "finishCode":
+                    reply = session / "pending-code"
+                    emit("ok", **{"@extra": reply.read_text(encoding="ascii")})
+                    reply.unlink()
+                    authorization("authorizationStateWaitPassword")
+                else:
+                    emit(**update)
 
 
 def ready():
@@ -53,6 +59,7 @@ for line in sys.stdin:
     extra = {"@extra": request["@extra"]}
     if name == "setTdlibParameters":
         file_directory = Path(request["files_directory"])
+        (session / "application-id").write_text(str(request["api_id"]), encoding="ascii")
         assert request["use_test_dc"]
         for flag in ("use_message_database", "use_chat_info_database", "use_file_database", "use_secret_chats"):
             assert request[flag] is False
@@ -65,6 +72,23 @@ for line in sys.stdin:
         emit("ok", **extra)
         authorization("authorizationStateWaitOtherDeviceConfirmation", link="tg://login?token=synthetic-fixture")
         authorization("authorizationStateWaitPassword")
+    elif name == "setAuthenticationPhoneNumber":
+        emit("ok", **extra)
+        authorization("authorizationStateWaitCode", code_info={
+            "type": {"@type": "authenticationCodeTypeTelegramMessage", "length": 5},
+            "next_type": {"@type": "authenticationCodeTypeSms", "length": 5}, "timeout": 0,
+        })
+    elif name == "checkAuthenticationCode":
+        # A controlled test event releases the pending reply without a timing dependency.
+        if request["code"] == "12345":
+            (session / "pending-code").write_text(extra["@extra"], encoding="ascii")
+        else:
+            emit("error", code=400, message="PHONE_CODE_INVALID", **extra)
+    elif name == "resendAuthenticationCode":
+        emit("ok", **extra)
+        authorization("authorizationStateWaitCode", code_info={
+            "type": {"@type": "authenticationCodeTypeSms", "length": 5},
+        })
     elif name == "checkAuthenticationPassword":
         assert request["password"] == "synthetic-passphrase"
         (session / "authorized").touch()
@@ -90,7 +114,12 @@ for line in sys.stdin:
         ids = [700] if request["chat_list"]["@type"] == "chatListMain" else []
         emit("chats", total_count=len(ids), chat_ids=ids, **extra)
     elif name == "getMessage":
-        if request["message_id"] == 504:
+        if request["message_id"] == 202:
+            emit("message", id=202, chat_id=700, date=1700000000, edit_date=1700000001, is_outgoing=True,
+                 content={"@type": "messageDocument", "caption": {"text": "Caption changed in Telegram"},
+                          "document": {"file_name": "outgoing.txt", "mime_type": "text/plain",
+                                       "document": {"id": 802, "remote": {"unique_id": "synthetic-own-file"}}}}, **extra)
+        elif request["message_id"] == 504:
             emit("message", **document, **extra)
         else:
             emit("error", code=404, **extra)
@@ -104,18 +133,38 @@ for line in sys.stdin:
         (file_directory / "sample.txt").unlink(missing_ok=True)
         emit("ok", **extra)
     elif name == "sendMessage":
+        content = request["input_message_content"]
+        if content["@type"] == "inputMessageDocument":
+            assert Path(content["document"]["document"]["path"]).read_bytes() == b"synthetic outbound"
         counter += 1
         pending = {"chat_id": request["chat_id"], "id": counter, "is_outgoing": True}
         emit("message", sending_state={"@type": "messageSendingStatePending"}, **pending, **extra)
         emit("updateMessageSendSucceeded", old_message_id=counter, message={**pending, "id": counter + 100})
     elif name == "logOut":
+        reject = session / "reject-logout"
+        if reject.exists():
+            reject.unlink()
+            emit("error", code=429, **extra)
+            continue
         (session / "authorized").unlink(missing_ok=True)
         emit("ok", **extra)
         authorization("authorizationStateClosed")
         break
     elif name == "getMessageProperties":
         emit("messageProperties", can_be_edited=True, can_be_deleted_for_all_users=True, **extra)
-    elif name in ("deleteMessages", "editMessageText"):
+    elif name == "editMessageText":
+        assert request["chat_id"] == 700 and request["message_id"] == 201
+        assert request["input_message_content"]["text"]["text"] == "Edited synthetic text"
+        emit("ok", **extra)
+    elif name == "getOption":
+        assert request["name"] == "message_caption_length_max"
+        emit("optionValueInteger", value=1024, **extra)
+    elif name == "editMessageCaption":
+        assert request["chat_id"] == 700 and request["message_id"] == 202
+        assert request["caption"]["text"] == "Edited synthetic caption"
+        emit("ok", **extra)
+    elif name == "deleteMessages":
+        assert request["chat_id"] == 700 and request["message_ids"] in ([201], [202]) and request["revoke"]
         emit("ok", **extra)
     else:
         emit("error", code=400, **extra)

@@ -16,7 +16,11 @@ for name in api web minio mc; do
       file=apps/api/Dockerfile
       if [ -n "${USI_MAVEN_BUILD_CONTEXT:-}" ]; then
         test -d "$USI_MAVEN_BUILD_CONTEXT/repository"
-        build_options=(--build-context "maven-cache=$USI_MAVEN_BUILD_CONTEXT" --build-arg USI_MAVEN_OFFLINE=true)
+        build_options+=(--build-context "maven-cache=$USI_MAVEN_BUILD_CONTEXT" --build-arg USI_MAVEN_OFFLINE=true)
+      fi
+      if [ -n "${USI_TDLIB_BUILD_CONTEXT:-}" ]; then
+        python3 infra/staging/tdlib_cache.py ensure "$USI_TDLIB_BUILD_CONTEXT"
+        build_options+=(--build-context "tdlib=$USI_TDLIB_BUILD_CONTEXT")
       fi
       ;;
     web) file=apps/web/Dockerfile ;;

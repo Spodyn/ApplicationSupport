@@ -2486,7 +2486,8 @@
         "scripts/tests/test_maven_container_cache.py",
         "apps/web/tests/fullstack/workflows.spec.ts",
         "scripts/tests/fullstack_suite.test.mjs",
-        "scripts/tests/test_ubuntu_container_archive.py"
+        "scripts/tests/test_ubuntu_container_archive.py",
+        "scripts/tests/test_tdlib_cache.py"
       ],
       "gap": "Unattended merging stays disabled; production approval and branch-deletion retention remain protected",
       "sources": [
@@ -2593,6 +2594,13 @@
           "layer": "configuration",
           "ci": "configuration",
           "kind": "suite"
+        },
+        {
+          "source": "scripts/tests/test_tdlib_cache.py",
+          "identifier": "scripts/tests/test_tdlib_cache.py",
+          "kind": "suite",
+          "layer": "configuration",
+          "ci": "configuration"
         }
       ],
       "verification": {
@@ -2609,7 +2617,7 @@
       "feature": "Teams/Telegram supported boundaries",
       "status": "PARTIALLY_IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "Frozen supported types and synthetic delivery contracts; Telegram excludes unapproved payloads before durable storage and rechecks authorization when draining queues",
+      "expected": "Frozen supported types and synthetic delivery contracts; Telegram excludes unapproved payloads before durable storage, rechecks authorization when draining queues, preserves the monitoring window after reconnect, keeps a pending sign-in alive, supports resend and restart, audits authorization and revocation, and allows credential replacement after disconnect",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/ProviderAttachmentGatewayContractTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackProviderAttachmentGatewayTests.java",
@@ -3268,7 +3276,7 @@
       "feature": "Admin Slack/Teams connection setup and channel discovery",
       "status": "PARTIALLY_IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "Per-instance server secrets/callbacks; selected Teams team checked before persistence; durable paginated discovery; first-message retry; mapping/monitoring preservation; protected team-only RSC package",
+      "expected": "Per-instance server secrets/callbacks; selected Teams team checked before persistence; durable paginated discovery; first-message retry; mapping/monitoring preservation; protected team-only RSC package; provider setup guides and credential links in Settings",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/ConnectionOnboardingIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/TeamIdentifierTests.java",
@@ -3534,7 +3542,7 @@
     {
       "id": "MESSAGE_MUTATIONS",
       "status": "IMPLEMENTED",
-      "expected": "Author-only durable provider-confirmed Slack/Teams edits/deletes, safe retry and callback races, retained history, accurate attachment/target limitations, localized controls and realtime without workflow/SLA changes.",
+      "expected": "Author-only durable provider-confirmed edits/deletes, single Telegram document captions and revocation for confirmed targets, safe retry and callback races, retained history, accurate attachment/target limitations, provider-delivered replies to a selected message offered only for server-marked targets, reconciliation of own Telegram changes, localized context menu and keyboard-accessible controls without workflow/SLA changes.",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/messaging/internal/MessageMutationIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackMutationHttpTests.java",
@@ -3545,7 +3553,11 @@
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/teams/internal/TeamsMutationCapabilityTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/teams/internal/TeamsInboxIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackFilteringInboundIntegrationTests.java",
-        "apps/web/tests/e2e/application.spec.ts"
+        "apps/web/tests/e2e/application.spec.ts",
+        "apps/api/src/test/java/com/unifiedsupportinbox/messaging/internal/SupportSendMessageServiceIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/provider/teams/internal/TeamsConnectorClientTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/provider/teams/internal/TeamsMessageDeliveryProviderTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/provider/telegram/internal/TdlibAccountIntegrationTests.java"
       ],
       "gap": "Real Slack and Teams tenant mutation validation NOT RUN; no live credentials used. Missing Teams target IDs and multi-resource complete deletion are intentionally unavailable; uncertain outcomes need provider confirmation.",
       "sources": [
@@ -3636,6 +3648,34 @@
           "identifier": "apps/web/tests/e2e/application.spec.ts",
           "layer": "browser",
           "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/messaging/internal/SupportSendMessageServiceIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/messaging/internal/SupportSendMessageServiceIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/teams/internal/TeamsConnectorClientTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/provider/teams/internal/TeamsConnectorClientTests.java",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/teams/internal/TeamsMessageDeliveryProviderTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/provider/teams/internal/TeamsMessageDeliveryProviderTests.java",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/telegram/internal/TdlibAccountIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/provider/telegram/internal/TdlibAccountIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
           "kind": "suite"
         }
       ],
