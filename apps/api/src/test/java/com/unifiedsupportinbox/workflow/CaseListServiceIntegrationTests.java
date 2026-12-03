@@ -80,7 +80,7 @@ class CaseListServiceIntegrationTests {
         assertThat(firstPage.items().getFirst().unreadForCurrentUser()).isTrue();
         assertThat(firstPage.items().getFirst().lastMessageAuthor()).isEqualTo("Customer");
         assertThat(firstPage.items().getFirst().lastMessageAt()).isNotNull();
-        assertThat(firstPage.quickViewCounts()).isEqualTo(new CaseListService.QuickViewCounts(2, 0, 0, 2));
+        assertThat(firstPage.quickViewCounts()).isEqualTo(new CaseListService.QuickViewCounts(2, 0, 0, 2, 2));
         assertThat(firstPage.nextCursor()).isNotBlank();
 
         var secondPage = cases.list(agent, firstPage.nextCursor(), 1, CaseListView.ACTIVE, filter);
@@ -171,7 +171,7 @@ class CaseListServiceIntegrationTests {
                 .extracting(CaseListService.CaseListItem::id).containsExactly(active);
         assertThat(context.getBean(CaseDetailService.class).detail(resolved, agent).sla().state()).isEqualTo("BREACHED");
         var shared = new CaseListFilter(false, false, false, false, null, null, null, null, null, null, marker);
-        var expected = new CaseListService.QuickViewCounts(2, 0, 1, 4);
+        var expected = new CaseListService.QuickViewCounts(2, 0, 1, 4, 0);
         var sla = cases.list(agent, null, 1, CaseListView.ACTIVE, shared, CaseListService.QuickView.SLA);
         assertThat(sla.items()).extracting(CaseListService.CaseListItem::id).containsExactly(active);
         assertThat(sla.quickViewCounts()).isEqualTo(expected);
@@ -209,7 +209,7 @@ class CaseListServiceIntegrationTests {
         var unassigned = cases.list(agent, null, 10, CaseListView.ACTIVE, simplified, CaseListService.QuickView.UNASSIGNED);
         assertThat(unassigned.items()).extracting(CaseListService.CaseListItem::id).containsExactlyInAnyOrder(fresh, partial);
         assertThat(unassigned.items()).extracting(CaseListService.CaseListItem::workflowStatus).containsOnly(CaseWorkflowStatus.NEW);
-        assertThat(unassigned.quickViewCounts()).isEqualTo(new CaseListService.QuickViewCounts(2, 1, 0, 6));
+        assertThat(unassigned.quickViewCounts()).isEqualTo(new CaseListService.QuickViewCounts(2, 1, 0, 6, 0));
         var archive = new CaseListFilter(false, false, false, false, null, CaseListFilter.StatusScope.TERMINAL,
                 null, null, null, null, marker, CaseWorkflowStatus.RESOLVED, true);
         var archived = cases.list(agent, null, 10, CaseListView.ACTIVE, archive, CaseListService.QuickView.ALL);
@@ -366,16 +366,81 @@ class CaseListServiceIntegrationTests {
         var teams = new CaseListFilter(false, false, true, false, null, null, null, null, "TEAMS", null, marker);
         var first = cases.list(agent, null, 1, CaseListView.ACTIVE, teams);
         assertThat(first.items()).extracting(CaseListService.CaseListItem::id).containsExactly(teamsSecond);
-        assertThat(first.quickViewCounts()).isEqualTo(new CaseListService.QuickViewCounts(2, 0, 0, 2));
+        assertThat(first.quickViewCounts()).isEqualTo(new CaseListService.QuickViewCounts(2, 0, 0, 2, 2));
         var next = cases.list(agent, first.nextCursor(), 1, CaseListView.ACTIVE, teams);
         assertThat(next.items()).extracting(CaseListService.CaseListItem::id).containsExactly(teamsFirst);
         assertThat(next.quickViewCounts()).isEqualTo(first.quickViewCounts());
         assertThat(next.nextCursor()).isNull();
         var slackFilter = new CaseListFilter(false, false, true, false, null, null, null, null, "SLACK", null, marker);
         assertThat(cases.list(agent, null, 1, CaseListView.ACTIVE, slackFilter).quickViewCounts())
-                .isEqualTo(new CaseListService.QuickViewCounts(1, 0, 0, 1));
+                .isEqualTo(new CaseListService.QuickViewCounts(1, 0, 0, 1, 1));
         assertThatThrownBy(() -> cases.list(agent, first.nextCursor(), 1, CaseListView.ACTIVE, slackFilter))
                 .hasMessageContaining("cursor");
+    }
+
+    @Test
+    void searchFindsOwnSnoozedCasesMessageBodiesAndInternalNotesCaseInsensitively() {
+        UUID agent = user(true);
+        String marker = "qa-search-" + UUID.randomUUID();
+        UUID snoozed = caseId(marker + "-snoozed");
+        UUID bodyHit = caseId("unrelated-" + UUID.randomUUID());
+        UUID noteHit = caseId("unrelated-" + UUID.randomUUID());
+        UUID miss = caseId("unrelated-" + UUID.randomUUID());
+        message(snoozed, "snoozed conversation");
+        message(bodyHit, "Customer reports ERROR-" + marker + " on checkout");
+        message(miss, "nothing to see");
+        jdbc.update("INSERT INTO case_snoozes (case_id, user_id, until_at) VALUES (?, ?, CURRENT_TIMESTAMP + INTERVAL '1 day')",
+                snoozed, agent);
+        jdbc.update("INSERT INTO case_internal_notes (case_id, author_user_id, author_name, body) VALUES (?, ?, 'Agent', ?)",
+                noteHit, agent, "Internal hint: " + marker.toUpperCase(java.util.Locale.ROOT));
+
+        var withoutSearch = cases.list(agent, null, 50, CaseListView.ACTIVE, CaseListFilter.empty());
+        assertThat(withoutSearch.items()).extracting(CaseListService.CaseListItem::id).doesNotContain(snoozed);
+
+        var result = cases.list(agent, null, 50, CaseListView.ACTIVE,
+                new CaseListFilter(false, false, false, false, null, null, null, null, null, null, marker.substring(0, 20)));
+        assertThat(result.items()).extracting(CaseListService.CaseListItem::id)
+                .containsExactlyInAnyOrder(snoozed, bodyHit, noteHit);
+        var snoozedItem = result.items().stream().filter(item -> item.id().equals(snoozed)).findFirst().orElseThrow();
+        assertThat(snoozedItem.snoozedUntil()).isNotNull();
+        assertThat(snoozedItem.searchMatch()).isNull();
+        assertThat(result.items().stream().filter(item -> item.id().equals(bodyHit)).findFirst().orElseThrow().searchMatch())
+                .contains("ERROR-" + marker);
+        assertThat(result.items().stream().filter(item -> item.id().equals(noteHit)).findFirst().orElseThrow().searchMatch())
+                .startsWith("Internal hint");
+
+        var paged = cases.list(agent, null, 1, CaseListView.ACTIVE,
+                new CaseListFilter(false, false, false, false, null, null, null, null, null, null, marker.substring(0, 20)));
+        var replay = cases.list(agent, paged.nextCursor(), 1, CaseListView.ACTIVE,
+                new CaseListFilter(false, false, false, false, null, null, null, null, null, null, marker.substring(0, 20)));
+        assertThat(replay.items()).hasSize(1).extracting(CaseListService.CaseListItem::id).doesNotContainAnyElementsOf(
+                paged.items().stream().map(CaseListService.CaseListItem::id).toList());
+    }
+
+    @Test
+    void unreadNewWorkPrecedesOtherActiveWorkAndLatestMessageOrdersTheBucket() {
+        UUID agent = user(true);
+        String marker = "qa-order-" + UUID.randomUUID();
+        UUID readNew = caseId(marker + "-read-new");
+        UUID unreadOld = caseId(marker + "-unread-old");
+        UUID unreadNew = caseId(marker + "-unread-new");
+        message(readNew, "read");
+        message(unreadOld, "older unread");
+        message(unreadNew, "newer unread");
+        UUID lastRead = jdbc.queryForObject("SELECT id FROM messages WHERE case_id = ?", UUID.class, readNew);
+        jdbc.update("INSERT INTO case_read_states (user_id, case_id, last_read_message_id, last_read_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP)",
+                agent, readNew, lastRead);
+        // A workflow action bumps activity without a new message; it must not reorder the inbox.
+        jdbc.update("UPDATE cases SET last_activity_at = CURRENT_TIMESTAMP + INTERVAL '1 hour' WHERE id = ?", unreadOld);
+        var filter = new CaseListFilter(false, false, false, false, null, null, null, null, null, null, marker);
+
+        var page = cases.list(agent, null, 10, CaseListView.ACTIVE, filter);
+
+        assertThat(page.items()).extracting(CaseListService.CaseListItem::id).containsExactly(unreadNew, unreadOld, readNew);
+        assertThat(page.quickViewCounts().unread()).isEqualTo(2);
+        var first = cases.list(agent, null, 1, CaseListView.ACTIVE, filter);
+        var second = cases.list(agent, first.nextCursor(), 1, CaseListView.ACTIVE, filter);
+        assertThat(second.items()).extracting(CaseListService.CaseListItem::id).containsExactly(unreadOld);
     }
 
     private static UUID user(boolean active) {

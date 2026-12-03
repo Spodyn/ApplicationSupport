@@ -139,19 +139,32 @@ class SupportSendMessageServiceIntegrationTests {
         assertThat(note.deliveryStatus()).isNull();
         assertThat(note.attachments()).isEmpty();
 
-        assertThatThrownBy(() -> notes.add(caseId, viewer, "unowned", "Denied", "corr-denied"))
-                .isInstanceOf(ApiProblemException.class);
+        // DEC-NOTE-ANY-VIEWER-001: any eligible viewer may leave a note without claiming the Case.
+        assertThat(notes.add(caseId, viewer, "not-owner", "Hint from a colleague", "corr-viewer").status()).isEqualTo(201);
         jdbc.update("UPDATE users SET role = 'ADMIN' WHERE id = ?", viewer);
-        assertThatThrownBy(() -> notes.add(caseId, viewer, "admin-not-owner", "Denied", "corr-admin"))
-                .isInstanceOf(ApiProblemException.class);
-        assertThat(history.history(caseId, null, 10, viewer, true).items()).hasSize(1);
+        assertThat(notes.add(caseId, viewer, "admin-not-owner", "Admin hint", "corr-admin").status()).isEqualTo(201);
+        assertThat(jdbc.queryForObject("SELECT owner_user_id FROM cases WHERE id = ?", UUID.class, caseId)).isEqualTo(owner);
+        assertThat(history.history(caseId, null, 10, viewer, true).items()).hasSize(3);
         jdbc.update("UPDATE users SET active = FALSE WHERE id = ?", viewer);
+        assertThatThrownBy(() -> notes.add(caseId, viewer, "inactive", "Denied", "corr-inactive"))
+                .isInstanceOf(ApiProblemException.class);
         assertThatThrownBy(() -> history.history(caseId, null, 10, viewer, true))
                 .isInstanceOf(ApiProblemException.class);
         jdbc.update("UPDATE cases SET status = 'RESOLVED', waiting_until = NULL, resolved_at = now() WHERE id = ?", caseId);
-        assertThatThrownBy(() -> notes.add(caseId, owner, "terminal", "Denied", "corr-terminal"))
+        assertThat(notes.add(caseId, owner, "terminal", "Post-resolution context", "corr-terminal").status()).isEqualTo(201);
+        assertThat(history.history(caseId, null, 10, owner, true).items()).hasSize(4);
+    }
+
+    @Test
+    void internalNoteOnAnUnassignedCaseNeedsNoClaim() {
+        UUID viewer = createUser("note-unassigned");
+        UUID caseId = createCase(null, "NEW");
+        assertThat(notes.add(caseId, viewer, "unassigned-note", "Looks like a duplicate of #12", "corr-unassigned").status())
+                .isEqualTo(201);
+        assertThat(jdbc.queryForObject("SELECT status FROM cases WHERE id = ?", String.class, caseId)).isEqualTo("NEW");
+        assertThat(jdbc.queryForObject("SELECT owner_user_id FROM cases WHERE id = ?", UUID.class, caseId)).isNull();
+        assertThatThrownBy(() -> notes.add(UUID.randomUUID(), viewer, "missing", "x", "corr-missing"))
                 .isInstanceOf(ApiProblemException.class);
-        assertThat(history.history(caseId, null, 10, owner, true).items()).hasSize(1);
     }
 
     @Test

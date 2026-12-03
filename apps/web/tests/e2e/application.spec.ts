@@ -230,7 +230,8 @@ async function preparePlatformInbox(page: Page, english = true) {
         && (!url.searchParams.get("search") || item.channelName.includes(url.searchParams.get("search")!)))
       const offset = url.searchParams.get("cursor") ? 1 : 0
       return route.fulfill({ json: { items: filtered.slice(offset, offset + 1), nextCursor: filtered.length > offset + 1 ? "next" : null,
-        quickViewCounts: { all: filtered.length, mine: filtered.length, unassigned: 0, sla: 0 } } })
+        quickViewCounts: { all: filtered.length, mine: filtered.length, unassigned: 0, sla: 0,
+          unread: filtered.filter((item) => item.unreadForCurrentUser).length } } })
     }
     const id = url.pathname.split("/")[4]
     const item = items.find((item) => item.id === id)
@@ -304,6 +305,64 @@ test("account inbox modes scope server counters, search, pagination and selectio
   expect(fixture.requests.some((url) => url.searchParams.get("provider") === "TEAMS" && url.searchParams.get("search") === "scope-1")).toBe(true)
   await page.reload()
   await expect(tabs).toBeVisible()
+})
+
+test("unclaimed Case shows its owner state, allows notes, links earlier history and marks snooze and search hits", async ({ page }) => {
+  const snoozedUntil = new Date(Date.now() + 2 * 3_600_000).toISOString()
+  await preparePage(page, true, { english: true,
+    listExtras: { snoozedUntil, searchMatch: "Invoice 4711 still missing" },
+    relatedCase: { id: "018f0000-0000-7000-8000-000000000555", reference: "CASE-00000001", body: "Earlier resolved question" } })
+  await page.goto("/cases")
+  const card = page.locator("button[data-case-id]").first()
+  await expect(card.locator("[data-case-snoozed-until]")).toContainText("Snoozed until")
+  await expect(card.locator("[data-case-search-match]")).toContainText("Invoice 4711 still missing")
+  await expect(page.locator("header [data-case-owner='unassigned']")).toHaveText("Unassigned")
+  await expect(page.getByRole("textbox", { name: "Reply text" })).toBeDisabled()
+  await page.getByRole("button", { name: "Internal note", exact: true }).click()
+  await expect(page.getByRole("textbox", { name: "Note body" })).toBeEnabled()
+  await expect(page.getByText("Earlier resolved question")).toHaveCount(0)
+  // The earlier Case sits above the oldest message, so it appears once this Case's history is complete.
+  await expect(page.getByRole("button", { name: /Show previous Case history/ })).toHaveCount(0)
+  await page.getByRole("button", { name: "Load older messages", exact: true }).click()
+  await page.getByRole("button", { name: /Show previous Case history CASE-00000001/ }).click()
+  await expect(page.getByText("Earlier resolved question")).toBeVisible()
+  await expect(page.getByText("End of previous Case CASE-00000001 · new conversation below")).toBeVisible()
+})
+
+test("one credential form completes either token type without asking which one it is", async ({ page }) => {
+  await preparePage(page, false, { english: true })
+  const bodies: unknown[] = []
+  await page.route("**/api/v1/auth/credentials/complete", async (route) => {
+    expect(route.request().headers()["x-xsrf-token"]).toBe("e2e-csrf")
+    bodies.push(route.request().postDataJSON())
+    return route.fulfill({ status: 204 })
+  })
+  await page.goto("/activate")
+  await expect(page.getByRole("button", { name: "Invitation", exact: true })).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "Password reset", exact: true })).toHaveCount(0)
+  await page.getByLabel("One-time token").fill("  test-only-credential-token  ")
+  await page.getByLabel("New password", { exact: true }).fill("test-only-credential-123")
+  await page.getByLabel("Confirm password").fill("test-only-credential-123")
+  await page.getByRole("button", { name: "Set password", exact: true }).click()
+  await expect(page.getByRole("heading", { name: "Password set" })).toBeVisible()
+  expect(bodies).toEqual([{ token: "test-only-credential-token", password: "test-only-credential-123" }])
+})
+
+test("separated inbox header and rail total every platform while quick views name the active one", async ({ page }) => {
+  await preparePlatformInbox(page)
+  await page.goto("/preferences")
+  await page.getByRole("radio", { name: /Separate by platform/ }).click()
+  await expect(page.getByRole("radio", { name: /Separate by platform/ })).toBeChecked()
+  await page.getByRole("link", { name: "Back to inbox" }).click()
+  await expect(page.getByRole("group", { name: "Inbox platforms" }).getByRole("button", { name: /Slack/ })).toHaveAttribute("aria-pressed", "true")
+  await expect(page.locator("[data-header-count]")).toHaveText("6")
+  await expect(page.locator("[data-quick-view-count='all']")).toHaveText("2")
+  await expect(page.locator("[data-quick-view-platform]")).toHaveText("Slack views")
+  await expect(page.getByRole("group", { name: "Quick filters · Slack" })).toBeVisible()
+  await expect(page.locator("[data-rail-badge='/cases']")).toHaveText("6")
+  await expect(page.locator("#rail-badge-cases")).toHaveText("Unread Cases: 6")
+  await expect(page.locator("[data-case-owner]").first()).toBeVisible()
+  await expect(page.locator("header [data-case-owner]")).toContainText("Anna Kowalska")
 })
 
 async function expectReadablePlatform(button: import("@playwright/test").Locator) {
@@ -392,6 +451,45 @@ test("a unified provider filter clears a selected conversation from another plat
   expect(fixture.requests.some(url => url.searchParams.get("provider") === "TEAMS")).toBe(true)
 })
 
+test("an administrator reactivates an inactive account and copies a one-time token", async ({ page, context }) => {
+  await preparePage(page, true, { english: true })
+  await context.grantPermissions(["clipboard-read", "clipboard-write"])
+  await page.route("**/api/v1/auth/me", (route) => route.fulfill({ json: { ...authenticatedSession, role: "ADMIN", effectivePermissions: ["manage_users"] } }))
+  const inactiveId = "018f0000-0000-7000-8000-000000000888"
+  const account = (id: string, fullName: string, email: string, active: boolean) => ({ id, email, fullName, role: "USER", active,
+    presence: "offline", validFrom: null, validUntil: null, lastLoginAt: null, activeAssignedCases: 0, permissions: [],
+    createdAt: authenticatedSession.createdAt })
+  let reactivated = false
+  const saved: unknown[] = []
+  await page.route("**/api/v1/admin/users**", async (route) => {
+    const url = new URL(route.request().url())
+    if (route.request().method() === "PUT" && url.pathname === `/api/v1/admin/users/${inactiveId}`) {
+      saved.push(route.request().postDataJSON())
+      reactivated = true
+      return route.fulfill({ json: account(inactiveId, "Inactive Agent", "inactive@example.invalid", true) })
+    }
+    if (route.request().method() === "POST" && url.pathname.endsWith("/invitation")) {
+      return route.fulfill({ json: { token: "test-only-one-time-token", expiresAt: "2026-12-10T10:00:00Z" } })
+    }
+    return route.fulfill({ json: { items: [
+      { ...account(authenticatedSession.id, authenticatedSession.displayName, authenticatedSession.email, true), role: "ADMIN" },
+      account(inactiveId, "Inactive Agent", "inactive@example.invalid", reactivated),
+    ], nextCursor: null } })
+  })
+  await page.goto("/users")
+  await page.getByRole("button", { name: "Actions for Inactive Agent" }).click()
+  await expect(page.getByRole("menuitem", { name: "Deactivate" })).toHaveCount(0)
+  await page.getByRole("menuitem", { name: "Activate" }).click()
+  await expect.poll(() => saved.length).toBe(1)
+  expect(saved[0]).toMatchObject({ active: true, email: "inactive@example.invalid", fullName: "Inactive Agent", role: "USER" })
+  await page.getByRole("button", { name: "Actions for Inactive Agent" }).click()
+  await page.getByRole("menuitem", { name: "Generate invitation" }).click()
+  const dialog = page.getByRole("dialog")
+  await dialog.getByRole("button", { name: "Copy", exact: true }).click()
+  await expect(dialog.getByRole("button", { name: "Copied", exact: true })).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("test-only-one-time-token")
+})
+
 for (const english of [true, false]) {
   test(`short Snooze presets and custom validation preserve intent through failure in ${english ? "English" : "Polish"}`, async ({ page }) => {
     await preparePage(page, true, { english, snooze: true })
@@ -427,26 +525,27 @@ for (const english of [true, false]) {
   })
 }
 
-test.describe("Snooze uses the viewer's civil calendar", () => {
-  test.use({timezoneId: "Europe/Warsaw"})
-  for (const [time, nextDay, elapsedHours] of [["2026-03-28T11:34:56Z", "2026-03-29T12:34:56", 23], ["2026-10-24T10:34:56Z", "2026-10-25T12:34:56", 25]] as const) {
-    test(`Tomorrow preserves wall time across ${elapsedHours}-hour DST day`, async ({page}) => {
-      await preparePage(page, true, {english: true, snooze: true})
-      await page.clock.setFixedTime(new Date(time))
+test.describe("Snooze business presets", () => {
+  for (const english of [true, false]) {
+    test(`Tomorrow and Next week stay selected and send the server-resolved preset in ${english ? "English" : "Polish"}`, async ({page}) => {
+      await preparePage(page, true, {english, snooze: true})
+      const bodies: unknown[] = []
+      await page.route(`**/api/v1/cases/${caseId}/snooze`, async route => {
+        bodies.push(route.request().postDataJSON())
+        return route.fulfill({status: 200, json: {caseId, snoozedUntil: new Date(Date.now() + 86_400_000).toISOString()}})
+      })
       await page.goto("/cases")
-      await page.getByRole("button", {name: "Snooze", exact: true}).click()
+      await page.getByRole("button", {name: english ? "Snooze" : "Odłóż", exact: true}).click()
       const dialog = page.getByRole("dialog")
-      await dialog.getByRole("button", {name: "Tomorrow", exact: true}).click()
-      const input = dialog.getByLabel("Snooze end date and time")
-      await expect(input).toHaveValue(nextDay)
-      expect(await input.evaluate(element => new Date((element as HTMLInputElement).value).getTime() - Date.now())).toBe(elapsedHours * 3_600_000)
-      await dialog.getByRole("button", {name: "Next week", exact: true}).click()
-      expect(await input.inputValue()).toMatch(/T12:34:56$/)
-      if (elapsedHours === 23) {
-        await input.fill("2026-03-29T02:30")
-        await dialog.getByRole("button", {name: "Confirm", exact: true}).click()
-        await expect(dialog.getByRole("alert")).toContainText("Snooze must last from 1 minute to 30 days.")
-      }
+      const nextWeek = dialog.getByRole("button", {name: english ? "Next week" : "W przyszłym tygodniu", exact: true})
+      await dialog.getByRole("button", {name: english ? "Tomorrow" : "Jutro", exact: true}).click()
+      await nextWeek.click()
+      await expect(nextWeek).toHaveAttribute("aria-pressed", "true")
+      await expect(dialog.getByRole("button", {name: english ? "Custom date and time" : "Własna data i godzina"})).toHaveAttribute("aria-pressed", "false")
+      await expect(dialog.getByLabel(english ? "Snooze end date and time" : "Data i godzina zakończenia odłożenia")).toHaveCount(0)
+      await dialog.getByRole("button", {name: english ? "Confirm" : "Zatwierdź", exact: true}).click()
+      await expect(dialog).toHaveCount(0)
+      expect(bodies).toEqual([{preset: "NEXT_WEEK"}])
     })
   }
 })
@@ -467,6 +566,8 @@ async function preparePage(page: Page, initiallyAuthenticated = true, options: {
   provider?: "SLACK" | "TEAMS" | "TELEGRAM"; channelName?: string; customerId?: string;
   snooze?: boolean;
   activeIgnoreVote?: boolean;
+  listExtras?: Record<string, unknown>;
+  relatedCase?: { id: string; reference: string; body: string };
 } = {}) {
   const incomingMessage = { ...inboundMessage, recoverySource: options.recoverySource, body: options.incomingBody ?? inboundMessage.body }
   const attachmentName = options.fileName ?? "evidence.txt"
@@ -583,7 +684,7 @@ async function preparePage(page: Page, initiallyAuthenticated = true, options: {
         items: [{ ...listItem, status: claimed ? "VERIFICATION" : "NEW",
           ownerUserId: claimed ? authenticatedSession.id : null,
           ownerDisplayName: claimed ? authenticatedSession.displayName : null,
-          unreadForCurrentUser: !read, operationalDeadline: options.operationalDeadline }], nextCursor: null,
+          unreadForCurrentUser: !read, operationalDeadline: options.operationalDeadline, ...options.listExtras }], nextCursor: null,
       }) })
       return
     }
@@ -594,13 +695,18 @@ async function preparePage(page: Page, initiallyAuthenticated = true, options: {
         owner: { id: claimed ? authenticatedSession.id : null, displayName: claimed ? authenticatedSession.displayName : null },
         channel: { id: "channel", name: listItem.channelName, externalChannelId: "C0C6N61M4HZ", groupingStrategy: "SLACK_ROOT_THREAD" },
         integration: { id: "integration", provider: listItem.provider, displayName: "TestApp", workspaceExternalId: "team", workspaceName: "TestApp" },
-        relatedCase: { id: null, reference: null }, personalState: { lastReadMessageId: read ? inboundMessageId : null, lastReadAt: null, snoozedUntil: null },
+        relatedCase: options.relatedCase ? { id: options.relatedCase.id, reference: options.relatedCase.reference } : { id: null, reference: null },
+        personalState: { lastReadMessageId: read ? inboundMessageId : null, lastReadAt: null, snoozedUntil: null },
         sla: null, ignoreScore: options.activeIgnoreVote ? 1 : 0, currentUserHasActiveIgnoreVote: options.activeIgnoreVote ?? false,
         availableActions: options.activeIgnoreVote ? ["MARK_READ", "SNOOZE"] : [...(claimed ? ["REPLY", "MARK_READ", ...(options.caseActions ? ["RESOLVE", "REASSIGN"] : [])] : ["CLAIM", "MARK_READ"]), ...(options.snooze ? ["SNOOZE"] : [])],
         claimedAt: null, waitingUntil: null, resolvedAt: null, ignoredAt: null, resolutionCategory: null,
         createdAt: listItem.createdAt, updatedAt: listItem.updatedAt, lastActivityAt: listItem.lastActivityAt,
         version: claimed ? 2 : 1, operationalDeadline: options.operationalDeadline,
       }) })
+      return
+    }
+    if (options.relatedCase && requestUrl.pathname === `/api/v1/cases/${options.relatedCase.id}/messages`) {
+      await route.fulfill({ json: { items: [{ ...inboundMessage, id: "018f0000-0000-7000-8000-000000000777", body: options.relatedCase.body }], nextCursor: null } })
       return
     }
     if (requestUrl.pathname === `/api/v1/cases/${caseId}/messages` && request.method() === "GET") {
@@ -2312,7 +2418,8 @@ test("Settings configures system e-mail with a write-only password, a test send 
 test("forgot password sends a neutral request and an e-mailed link prefills the reset form from the URL fragment", async ({ page }) => {
   const { externalRequests } = await preparePage(page, false)
   const requests: unknown[] = []
-  await page.route("**/api/v1/auth/password-reset/**", async (route) => {
+  // The single credential endpoint (QA decision) completes both invitation and reset tokens.
+  await page.route(/\/api\/v1\/auth\/(password-reset\/request|credentials\/complete)$/, async (route) => {
     expect(route.request().headers()["x-xsrf-token"]).toBe("e2e-csrf")
     requests.push({ path: new URL(route.request().url()).pathname, body: route.request().postDataJSON() })
     await route.fulfill({ status: new URL(route.request().url()).pathname.endsWith("/request") ? 202 : 204 })
@@ -2327,7 +2434,6 @@ test("forgot password sends a neutral request and an e-mailed link prefills the 
   const token = "test-only-reset-link-0123456789"
   await page.goto("/activate#reset=" + token)
   await expect(page.getByLabel("One-time token")).toHaveValue(token)
-  await expect(page.getByRole("button", { name: "Password reset" })).toHaveAttribute("aria-pressed", "true")
   expect(new URL(page.url()).hash).toBe("")
   await page.getByLabel("New password", { exact: true }).fill("test-only-credential-123")
   await page.getByLabel("Confirm password").fill("test-only-credential-123")
@@ -2335,7 +2441,7 @@ test("forgot password sends a neutral request and an e-mailed link prefills the 
   await expect(page.getByRole("heading", { name: "Password set" })).toBeVisible()
   expect(requests).toEqual([
     { path: "/api/v1/auth/password-reset/request", body: { email: "anna.kowalska@firma.pl" } },
-    { path: "/api/v1/auth/password-reset/complete", body: { token, password: "test-only-credential-123" } },
+    { path: "/api/v1/auth/credentials/complete", body: { token, password: "test-only-credential-123" } },
   ])
   expect(externalRequests).toEqual([])
 })

@@ -29,6 +29,7 @@ class SlackInboundWorker {
     private final ObjectProvider<SlackInboundEventHandler> handlers;
     private final ObjectMapper json;
     private final SlackInboundWorkerProperties properties;
+    private final SlackUserDirectory users;
 
     SlackInboundWorker(
             InboundEventProcessor processor,
@@ -37,7 +38,8 @@ class SlackInboundWorker {
             ChannelIngestionPolicy channelPolicy,
             ObjectProvider<SlackInboundEventHandler> handlers,
             ObjectMapper json,
-            SlackInboundWorkerProperties properties) {
+            SlackInboundWorkerProperties properties,
+            ObjectProvider<SlackUserDirectory> users) {
         this.processor = processor;
         this.inboundEvents = inboundEvents;
         this.outcomes = outcomes;
@@ -45,6 +47,7 @@ class SlackInboundWorker {
         this.handlers = handlers;
         this.json = json;
         this.properties = properties;
+        this.users = users.getIfAvailable();
     }
 
     AttemptResult process(UUID eventId) {
@@ -54,6 +57,7 @@ class SlackInboundWorker {
         if ("DLQ".equals(before.status())) return AttemptResult.DLQ;
 
         SlackInboundEventHandler handler = handlers.getIfUnique();
+        prefetchUsers(before);
         try {
             ProcessingResult result = processor.process(eventId, "SLACK_PROCESSING_FAILED", inbound -> {
                 SlackInboundEvent decoded = decode(inbound);
@@ -114,6 +118,17 @@ class SlackInboundWorker {
         return channelPolicy.resolve(inbound.integrationId(), channel.stringValue())
                 .map(ChannelIngestionPolicy.Decision::ignoredForInbound)
                 .orElse(false);
+    }
+
+    /** Provider HTTP for display names runs before the inbound transaction starts. */
+    private void prefetchUsers(InboundEvent inbound) {
+        if (users == null) return;
+        try {
+            JsonNode root = json.readTree(inbound.payloadJson());
+            if (root != null) users.prefetch(inbound.integrationId(), root.get("event"));
+        } catch (JacksonException malformed) {
+            // Decoding inside processing reports the malformed payload.
+        }
     }
 
     private SlackInboundEvent decode(InboundEvent inbound) {

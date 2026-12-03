@@ -91,6 +91,15 @@ class UserAdministrationController {
         return ResponseEntity.noContent().build();
     }
 
+    /** One form for both one-time tokens; the stored token type decides the flow. */
+    @PostMapping("/auth/credentials/complete")
+    ResponseEntity<Void> completeCredential(@Valid @RequestBody CredentialRequest input,
+            HttpServletRequest request, HttpServletResponse response) {
+        guardActionToken(request, response);
+        service.consumeToken(input.token(), input.password(), null);
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/auth/password-reset/complete")
     ResponseEntity<Void> completeReset(@Valid @RequestBody CredentialRequest input,
             HttpServletRequest request, HttpServletResponse response) {

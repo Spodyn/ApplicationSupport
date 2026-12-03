@@ -2,14 +2,14 @@ import { fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { SnoozeOptions } from "@/components/cases/snooze-options"
 import { LanguageProvider } from "@/lib/i18n/provider"
-import { localSnoozeDateTime, snoozeCalendarDeadline, validCustomSnooze } from "@/lib/domain/snooze"
+import { businessPresetDeadline, localSnoozeDateTime, validCustomSnooze } from "@/lib/domain/snooze"
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs() })
 
 describe("short personal Snooze choices", () => {
   it.each(["en", "pl"] as const)("offers every requested duration and an editable custom time in %s", language => {
-    const onMinutes = vi.fn(), onCustom = vi.fn()
-    const options = { minutes: 60, until: "2026-11-29T12:01:43", onMinutes, onCustom }
+    const onMinutes = vi.fn(), onCustom = vi.fn(), onPreset = vi.fn()
+    const options = { minutes: 60, preset: null, until: "2026-11-29T12:01:43", onMinutes, onPreset, onCustom }
     const view = render(<LanguageProvider initialLanguage={language}><SnoozeOptions {...options} /></LanguageProvider>)
     const labels = language === "en" ? ["1 minute", "5 minutes", "15 minutes", "30 minutes", "1 hour"]
       : ["1 minuta", "5 minut", "15 minut", "30 minut", "1 godzina"]
@@ -39,15 +39,35 @@ describe("short personal Snooze choices", () => {
     expect(validCustomSnooze(localSnoozeDateTime(new Date(now + 30 * 86_400_000 + 1000)), now)).toBe(false)
   })
 
-  it("preserves local clock time for tomorrow and next week at both DST changes", () => {
-    for (const date of [new Date(2026, 2, 28, 12, 34, 56), new Date(2026, 9, 24, 12, 34, 56)]) {
-      const tomorrow = new Date(snoozeCalendarDeadline(date, 1))
-      const nextWeek = new Date(snoozeCalendarDeadline(date, 7))
-      expect(tomorrow.getDate()).toBe(date.getDate() + 1)
-      expect([tomorrow.getHours(), tomorrow.getMinutes(), tomorrow.getSeconds()]).toEqual([12, 34, 56])
-      expect([nextWeek.getHours(), nextWeek.getMinutes(), nextWeek.getSeconds()]).toEqual([12, 34, 56])
-      const expected = new Date(date); expected.setDate(expected.getDate() + 7)
-      expect(nextWeek.getTime()).toBe(expected.getTime())
-    }
+  it.each(["en", "pl"] as const)("keeps Tomorrow and Next week selected as business presets in %s", language => {
+    const onMinutes = vi.fn(), onCustom = vi.fn(), onPreset = vi.fn()
+    const options = { minutes: null, preset: null, until: "2026-11-29T12:01:43", onMinutes, onPreset, onCustom }
+    const view = render(<LanguageProvider initialLanguage={language}><SnoozeOptions {...options} /></LanguageProvider>)
+    const [tomorrow, nextWeek, custom] = language === "en" ? ["Tomorrow", "Next week", "Custom date and time"]
+      : ["Jutro", "W przyszłym tygodniu", "Własna data i godzina"]
+    fireEvent.click(screen.getByRole("button", {name: tomorrow}))
+    fireEvent.click(screen.getByRole("button", {name: nextWeek}))
+    expect(onPreset.mock.calls.map(([preset]) => preset)).toEqual(["TOMORROW", "NEXT_WEEK"])
+    expect(onCustom).not.toHaveBeenCalled()
+    view.rerender(<LanguageProvider initialLanguage={language}><SnoozeOptions {...options} preset="TOMORROW" /></LanguageProvider>)
+    expect(screen.getByRole("button", {name: tomorrow})).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("button", {name: custom})).toHaveAttribute("aria-pressed", "false")
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument()
+    expect(document.querySelector("[data-snooze-preset-description]")).toHaveTextContent(language === "en"
+      ? "Until business hours open on the next working day." : "Do początku godzin pracy następnego dnia roboczego.")
+    view.rerender(<LanguageProvider initialLanguage={language}><SnoozeOptions {...options} preset="NEXT_WEEK" /></LanguageProvider>)
+    expect(screen.getByRole("button", {name: nextWeek})).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("button", {name: tomorrow})).toHaveAttribute("aria-pressed", "false")
+  })
+
+  it("previews business presets over weekday openings in local civil time across DST", () => {
+    // Wednesday evening -> Thursday 09:00; Friday -> Monday 09:00; Monday -> next Monday.
+    expect(businessPresetDeadline(new Date(2026, 11, 2, 20, 15), "TOMORROW")).toEqual(new Date(2026, 11, 3, 9))
+    expect(businessPresetDeadline(new Date(2026, 11, 4, 19), "TOMORROW")).toEqual(new Date(2026, 11, 7, 9))
+    expect(businessPresetDeadline(new Date(2026, 11, 3, 6), "TOMORROW")).toEqual(new Date(2026, 11, 4, 9))
+    expect(businessPresetDeadline(new Date(2026, 11, 2, 20, 15), "NEXT_WEEK")).toEqual(new Date(2026, 11, 7, 9))
+    expect(businessPresetDeadline(new Date(2026, 11, 7, 11), "NEXT_WEEK")).toEqual(new Date(2026, 11, 14, 9))
+    expect(businessPresetDeadline(new Date(2026, 2, 26, 12), "NEXT_WEEK")).toEqual(new Date(2026, 2, 30, 9))
+    expect(businessPresetDeadline(new Date(2026, 9, 23, 12), "NEXT_WEEK")).toEqual(new Date(2026, 9, 26, 9))
   })
 })

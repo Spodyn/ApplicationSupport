@@ -248,3 +248,19 @@ overflowed its list by 35 px (English) / 66 px (Polish) while a shorter mode was
 Reported defect: a response clock opened outside business hours stayed at its full target after the calendar became All day. `ScheduleChangeOpenCaseIntegrationTests` reproduces it on PostgreSQL (the four original scenarios failed before the change) and covers paused and running clocks, date exceptions, untouched history, startup reconciliation and reopening. `BusinessTimeCalculatorTests` covers snapshots that keep earlier rules, and reading them with an older field set. `operational-sla.test.ts` covers hour/minute rounding and continuous progress; `application.spec.ts` and `workflows.spec.ts` check that no surface shows seconds, that the progress bar moves between minute changes and stands still during closures, and the real UI/API calendar change. Live staging acceptance is not inferred.
 
 `appearance.test.tsx` also covers a defect found in the same change: while an unreadable appearance preference was requested again, the workspace was replaced by the session check, losing drafts. The workspace now stays mounted.
+
+## QA feedback corrections — 2026-12-03
+
+Each reproducible defect was first reproduced with a failing test. All tests use synthetic provider HTTP and disposable PostgreSQL; no live provider is contacted.
+
+- **`SCHEDULE` (Out of Office delivery).** `MessageDeliveryWorkerIntegrationTests` covers Slack and Teams. A SYSTEM Out of Office reply is delivered and accepted without counting as a human response or changing the Case. The Teams scenario failed before the fix, because acceptance only matched SUPPORT messages.
+- **`SLACK_IN`, `PROVIDERS` (readable mentions).** `SlackReadableMentionsTests` covers mention, channel, group and link markup and directory names resolved before the transaction. It also covers lookup failures that keep raw IDs without blocking ingestion. `TeamsActivityTests.mentionMarkupBecomesReadableTextInEveryFormat` covers Teams `<at>` mentions.
+- **`CASE` (search and ordering).** `CaseListServiceIntegrationTests` covers body and note search with snippets, including the searcher's own snoozed Cases. It also covers the unread NEW bucket, latest-message order within a bucket and the unread counter. `PostgresFlywayLifecycleIntegrationTests` covers the V67 trigram upgrade.
+- **`CASE_NOTES`.** `SupportSendMessageServiceIntegrationTests.internalNoteOnAnUnassignedCaseNeedsNoClaim` covers the server. `application.spec.ts` and `workflows.spec.ts` check that the note tab is enabled while public replies stay owner-only.
+- **`SNOOZE`.** `CaseSnoozePresetTests` covers next-business-day and next-Monday openings, the weekend, DST, all-day calendars and a missing calendar. `snooze-options.test.tsx` and `application.spec.ts` check that presets stay selected and send `{preset}`.
+- **`HISTORY`.** `AuditEventSchemaIntegrationTests.linkedPostResolutionCaseShowsTheContinuationInBothActivityHistories` covers Activity. `application.spec.ts` checks the collapsed read-only earlier history.
+- **`AUTH`, `USERS`.** `AuthSessionIntegrationTests` covers the combined credential endpoint while the typed endpoints stay strict. `application.spec.ts` covers the single form, account reactivation and token copy.
+- **`ANALYTICS`.** `analytics-workflow.test.ts` checks that idle agents appear with zeros and that missing owner names resolve from the directory. The original empty table did not reproduce against the local database, so this is a defensive correction.
+- **`INBOX_PREFERENCES`.** `application.spec.ts` checks that the Separate-mode header and navigation badge total every platform and that Quick Views name the active platform.
+
+Live Slack verification (reinstall with `users:read`) and live Teams mention and Out of Office acceptance are NOT RUN.

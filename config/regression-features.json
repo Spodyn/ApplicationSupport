@@ -6,7 +6,7 @@
       "feature": "Authentication/logout/session/reset",
       "status": "IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "POST credentials; Argon2; rotation, CSRF, expiry/deactivation, reset one-time and invalidation",
+      "expected": "POST credentials; Argon2; rotation, CSRF, expiry/deactivation, reset one-time and invalidation One credential form completes invitation or reset tokens; typed endpoints stay strict.",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/AuthSessionIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/CredentialHashConfigurationTests.java",
@@ -14,7 +14,8 @@
         "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PasswordPolicyTests.java",
         "apps/web/tests/e2e/security.spec.ts",
         "apps/web/tests/unit/auth-adapter.test.ts",
-        "apps/web/tests/fullstack/workflows.spec.ts"
+        "apps/web/tests/fullstack/workflows.spec.ts",
+        "apps/web/tests/e2e/application.spec.ts"
       ],
       "gap": "Real proxy HTTPS/Secure-cookie acceptance is external",
       "sources": [
@@ -85,6 +86,13 @@
           "layer": "fullstack",
           "ci": "fullstack",
           "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "one credential form completes either token type without asking which one it is",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "test"
         }
       ],
       "verification": {
@@ -101,12 +109,13 @@
       "feature": "Users/roles/permissions",
       "status": "IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "ADMIN plus permission; no self-grant; last managing admin; user directory",
+      "expected": "ADMIN plus permission; no self-grant; last managing admin; user directory Administrators reactivate inactive accounts and copy one-time tokens.",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/AdminUserListIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PermissionIntegrationTests.java",
         "apps/web/tests/unit/administration-users-adapter.test.ts",
-        "apps/web/tests/fullstack/workflows.spec.ts"
+        "apps/web/tests/fullstack/workflows.spec.ts",
+        "apps/web/tests/e2e/application.spec.ts"
       ],
       "gap": "Per-route body validation and admin CRUD HTTP matrix to extend",
       "sources": [
@@ -156,6 +165,13 @@
           "layer": "fullstack",
           "ci": "fullstack",
           "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "an administrator reactivates an inactive account and copies a one-time token",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "test"
         }
       ],
       "verification": {
@@ -425,7 +441,7 @@
       "feature": "Slack authenticated intake and grouping",
       "status": "IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "Raw HMAC/time window; workspace identity; dedup; roots/replies/edit/delete; ignored/disabled/bot filtering; thread broadcasts and equivalent reply deduplication; public/private file intake and safe emoji rendering",
+      "expected": "Raw HMAC/time window; workspace identity; dedup; roots/replies/edit/delete; ignored/disabled/bot filtering; thread broadcasts and equivalent reply deduplication; public/private file intake and safe emoji rendering Mentions, channel/group references and links are stored as readable text with users:read names resolved outside transactions.",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackFilteringInboundIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackIgnoredChannelIntegrationTests.java",
@@ -437,7 +453,8 @@
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackWebhookIntegrationTests.java",
         "apps/web/tests/fullstack/workflows.spec.ts",
         "apps/web/tests/unit/external-message.test.ts",
-        "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackFileReferenceTests.java"
+        "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackFileReferenceTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackReadableMentionsTests.java"
       ],
       "gap": "Real provider sandbox separate from deterministic PR CI",
       "sources": [
@@ -536,6 +553,27 @@
           "layer": "backend",
           "ci": "backend",
           "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackReadableMentionsTests.java",
+          "identifier": "slackMarkupBecomesReadableText",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "test"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackReadableMentionsTests.java",
+          "identifier": "mentionsAndMissingAuthorProfilesUseDirectoryNamesResolvedBeforeTheTransaction",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "test"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackReadableMentionsTests.java",
+          "identifier": "lookupFailureOrDisabledDirectoryKeepsRawIdentifiersWithoutBlockingIngestion",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "test"
         }
       ],
       "verification": {
@@ -631,13 +669,16 @@
       "feature": "Case identity/create/terminal linking",
       "status": "IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "Canonical workflow projection; compatible v1 states; audited undo and one active case per provider thread",
+      "expected": "Canonical workflow projection; compatible v1 states; audited undo and one active case per provider thread Search covers message bodies and notes with a snippet and the searcher's snoozed Cases; unread NEW precedes other active work and buckets order by latest message (DEC-SEARCH-MESSAGE-BODY-001, DEC-CASE-ORDERING-UNREAD-001).",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/cases/internal/CaseCreationServiceIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/cases/internal/CasePersistenceIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/cases/internal/CaseReferenceGenerationIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/cases/internal/CaseTerminalLinkingIntegrationTests.java",
-        "apps/web/tests/fullstack/workflows.spec.ts"
+        "apps/web/tests/fullstack/workflows.spec.ts",
+        "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseListServiceIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/PostgresFlywayLifecycleIntegrationTests.java",
+        "apps/web/tests/e2e/application.spec.ts"
       ],
       "gap": "No runtime tenant model; customer isolation is per deployment",
       "sources": [
@@ -694,6 +735,34 @@
           "layer": "fullstack",
           "ci": "fullstack",
           "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseListServiceIntegrationTests.java",
+          "identifier": "searchFindsOwnSnoozedCasesMessageBodiesAndInternalNotesCaseInsensitively",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "test"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseListServiceIntegrationTests.java",
+          "identifier": "unreadNewWorkPrecedesOtherActiveWorkAndLatestMessageOrdersTheBucket",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "test"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/PostgresFlywayLifecycleIntegrationTests.java",
+          "identifier": "upgradesV66AddingTrigramMessageAndNoteSearchIndexes",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "test"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "unclaimed Case shows its owner state, allows notes, links earlier history and marks snooze and search hits",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "test"
         }
       ],
       "verification": {
@@ -979,14 +1048,15 @@
       "feature": "Personal Snooze",
       "status": "IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "No CaseStatus expansion; per-user due/cancel/wakeup cleanup; viewer-scoped history and due/cancel/wake timestamps; 1-minute server-anchored presets and exact custom boundaries",
+      "expected": "No CaseStatus expansion; per-user due/cancel/wakeup cleanup; viewer-scoped history and due/cancel/wake timestamps; 1-minute server-anchored presets and exact custom boundaries Tomorrow/Next week are server-resolved business-hours openings (next working day, next Monday) and stay selected as presets (DEC-SNOOZE-BUSINESS-PRESETS-001); Case cards show the viewer's Snooze deadline.",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/readstate/internal/CaseSnoozeIntegrationTests.java",
         "apps/web/tests/fullstack/workflows.spec.ts",
         "apps/web/tests/unit/snooze-options.test.tsx",
         "apps/web/tests/unit/inbox-api-adapter.test.ts",
         "apps/web/tests/e2e/application.spec.ts",
-        "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseTransitionPolicyTests.java"
+        "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseTransitionPolicyTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/readstate/internal/CaseSnoozePresetTests.java"
       ],
       "gap": "Controlled-clock minute boundaries/replay/restart, bounded concurrent worker batches, PL/EN browser validation and real scheduled outbox/realtime expiry covered; live staging acceptance remains separate",
       "sources": [
@@ -1051,6 +1121,41 @@
           "kind": "suite",
           "layer": "backend",
           "ci": "backend"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/readstate/internal/CaseSnoozePresetTests.java",
+          "identifier": "tomorrowIsTheNextBusinessOpeningAndSkipsTheWeekend",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "test"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/readstate/internal/CaseSnoozePresetTests.java",
+          "identifier": "nextWeekIsMondayOpeningEvenWhenClickedOnMondayAndHonoursDst",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "test"
+        },
+        {
+          "source": "apps/web/tests/unit/snooze-options.test.tsx",
+          "identifier": "keeps Tomorrow and Next week selected as business presets",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "test"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "Tomorrow and Next week stay selected and send the server-resolved preset",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "test"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "unclaimed Case shows its owner state, allows notes, links earlier history and marks snooze and search hits",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "test"
         }
       ],
       "verification": {
@@ -1235,7 +1340,7 @@
       "feature": "Working hours/exceptions/OOO",
       "status": "PARTIALLY_IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "Timezone/DST; next opening; one OOO per closure; no first-human response credit; saved weekly hours and date exceptions apply to open Cases from that moment",
+      "expected": "Timezone/DST; next opening; one OOO per closure; no first-human response credit; saved weekly hours and date exceptions apply to open Cases from that moment Out of Office replies are delivered and accepted for Slack and Teams without counting as human responses.",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/sla/internal/BusinessHoursIntegrationTests.java",
         "apps/web/tests/unit/api-business-hours-adapter.test.ts",
@@ -1243,7 +1348,8 @@
         "apps/web/tests/unit/settings-presentation.test.tsx",
         "apps/web/tests/e2e/application.spec.ts",
         "apps/web/tests/fullstack/workflows.spec.ts",
-        "apps/api/src/test/java/com/unifiedsupportinbox/sla/internal/ScheduleChangeOpenCaseIntegrationTests.java"
+        "apps/api/src/test/java/com/unifiedsupportinbox/sla/internal/ScheduleChangeOpenCaseIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/messaging/internal/MessageDeliveryWorkerIntegrationTests.java"
       ],
       "gap": "Some settings UI work remains in separate draft PRs",
       "sources": [
@@ -1314,6 +1420,20 @@
           "layer": "integration",
           "ci": "integration",
           "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/messaging/internal/MessageDeliveryWorkerIntegrationTests.java",
+          "identifier": "outOfOfficeResponseIsDeliveredWithoutCountingAsHumanResponseOrChangingTheCase",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "test"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/messaging/internal/MessageDeliveryWorkerIntegrationTests.java",
+          "identifier": "teamsOutOfOfficeResponseRecordsProviderAcceptance",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "test"
         }
       ],
       "verification": {
@@ -1496,7 +1616,7 @@
       "feature": "Statistics/admin views",
       "status": "PARTIALLY_IMPLEMENTED",
       "risk": "MEDIUM",
-      "expected": "Self/admin boundaries; organization reporting dates; shared first-response outcomes across chart and filtered cohorts; separate historical, active support and follow-up counts; bounded cold query plan with unchanged FRT/NRT/follow-up facts and owner visibility; CSV/XLSX export of the filtered dashboard with formula-safe cells; closure-type and deadline-state filters",
+      "expected": "Self/admin boundaries; organization reporting dates; shared first-response outcomes across chart and filtered cohorts; separate historical, active support and follow-up counts; bounded cold query plan with unchanged FRT/NRT/follow-up facts and owner visibility; CSV/XLSX export of the filtered dashboard with formula-safe cells; closure-type and deadline-state filters User performance lists every known agent with zeros and resolves missing names from the directory.",
       "tests": [
         "apps/web/tests/unit/analytics-workflow.test.ts",
         "apps/api/src/test/java/com/unifiedsupportinbox/AnalyticsContractDocumentationTests.java",
@@ -1583,6 +1703,13 @@
           "layer": "frontend",
           "ci": "web",
           "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/analytics-workflow.test.ts",
+          "identifier": "lists every known agent in user performance, resolving missing names from the directory",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "test"
         }
       ],
       "verification": {
@@ -1599,14 +1726,16 @@
       "feature": "Message history/filter/search/pagination",
       "status": "IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "Persisted sender and message order; scoped cursors; Quick View counts across matching pages after shared filters",
+      "expected": "Persisted sender and message order; scoped cursors; Quick View counts across matching pages after shared filters Linked successor Cases show the continuation in Activity on both Cases and the earlier conversation read-only (DEC-CASE-CONTINUATION-HISTORY-001).",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/CursorCodecTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/messaging/internal/MessageHistoryServiceTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseListServiceIntegrationTests.java",
         "apps/web/tests/unit/inbox-api-adapter.test.ts",
         "apps/web/tests/unit/search-filter.test.tsx",
-        "apps/web/tests/fullstack/workflows.spec.ts"
+        "apps/web/tests/fullstack/workflows.spec.ts",
+        "apps/api/src/test/java/com/unifiedsupportinbox/audit/AuditEventSchemaIntegrationTests.java",
+        "apps/web/tests/e2e/application.spec.ts"
       ],
       "gap": "Cross-customer Case reads are permitted within one deployment",
       "sources": [
@@ -1670,6 +1799,20 @@
           "layer": "fullstack",
           "ci": "fullstack",
           "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/audit/AuditEventSchemaIntegrationTests.java",
+          "identifier": "linkedPostResolutionCaseShowsTheContinuationInBothActivityHistories",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "test"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "unclaimed Case shows its owner state, allows notes, links earlier history and marks snooze and search hits",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "test"
         }
       ],
       "verification": {
@@ -1686,11 +1829,12 @@
       "feature": "Case-scoped internal notes",
       "status": "IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "Owner-only idempotent writes in verification; authorized Case history and realtime; drafts isolated; no provider delivery, public preview or SLA effects",
+      "expected": "Owner-only idempotent writes in verification; authorized Case history and realtime; drafts isolated; no provider delivery, public preview or SLA effects Any viewer may add a note without claiming the Case (DEC-NOTE-ANY-VIEWER-001).",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/PostgresFlywayLifecycleIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/messaging/internal/SupportSendMessageServiceIntegrationTests.java",
-        "apps/web/tests/fullstack/workflows.spec.ts"
+        "apps/web/tests/fullstack/workflows.spec.ts",
+        "apps/web/tests/e2e/application.spec.ts"
       ],
       "gap": "Text-only notes use existing Case permissions",
       "sources": [
@@ -1734,6 +1878,27 @@
           "ci": "fullstack",
           "scope": "Shared suite reference; feature-specific scenario coverage remains to be reviewed.",
           "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/messaging/internal/SupportSendMessageServiceIntegrationTests.java",
+          "identifier": "internalNoteOnAnUnassignedCaseNeedsNoClaim",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "test"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "unclaimed Case shows its owner state, allows notes, links earlier history and marks snooze and search hits",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "test"
+        },
+        {
+          "source": "apps/web/tests/fullstack/workflows.spec.ts",
+          "identifier": "DEC-NOTE-ANY-VIEWER-001",
+          "layer": "fullstack",
+          "ci": "fullstack",
+          "kind": "test"
         }
       ],
       "verification": {
@@ -2617,7 +2782,7 @@
       "feature": "Teams/Telegram supported boundaries",
       "status": "PARTIALLY_IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "Frozen supported types and synthetic delivery contracts; Telegram excludes unapproved payloads before durable storage, rechecks authorization when draining queues, preserves the monitoring window after reconnect, keeps a pending sign-in alive, supports resend and restart, audits authorization and revocation, and allows credential replacement after disconnect",
+      "expected": "Frozen supported types and synthetic delivery contracts; Telegram excludes unapproved payloads before durable storage, rechecks authorization when draining queues, preserves the monitoring window after reconnect, keeps a pending sign-in alive, supports resend and restart, audits authorization and revocation, and allows credential replacement after disconnect Teams <at> mentions become readable @names in every text format.",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/ProviderAttachmentGatewayContractTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackProviderAttachmentGatewayTests.java",
@@ -2840,6 +3005,13 @@
           "layer": "integration",
           "ci": "integration",
           "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/teams/internal/TeamsActivityTests.java",
+          "identifier": "mentionMarkupBecomesReadableTextInEveryFormat",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "test"
         }
       ],
       "verification": {
@@ -3426,7 +3598,7 @@
     {
       "id": "INBOX_PREFERENCES",
       "status": "IMPLEMENTED",
-      "expected": "Per-account server-persisted Unified/Separate inbox modes; scoped server pages, search, counters and bulk selection; safe drafts, readable light/dark platform controls and account-only realtime synchronization.",
+      "expected": "Per-account server-persisted Unified/Separate inbox modes; scoped server pages, search, counters and bulk selection; safe drafts, readable light/dark platform controls and account-only realtime synchronization. Separate mode header and navigation badge total every platform; Quick Views name the active platform (DEC-INBOX-HEADER-TOTAL-001).",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/InboxPreferencesIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/PostgresFlywayLifecycleIntegrationTests.java",
@@ -3528,6 +3700,13 @@
           "kind": "test",
           "layer": "browser",
           "ci": "web"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "separated inbox header and rail total every platform while quick views name the active one",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "test"
         }
       ],
       "verification": {

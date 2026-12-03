@@ -14,11 +14,11 @@ import { BrandMark } from "@/components/layout/brand-mark"
  */
 export function AppRail({
   onNavigate,
-  unassignedCases,
+  unreadCases,
 }: {
   onNavigate?: () => void
   /** Count reported by the inbox when it is on screen; otherwise it is fetched. */
-  unassignedCases?: number
+  unreadCases?: number
 }) {
   const t = useT()
   const pathname = usePathname()
@@ -26,7 +26,7 @@ export function AppRail({
   const onInbox = pathname === "/cases" || pathname.startsWith("/cases/")
   const counts = useRailCounts(currentUser.data?.id, { cases: !onInbox })
   const badges: Record<string, { count: number | undefined; label: string; muted?: boolean }> = {
-    "/cases": { count: onInbox ? unassignedCases : counts.unassignedCases, label: "Nieprzypisane sprawy: {{count}}" },
+    "/cases": { count: onInbox ? unreadCases : counts.unreadCases, label: "Nieprzeczytane sprawy: {{count}}" },
     "/direct-messages": { count: counts.unreadDirectMessages, label: "Nieprzeczytane: {{count}}", muted: true },
   }
 

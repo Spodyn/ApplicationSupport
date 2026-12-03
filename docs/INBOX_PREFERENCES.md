@@ -37,6 +37,11 @@ prefix and REST refetches the appropriate query keys. Fallback polling remains
 bounded at 15 seconds, with no additional socket or per-Case timer. Preference
 fallback is 30 seconds and reconnect reconciles its account-keyed cache.
 
+DEC-INBOX-HEADER-TOTAL-001 (2026-12-03): in separated mode the Chats header
+count and the navigation unread badge sum the active platform with the inactive
+platforms' counters. Quick Views and their counters stay scoped to the active
+platform and are labelled with its name.
+
 A platform or mode scope change clears bulk selections and scoped bulk dialogs.
 An explicit platform switch or unified provider-filter change clears the conversation before actions can target
 another provider. A mode change retains the selected Case and its actual provider,

@@ -42,6 +42,7 @@ class CaseSnoozeController {
                 authenticatedUserId(authentication),
                 body.until(),
                 body.durationMinutes(),
+                body.preset(),
                 idempotencyKey,
                 correlationId(request));
         return ResponseEntity.status(result.status()).body(result.body());
@@ -77,5 +78,5 @@ class CaseSnoozeController {
         return value instanceof String id ? id : UUID.randomUUID().toString();
     }
 
-    record SnoozeRequest(Instant until, Integer durationMinutes) {}
+    record SnoozeRequest(Instant until, Integer durationMinutes, CaseSnoozeService.Preset preset) {}
 }

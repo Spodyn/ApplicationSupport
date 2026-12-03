@@ -182,7 +182,7 @@ In Slack Event Subscriptions, verification alone does not save a Request URL cha
 click Save Changes and reload to verify the persisted Request URL. Required bot
 events are `message.channels` and `message.groups`. Existing bot scopes are sufficient
 when they include `channels:read`, `channels:history`, `groups:read`, `groups:history`,
-and `chat:write`. Membership reconciliation needs no DM scopes or OAuth onboarding.
+`chat:write` and `users:read` (mention/author names; without it mentions keep the raw user ID). Membership reconciliation needs no DM scopes or OAuth onboarding.
 It runs every 30 seconds for ENABLED integrations in the local profile and preserves
 previous mappings on provider failure. An unknown channel retries until discovery;
 check `SLACK_CHANNEL_DISCOVERY_PENDING` if membership/scopes remain unavailable.

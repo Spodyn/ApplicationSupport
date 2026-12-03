@@ -72,7 +72,7 @@ export function CaseDetails({ item, record, activity, items, contactName, curren
           <dl className="[overflow-wrap:anywhere]">
             <div className="usi-row"><dt>{t("Połączenie")}</dt><dd>{record.integration.name}</dd></div>
             {record.integration.workspace && <div className="usi-row"><dt>{t("Obszar roboczy")}</dt><dd>{record.integration.workspace}</dd></div>}
-            <div className="usi-row"><dt>{t("Kanał")}</dt><dd className="usi-mono text-xs">{item.source} · {record.integration.externalChannelId}</dd></div>
+            <div className="usi-row"><dt>{t("Kanał")}</dt><dd data-channel-name title={record.integration.externalChannelId ? `${t("Identyfikator kanału")}: ${record.integration.externalChannelId}` : undefined}>{item.source}</dd></div>
           </dl>
         </section>
       </>}

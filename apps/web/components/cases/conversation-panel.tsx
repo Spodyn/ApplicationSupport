@@ -1,9 +1,9 @@
 "use client"
 
-import { useRef, useState, type RefObject } from "react"
+import { useLayoutEffect, useRef, useState, type RefObject } from "react"
 import { AlarmClock, ArrowLeft, Check, PanelRight, RotateCcw, ShieldCheck, ThumbsDown, UserRound } from "lucide-react"
 import type { InboxActivity, InboxCase, InboxMessage } from "@/lib/domain/inbox"
-import { localSnoozeDateTime, validCustomSnooze } from "@/lib/domain/snooze"
+import { localSnoozeDateTime, validCustomSnooze, type SnoozeBusinessPreset } from "@/lib/domain/snooze"
 import { attachmentLimitError } from "@/lib/services/attachment-limits"
 import type { InboxSendInput } from "@/lib/services/inbox"
 import { useCurrentUser, useInboxAssignees, type useInboxWorkflow } from "@/lib/services/queries"
@@ -11,10 +11,12 @@ import { userError } from "@/lib/i18n/errors"
 import { useT } from "@/lib/i18n/provider"
 import { cn } from "@/lib/utils"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { InitialsAvatar } from "@/components/design-system/initials-avatar"
 import { useInboxDraft } from "./inbox-drafts"
 import { SnoozeOptions } from "./snooze-options"
 import { MessageTimeline } from "./message-timeline"
 import { Composer } from "./composer"
+import { PreviousCaseHistory } from "./previous-case-history"
 import { SnoozeTime } from "./case-details"
 import { statusChipClass, type CasePresentation } from "./case-presentation"
 
@@ -53,6 +55,7 @@ export function ConversationPanel({
   const [resolutionCategory, setResolutionCategory] = useState("")
   const [snoozeUntil, setSnoozeUntil] = useState(() => localSnoozeDateTime(new Date(Date.now() + 60 * 60_000)))
   const [snoozeMinutes, setSnoozeMinutes] = useState<number | null>(60)
+  const [snoozePreset, setSnoozePreset] = useState<SnoozeBusinessPreset | null>(null)
   const [assigneeId, setAssigneeId] = useState("")
   const [actionError, setActionError] = useState<Error | null>(null)
   // Remember whether the Case was unread when it was opened, so the new customer
@@ -63,6 +66,8 @@ export function ConversationPanel({
   const workflowActionKey = useRef<string | null>(null)
   const canClaim = Boolean(record?.availableActions?.includes("CLAIM"))
   const canReply = Boolean(record?.availableActions?.includes("REPLY"))
+  // DEC-NOTE-ANY-VIEWER-001: anyone who can open the Case may leave an internal note.
+  const canNote = Boolean(record)
   const canIgnore = Boolean(record?.availableActions?.includes("IGNORE"))
   const canResolve = Boolean(record?.availableActions?.includes("RESOLVE"))
   const canReopen = Boolean(record?.availableActions?.includes("REOPEN"))
@@ -104,7 +109,7 @@ export function ConversationPanel({
   }
 
   const send = async () => {
-    if (!canReply || !hasContent || sending.current || submitting) return
+    if (!(noteMode ? canNote : canReply) || !hasContent || sending.current || submitting) return
     sending.current = true
     updateDraft({ sending: true })
     if (noteMode) {
@@ -158,12 +163,13 @@ export function ConversationPanel({
         const result = await workflow.reopen.mutateAsync(workflowActionKey.current)
         if (result.caseId !== item.id) onRedirect(result.caseId)
       } else if (actionDialog === "snooze") {
-        if (snoozeMinutes === null && !validCustomSnooze(snoozeUntil, Date.now())) {
+        if (snoozeMinutes === null && snoozePreset === null && !validCustomSnooze(snoozeUntil, Date.now())) {
           throw new Error(t("Odłożenie musi trwać od 1 minuty do 30 dni."))
         }
         workflowActionKey.current ??= crypto.randomUUID()
         await workflow.snooze.mutateAsync({
-          ...(snoozeMinutes === null ? { until: new Date(snoozeUntil).toISOString() } : { durationMinutes: snoozeMinutes }),
+          ...(snoozePreset ? { preset: snoozePreset }
+            : snoozeMinutes === null ? { until: new Date(snoozeUntil).toISOString() } : { durationMinutes: snoozeMinutes }),
           idempotencyKey: workflowActionKey.current,
         })
       }
@@ -196,6 +202,24 @@ export function ConversationPanel({
   }
 
   const company = item.company !== item.source ? item.company : undefined
+  const owner = record?.owner
+
+  // Open a conversation at its newest message and follow new messages while the
+  // agent stays near the bottom; scrolling up to read history pauses following.
+  const scroller = useRef<HTMLDivElement>(null)
+  const following = useRef(true)
+  const scrolledCase = useRef<string | null>(null)
+  const lastMessageId = messages.at(-1)?.id
+  useLayoutEffect(() => {
+    const element = scroller.current
+    if (!element || messagesLoading || !lastMessageId) return
+    const opened = scrolledCase.current !== item.id
+    if (opened || following.current) {
+      element.scrollTop = element.scrollHeight
+      scrolledCase.current = item.id
+      following.current = true
+    }
+  }, [item.id, lastMessageId, messagesLoading])
 
   return (
     <section className={cn(className, "conversation-panel min-h-0 min-w-0 flex-col bg-background")} aria-label={t("Rozmowa {{value0}}", { value0: item.company })}>
@@ -207,6 +231,12 @@ export function ConversationPanel({
             <div className="mt-px flex min-w-0 items-center gap-1.5 text-xs text-ink2">
               {company && <><span className="truncate">{company}</span><span aria-hidden="true" className="text-muted-foreground">·</span></>}
               <span className="truncate">{item.platform === "slack" ? "Slack" : item.platform === "teams" ? "Teams" : "Telegram"} · <span className="usi-ref">{item.reference}</span></span>
+              {record && <><span aria-hidden="true" className="text-muted-foreground">·</span>
+                <span data-case-owner={owner?.id ?? "unassigned"} className="inline-flex min-w-0 items-center gap-1" title={t("Właściciel sprawy")}>
+                  {owner ? <><InitialsAvatar name={owner.fullName} size={16} tone={owner.id === currentUser?.id ? "me" : "soft"} />
+                    <span className="truncate"><span className="sr-only">{t("Właściciel sprawy")}: </span>{owner.fullName}</span></>
+                    : <><UserRound className="size-3.5 shrink-0" aria-hidden="true" /><span className="truncate">{t("Nieprzypisane")}</span></>}
+                </span></>}
             </div>
           </div>
           <span data-case-status data-status-tone={item.statusTone} className={cn("usi-chip", statusChipClass[item.statusTone])}>{item.status}</span>
@@ -233,8 +263,14 @@ export function ConversationPanel({
         {(workflow.cancelSnooze.isError || workflow.retryMessage.isError) && <p role="alert" className="mt-2 text-xs text-destructive">{t("Nie udało się odświeżyć stanu sprawy.")}</p>}
       </header>
 
-      <div className="usi-scroll min-h-0 min-w-0 flex-1 overflow-y-auto">
+      <div ref={scroller} data-conversation-scroller onScroll={(event) => {
+        const element = event.currentTarget
+        following.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80
+      }} className="usi-scroll min-h-0 min-w-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-[900px] flex-col gap-3.5 px-3 py-[18px] sm:px-6">
+          {record?.relatedCase?.id && !hasOlderMessages && <PreviousCaseHistory key={record.relatedCase.id}
+            related={{ ...record.relatedCase, id: record.relatedCase.id }} item={item} workflow={workflow}
+            canManageIntegrations={canManageIntegrations} />}
           {hasOlderMessages && <button type="button" onClick={loadOlderMessages} className="usi-btn usi-btn-g usi-btn-sm self-center !text-link">{t("Wczytaj starsze wiadomości")}</button>}
           {messagesLoading ? <p role="status" className="text-[13px] text-muted-foreground">{t("Wczytywanie wiadomości…")}</p>
             : messagesError ? <p role="alert" className="text-[13px] text-destructive">{t("Nie udało się wczytać wiadomości.")}</p>
@@ -258,7 +294,7 @@ export function ConversationPanel({
           </button>
         </div>
       )}
-      <Composer inputRef={replyInput} noteMode={noteMode} draft={draft} noteDraft={noteDraft} files={files} canReply={canReply} submitting={submitting}
+      <Composer inputRef={replyInput} noteMode={noteMode} draft={draft} noteDraft={noteDraft} files={files} canReply={canReply} canNote={canNote} submitting={submitting}
         hasContent={hasContent} error={noteMode ? noteError : sendError} replyTarget={!quoted?.sender ? replyTarget
           : item.platform === "slack" ? `${channelReply} · ${quoted.sender}`
           : t("Odpowiedź na wiadomość od {{author}}", { author: quoted.sender })}
@@ -273,9 +309,10 @@ export function ConversationPanel({
             {actionDialog === "reopen" && <p className="text-[13px] text-ink2">{t("Sprawa wróci do kolejki. Jeśli ten wątek ma już aktywną sprawę, otworzy się ona.")}</p>}
             {actionDialog === "ignore" && <textarea autoFocus value={actionText} onChange={(event) => setActionText(event.target.value)} className="usi-textarea h-24" placeholder={t("Powód (opcjonalnie)")} />}
             {(actionDialog === "resolve" || actionDialog === "admin") && <label className="block text-xs text-muted-foreground">{t("Kategoria rozwiązania")}<select value={resolutionCategory} onChange={(event) => setResolutionCategory(event.target.value)} className="usi-textarea mt-1 !py-1.5"><option value="">{t("Bez kategorii")}</option><option value="SOLVED">{t("Rozwiązane")}</option><option value="NO_ACTION_REQUIRED">{t("Brak wymaganej akcji")}</option><option value="DUPLICATE">{t("Duplikat")}</option><option value="OTHER">{t("Inne")}</option></select></label>}
-            {actionDialog === "snooze" && <SnoozeOptions minutes={snoozeMinutes} until={snoozeUntil}
-              onMinutes={(minutes) => { setSnoozeMinutes(minutes); workflowActionKey.current = null }}
-              onCustom={(until) => { setSnoozeMinutes(null); setSnoozeUntil(until); workflowActionKey.current = null }} />}
+            {actionDialog === "snooze" && <SnoozeOptions minutes={snoozeMinutes} preset={snoozePreset} until={snoozeUntil}
+              onMinutes={(minutes) => { setSnoozeMinutes(minutes); setSnoozePreset(null); workflowActionKey.current = null }}
+              onPreset={(preset) => { setSnoozeMinutes(null); setSnoozePreset(preset); workflowActionKey.current = null }}
+              onCustom={(until) => { setSnoozeMinutes(null); setSnoozePreset(null); setSnoozeUntil(until); workflowActionKey.current = null }} />}
             {actionDialog === "admin" && <label className="mt-3 block text-xs text-muted-foreground">{t("Agent")}<select value={validAssignee ? assigneeId : ""} onChange={(event) => setAssigneeId(event.target.value)} className="usi-textarea mt-1 !py-1.5"><option value="">{t("Wybierz agenta")}</option>{availableAssignees.map((agent) => <option key={agent.id} value={agent.id}>{agent.displayName}{agent.ignoreWeight === 2 ? t(" · głos ignorowania ×2") : ""}</option>)}</select></label>}
             {actionError && <p role="alert" className="mt-3 text-[13px] text-destructive">{userError(actionError)}</p>}
           </div>
