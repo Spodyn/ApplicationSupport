@@ -1161,8 +1161,11 @@ test('internal Case notes stay in USI with independent drafts, realtime and publ
     await englishNoteMode.click()
     await expect(page.getByRole('button', {name: 'Save note'})).toBeDisabled()
     expect((await command(page, path + '/resolve', {})).status()).toBe(200)
-    await expect(englishNoteMode).toBeDisabled()
-    expect((await command(page, endpoint, {body: 'Closed Case attempt'})).status()).toBe(409)
+    // DEC-NOTE-ANY-VIEWER-001: notes are allowed in any status and never reopen or change the Case.
+    await expect(englishNoteMode).toBeEnabled()
+    const resolved = await detail()
+    expect((await command(page, endpoint, {body: 'Note after resolution'})).status()).toBe(201)
+    expect(await detail()).toMatchObject({status: resolved.status, workflowStatus: resolved.workflowStatus, version: resolved.version})
     await expect(rendered(page).getByText(noteText, {exact: true})).toBeVisible()
     await expect(rendered(page).getByText(waitingNote, {exact: true})).toBeVisible()
   } finally {
