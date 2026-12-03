@@ -9,6 +9,9 @@ import java.util.regex.Pattern;
 final class SlackText {
 
     private static final Pattern TOKEN = Pattern.compile("<([^<>]{1,2000})>");
+    /** Matches what the UI Markdown link parser accepts as a destination. */
+    private static final Pattern WEB_LINK = Pattern.compile("https?://[^)\\s]{1,2040}", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SAFE_LABEL = Pattern.compile("[^\\]\\n]{1,2000}");
 
     private SlackText() { }
 
@@ -43,6 +46,11 @@ final class SlackText {
         }
         if (target.startsWith("mailto:")) {
             return blank(label) ? target.substring("mailto:".length()) : label;
+        }
+        String text = blank(label) ? target : label;
+        if (WEB_LINK.matcher(target).matches() && SAFE_LABEL.matcher(text).matches()) {
+            // Safe Markdown link: the UI renders it as a link without linkifying raw URLs (UX_VALIDATION).
+            return "[" + text + "](" + target + ")";
         }
         if (blank(label) || label.equals(target)) return target;
         return label + " (" + target + ")";

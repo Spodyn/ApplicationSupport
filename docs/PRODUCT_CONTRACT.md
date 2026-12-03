@@ -359,6 +359,6 @@ Owner-approved corrections from the QA feedback round. They add no role, permiss
 
 - **Continuation history** (DEC-CASE-CONTINUATION-HISTORY-001). A customer message after a terminal Case still creates a linked successor. Activity shows the continuation on both Cases. The successor's conversation offers the earlier Case's messages in a collapsed, read-only section.
 - **Header totals** (DEC-INBOX-HEADER-TOTAL-001). In Separate mode the Chats header and the navigation badge total every platform. Quick Views and their counters stay scoped to the active platform and name it.
-- **Readable mentions.** Slack user, channel, group and link markup, and Teams `<at>` mentions, are stored as readable text. Slack display names are resolved with `users:read` outside the database transaction and cached.
+- **Readable mentions.** Slack user, channel, group and link markup, and Teams `<at>` mentions, are stored as readable text; Slack web links become safe Markdown links (`[label](url)`) so they stay clickable without raw-URL linkification. Slack display names are resolved with `users:read` outside the database transaction and cached.
 - **Out of Office.** Automatic Out of Office replies are delivered and recorded like support messages. They are not human responses and leave the Case status and SLA unchanged.
 - **Accounts.** One credential form accepts either an invitation or a reset token, and the server recognises which it is. Administrators can reactivate an inactive account from the user list.

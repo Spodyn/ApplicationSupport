@@ -41,8 +41,12 @@ class SlackReadableMentionsTests {
                 "<@U1> see <#C9|support-test> <!here> <https://example.test/a?b=1|docs> <https://example.test> "
                         + "<mailto:a@example.test|a@example.test> <@U2|legacy> <!subteam^S1|@team> &lt;tag&gt; &amp;",
                 id -> id.equals("U1") ? Optional.of("Jan Kowalski") : Optional.empty()))
-                .isEqualTo("@Jan Kowalski see #support-test @here docs (https://example.test/a?b=1) https://example.test "
-                        + "a@example.test @legacy @team <tag> &");
+                .isEqualTo("@Jan Kowalski see #support-test @here [docs](https://example.test/a?b=1) "
+                        + "[https://example.test](https://example.test) a@example.test @legacy @team <tag> &");
+        // Links the UI Markdown parser cannot represent keep a readable plain-text fallback.
+        assertThat(SlackText.readable("<https://example.test/wiki/A_(b)|wiki> <https://example.test/x|a]b>",
+                id -> Optional.empty()))
+                .isEqualTo("wiki (https://example.test/wiki/A_(b)) a]b (https://example.test/x)");
         assertThat(SlackText.readable("<@U0C7NPD2HS4> hi", id -> Optional.empty())).isEqualTo("@U0C7NPD2HS4 hi");
     }
 
