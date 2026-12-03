@@ -25,7 +25,7 @@ interface AppShellProps {
 export function AppShell({ children }: AppShellProps) {
   const pathname = usePathname()
 
-  if (pathname === "/login" || pathname === "/activate") {
+  if (pathname === "/login" || pathname === "/activate" || pathname === "/forgot-password") {
     return <LanguageScope accountId={null}>{children}</LanguageScope>
   }
 

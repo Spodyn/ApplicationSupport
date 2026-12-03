@@ -8,7 +8,7 @@ This document is normative. Words such as **must**, **must not**, **only**, **al
 ## 1. V1 scope and tenancy
 
 1. V1 supports **Slack, Microsoft Teams and Telegram**.
-2. E-mail support channels and AI features are outside v1.
+2. E-mail support channels and AI features are outside v1. Outgoing system e-mail (account and notification messages) is owner-approved under DEC-SYSTEM-MAIL-001 and is not a support channel.
 3. Every customer has a separate deployment, PostgreSQL database, object storage, secrets and configuration.
 4. Runtime tables do not use a `tenant_id` in v1 and the application exposes no cross-tenant API or tenant selector.
 5. The codebase must remain shared: no customer-specific code forks.
@@ -362,3 +362,7 @@ Owner-approved corrections from the QA feedback round. They add no role, permiss
 - **Readable mentions.** Slack user, channel, group and link markup, and Teams `<at>` mentions, are stored as readable text; Slack web links become safe Markdown links (`[label](url)`) so they stay clickable without raw-URL linkification. Slack display names are resolved with `users:read` outside the database transaction and cached.
 - **Out of Office.** Automatic Out of Office replies are delivered and recorded like support messages. They are not human responses and leave the Case status and SLA unchanged.
 - **Accounts.** One credential form accepts either an invitation or a reset token, and the server recognises which it is. Administrators can reactivate an inactive account from the user list.
+
+## Owner-approved system e-mail (2026-12-03)
+
+**DEC-SYSTEM-MAIL-001.** An ADMIN-only, universal SMTP transport sends password-reset links (self-service and administrator-issued), invitation links, administrator test messages and SLA/operational alerts matched by e-mail notification rules. Recipients are the Case owner, all active administrators or fixed addresses. Notification e-mail carries metadata only, as section 14 requires. Delivery uses a durable queue with retries and never runs SMTP inside a database transaction. The SMTP password is write-only and encrypted at rest. One-time links are encrypted while queued and erased once the delivery is terminal. Roles, the permission catalog, workflow, SLA definitions and provider scope are unchanged; no new permission is introduced. An e-mail support channel remains a separate future decision. See [SYSTEM_MAIL.md](SYSTEM_MAIL.md).

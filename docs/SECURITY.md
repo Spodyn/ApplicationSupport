@@ -148,3 +148,13 @@ The operational owner decision replaces mandatory Jira/external lease attestatio
 ### Owner integration push-event safety (2026-11-29)
 
 The trusted-main workflow only qualifies (read-only token). Complete protected merges through the existing owner-authenticated `gh` session using `scripts/ci_merge.mjs --owner-cli` and its successful exact-revision qualification run. Actions-token merges are refused because GitHub suppresses their downstream push CI. The CLI rechecks all gates and owner identity, and uses an exclusive git-common-directory lock across local worktrees. No new secret, external lease or deployment bypass is introduced. [Procedure](CI_INTEGRATION.md).
+
+## System e-mail (DEC-SYSTEM-MAIL-001)
+
+- `/api/v1/admin/mail/**` requires the ADMIN role in both the filter chain and the service; no granular permission grants it.
+- The SMTP password is write-only. It is stored as AES-256-GCM ciphertext under a key derived from `usi.mail.credential-key` (default: the instance cursor-signing key) and is never returned, logged or audited.
+- Authenticated SMTP requires STARTTLS (mandatory) or SSL/TLS, with server identity verified. Plaintext SMTP is allowed only without credentials.
+- Addresses accept exactly one plain address; display names, lists and CR/LF are rejected. Template variables are HTML-escaped and stripped of control characters, and subjects are single-line.
+- One-time tokens are encrypted in `mail_deliveries` and erased on `SENT`, `FAILED` or `EXPIRED`. E-mailed links carry the token in the URL fragment, which the activation page removes immediately.
+- Self-service reset keeps its neutral `202` and abuse budget. When mail is disabled, no token is created.
+- An administrator can point SMTP at any reachable host (accepted SSRF boundary for an audited ADMIN-only setting).

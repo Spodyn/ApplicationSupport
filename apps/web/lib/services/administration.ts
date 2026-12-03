@@ -42,6 +42,8 @@ export interface AdministrationUserRepository {
 export interface CredentialActionToken {
   token: string
   expiresAt: string
+  /** True when the one-time link was also queued for e-mail delivery to the user. */
+  emailQueued?: boolean
 }
 
 export interface AdministrationSettingsRepository {

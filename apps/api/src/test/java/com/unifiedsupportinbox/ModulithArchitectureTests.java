@@ -24,6 +24,7 @@ class ModulithArchitectureTests {
             "sla",
             "ooo",
             "notification",
+            "mail",
             "analytics",
             "audit",
             "storage",

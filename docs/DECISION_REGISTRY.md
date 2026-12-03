@@ -145,3 +145,7 @@ Owner-approved resolutions of the 2026-12-03 QA feedback. No role, permission, p
 - **DEC-CASE-ORDERING-UNREAD-001.** Unread NEW work comes before other active work. Each bucket orders by the latest message, and the navigation badge counts the viewer's unread Cases.
 - **DEC-CASE-CONTINUATION-HISTORY-001.** A successor Case is linked in Activity on both Cases and shows the earlier conversation read-only.
 - **DEC-INBOX-HEADER-TOTAL-001.** In Separate mode the header and badge total every platform. Quick Views stay scoped to and labelled with the active platform.
+
+## System e-mail, 2026-12-03
+
+**DEC-SYSTEM-MAIL-001 — owner approved.** ADMIN-only universal SMTP sends password-reset links (self-service and administrator-issued), invitations, test messages and metadata-only SLA/operational alerts to the Case owner, active administrators or fixed addresses. The SMTP password is write-only and encrypted. Links are encrypted while queued and erased afterwards. Delivery uses a durable retried queue outside transactions, with no new role or permission. Not a support channel. [Contract](SYSTEM_MAIL.md).

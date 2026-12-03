@@ -53,7 +53,7 @@ Plaintext password nie trafia do DB, logów, audit, events ani command line.
 - nowy invite unieważnia wcześniejsze aktywne invite tego usera,
 - user nie loguje się przed ustawieniem pierwszego hasła.
 
-V1 nie wymaga produkcyjnego e-mail providera do dostarczenia invite; dev/test może użyć kontrolowanego kanału testowego.
+Gdy administrator skonfiguruje pocztę systemową (DEC-SYSTEM-MAIL-001, [SYSTEM_MAIL.md](SYSTEM_MAIL.md)), link zaproszenia i resetu jest dodatkowo wysyłany e-mailem, a użytkownik może sam poprosić o reset na stronie `/forgot-password`. Bez skonfigurowanej poczty administrator nadal przekazuje jednorazowy token bezpiecznym kanałem; samodzielny reset nie tworzy wtedy tokenu, a odpowiedź pozostaje neutralna.
 
 ## Password reset
 

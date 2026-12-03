@@ -18,7 +18,7 @@ Pozycja poza v1 nie jest obietnicą późniejszego terminu. Jej dodanie wymaga n
 - **Microsoft Teams:** standard channels oraz group chats; private/shared channels poza v1.
 - **Telegram:** private chats, groups/supergroups i forum topics; broadcast channels poza v1.
 
-E-mail widoczny w historycznych mock fixtures `/cases` nie jest czwartym kanałem domenowym. Adres e-mail użytkownika jest danymi konta, nie kanałem wsparcia.
+E-mail widoczny w historycznych mock fixtures `/cases` nie jest czwartym kanałem domenowym. Adres e-mail użytkownika jest danymi konta, nie kanałem wsparcia. Wychodząca poczta systemowa (reset hasła, zaproszenia, alerty SLA) jest zatwierdzona osobno (DEC-SYSTEM-MAIL-001, [SYSTEM_MAIL.md](SYSTEM_MAIL.md)) i również nie jest kanałem wsparcia.
 
 ## Powierzchnie produktu v1
 

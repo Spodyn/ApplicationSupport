@@ -104,6 +104,28 @@ describe("auth API adapter", () => {
     expect(new Headers(init.headers).get("X-XSRF-TOKEN")).toBe("e2e-csrf")
   })
 
+  it("requests a password reset with a trimmed address after priming CSRF", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: "AUTHENTICATION_REQUIRED", title: "Authentication required", status: 401 }), {
+          status: 401,
+          headers: { "content-type": "application/problem+json" },
+        }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 202 }))
+    vi.stubGlobal("fetch", fetchMock)
+
+    await apiCurrentUserRepository.requestPasswordReset("  agent@example.com ")
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const init = fetchMock.mock.calls[1]?.[1] as RequestInit
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/v1/auth/password-reset/request")
+    expect(init.method).toBe("POST")
+    expect(init.body).toBe(JSON.stringify({ email: "agent@example.com" }))
+    expect(new Headers(init.headers).get("X-XSRF-TOKEN")).toBe("e2e-csrf")
+  })
+
   it("maps a generic 401 to the service-level authentication error", async () => {
     vi.stubGlobal(
       "fetch",

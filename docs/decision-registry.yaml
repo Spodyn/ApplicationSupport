@@ -663,6 +663,13 @@ decisions:
     rule: In Separate mode the Chats header count and navigation badge total every platform, while Quick Views and their counters stay scoped to and labelled with the active platform.
     canonical_docs: [PRODUCT_CONTRACT.md, INBOX_PREFERENCES.md]
 
+  - id: DEC-SYSTEM-MAIL-001
+    status: owner-approved
+    date: '2026-12-03'
+    source: [OWNER_REQUEST_2026_12_03_SYSTEM_MAIL_AND_ESCALATIONS]
+    rule: ADMIN-only universal SMTP system e-mail for self-service and administrator password reset, invitations, test messages and metadata-only SLA/operational alert rules (Case owner, active administrators, fixed addresses). Write-only AES-GCM SMTP password; one-time links encrypted while queued and erased when terminal; credentials never over plaintext SMTP. Durable SKIP LOCKED queue outside transactions, one e-mail per recipient per intent, bounded retries. No new role or permission; e-mail support channel, WhatsApp and voice escalation are separate decisions.
+    canonical_docs: [SYSTEM_MAIL.md, PRODUCT_CONTRACT.md, SECURITY.md]
+
 technical_resolutions:
   - id: TECH-TEAMS-SELECTED-FILES-001
     source: [OWNER_REQUEST_2026_11_19_TEAMS_AUDIT, OWNER_APPROVAL_2026_11_19_TEAMS_SITE_WRITE]

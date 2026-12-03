@@ -3960,6 +3960,85 @@
         "live": "NOT TESTED",
         "note": "No deployed acceptance is claimed."
       }
+    },
+    {
+      "id": "MAIL",
+      "feature": "System e-mail (SMTP settings, reset/invitation e-mail, SLA e-mail notifications)",
+      "status": "IMPLEMENTED",
+      "risk": "HIGH",
+      "expected": "ADMIN-only universal SMTP settings with write-only AES-GCM password and test send; self-service and administrator reset/invitation links e-mailed from a durable SKIP LOCKED queue outside transactions; one metadata-only SLA e-mail per recipient per intent; bounded retries; plaintext credentials and header injection rejected",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/mail/internal/SystemMailIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/mail/internal/MailSafetyTests.java",
+        "apps/web/tests/unit/http-transport.test.ts",
+        "apps/web/tests/e2e/application.spec.ts"
+      ],
+      "gap": "Real Gmail/Microsoft 365/SES delivery, SPF/DKIM/DMARC and inbox placement require an owner-provided account and domain; CI uses a disposable Mailpit container only",
+      "sources": [
+        "docs/PRODUCT_CONTRACT.md",
+        "apps/api/src/main/java/com/unifiedsupportinbox/mail",
+        "apps/web/components/settings/mail-settings-panel.tsx",
+        "apps/web/components/auth/forgot-password-form.tsx"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "MAIL-POSITIVE",
+          "expected": "Admin saves SMTP settings, test send arrives, reset link e-mailed and sets a new password, SLA rule e-mails owner/admins/addresses"
+        },
+        "negative": {
+          "id": "MAIL-NEGATIVE",
+          "expected": "Non-admin denied, password never returned or logged, credentials over plaintext SMTP, stale version and header injection rejected, unknown account gets the same neutral response"
+        },
+        "boundary": {
+          "id": "MAIL-BOUNDARY",
+          "expected": "Duplicate intents and overlapping rules send once per recipient, unreachable server retries then fails and erases the one-time link, newer link supersedes older pending mail"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/mail/internal/SystemMailIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/mail/internal/SystemMailIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/mail/internal/MailSafetyTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/mail/internal/MailSafetyTests.java",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/http-transport.test.ts",
+          "identifier": "resolves a bodyless 202 Accepted such as the neutral password-reset request",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "test"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "Settings configures system e-mail with a write-only password, a test send and an SLA rule",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "test"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "forgot password sends a neutral request and an e-mailed link prefills the reset form from the URL fragment",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "test"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "dc81e6dd31921c4c8c71d3db3462c0347d6b164b",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "No real SMTP provider acceptance is claimed."
+      }
     }
   ],
   "schemaVersion": 2,

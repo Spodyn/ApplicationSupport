@@ -23,6 +23,8 @@ public final class TestInfrastructure {
 
     private static final DockerImageName POSTGRES_IMAGE = DockerImageName.parse("postgres:18.6");
     private static final DockerImageName RABBITMQ_IMAGE = DockerImageName.parse("rabbitmq:4.3.5-management");
+    private static final DockerImageName MAILPIT_IMAGE = DockerImageName.parse(
+            "axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d");
     private static final DockerImageName MINIO_IMAGE = DockerImageName.parse("usi/minio:RELEASE.2025-09-07T16-13-09Z");
 
     private TestInfrastructure() {
@@ -51,6 +53,17 @@ public final class TestInfrastructure {
         minio.withExposedPorts(9000);
         minio.waitingFor(Wait.forHttp("/minio/health/ready").forPort(9000).forStatusCode(200));
         return minio;
+    }
+
+    /**
+     * Disposable fake SMTP server (port 1025) with an HTTP inspection API (port 8025). It accepts
+     * every message and never relays, so system-mail tests never reach a real mailbox.
+     */
+    public static GenericContainer<?> mailpit() {
+        GenericContainer<?> mailpit = new GenericContainer<>(MAILPIT_IMAGE);
+        mailpit.withExposedPorts(1025, 8025);
+        mailpit.waitingFor(Wait.forHttp("/livez").forPort(8025).forStatusCode(200));
+        return mailpit;
     }
 
     /**
