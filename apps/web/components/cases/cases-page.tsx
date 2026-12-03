@@ -113,7 +113,7 @@ function CaseWorkspace({
   const [advancedFilters, setAdvancedFilters] = useState<AdvancedFilter[]>([])
   const [serverSearch, setServerSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState<InboxWorkflowStatus | "">("")
-  const [providerFilter, setProviderFilter] = useState<"slack" | "teams" | "telegram" | "">("")
+  const [providerFilter, setProviderFilter] = useState<"slack" | "teams" | "telegram" | "email" | "">("")
   const [ownerFilter, setOwnerFilter] = useState("")
   const filterMenuRef = useRef<HTMLDivElement>(null)
   const readAttempt = useRef<string | null>(null)

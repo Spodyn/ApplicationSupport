@@ -9,6 +9,8 @@ export function mapApiChannel(channel: ApiChannel): Channel {
       return "teams"
     case "TELEGRAM":
       return "telegram"
+    case "EMAIL":
+      return "email"
     default:
       return assertNever(channel)
   }

@@ -249,6 +249,18 @@ There is no historical import at connection time. USI handles new updates after 
 
 If Telegram requires one logical USI Message to be split into multiple provider delivery parts, the database still exposes one logical Message with ordered provider-part delivery metadata.
 
+## 4A. E-mail (DEC-EMAIL-CHANNEL-001)
+
+The full contract is in [EMAIL_CHANNEL.md](EMAIL_CHANNEL.md). Summary:
+
+- **Integration:** one `EMAIL` integration per IMAP/SMTP mailbox, created by the mailbox endpoint, not by bot onboarding. Sign-in uses a password; OAuth for Microsoft 365/Google is a later phase.
+- **Channels:** each sender address is a channel with grouping strategy `EMAIL_THREAD`. A new sender is assigned to the mailbox's default customer, and the administrator can remap or ignore it on the Channels tab.
+- **Grouping:** `In-Reply-To`/`References` resolve the thread through the mailbox thread index. A new e-mail opens a conversation of its own. Active Case and resolved-reply rules are the common ones.
+- **Ingress:** polling (no webhook), read-only with peek, cursor by UID and `UIDVALIDITY`. Only mail received after connecting is read; there is no history import or recovery.
+- **Loop prevention:** automatic replies, delivery reports, bounces and the mailbox's own copies are dropped before intake.
+- **Outbound:** plain-text SMTP reply to the conversation's sender with threading headers. The `Message-ID` is derived from the idempotency key; only `CLEAN` attachments are sent.
+- **Edits/deletes:** e-mail has none; a deleted message only stops a pending attachment transfer (`EMAIL_FILE_MESSAGE_DELETED`).
+
 ## 5. Attachments across providers
 
 Slack inbound replies, including `thread_broadcast`, use the event's

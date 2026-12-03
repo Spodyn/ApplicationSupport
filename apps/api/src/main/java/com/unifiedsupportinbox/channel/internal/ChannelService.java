@@ -115,6 +115,7 @@ class ChannelService {
             case TEAMS -> groupingStrategy == ChannelGroupingStrategy.TEAMS_ROOT_REPLIES;
             case TELEGRAM -> groupingStrategy == ChannelGroupingStrategy.TELEGRAM_TOPIC
                     || groupingStrategy == ChannelGroupingStrategy.TELEGRAM_CHAT_ACTIVE_CASE;
+            case EMAIL -> groupingStrategy == ChannelGroupingStrategy.EMAIL_THREAD;
         };
         if (!supported) {
             throw ApiProblemException.validationFailed(

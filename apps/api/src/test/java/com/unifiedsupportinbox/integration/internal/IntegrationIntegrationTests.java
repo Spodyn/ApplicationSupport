@@ -161,7 +161,7 @@ class IntegrationIntegrationTests {
 
         assertThatThrownBy(() -> jdbc.update("""
                 INSERT INTO integrations (provider, display_name, status, health, config_json)
-                VALUES ('EMAIL', 'Unsupported', 'CONFIGURING', 'UNKNOWN', '{}'::jsonb)
+                VALUES ('WHATSAPP', 'Unsupported', 'CONFIGURING', 'UNKNOWN', '{}'::jsonb)
                 """))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }

@@ -18,7 +18,7 @@ import org.springframework.stereotype.Component;
  * The purpose is bound as associated data: a payload ciphertext cannot be replayed as a password.
  */
 @Component
-class MailCredentialCipher {
+class MailCredentialCipher implements com.unifiedsupportinbox.mail.MailSecretProtector {
 
     static final String SMTP_LOGIN = "smtp-password";
     static final String PAYLOAD = "mail-payload";
@@ -44,6 +44,16 @@ class MailCredentialCipher {
         } catch (GeneralSecurityException impossible) {
             throw new IllegalStateException("Mail credential cipher is unavailable.");
         }
+    }
+
+    @Override
+    public byte[] protect(String purpose, byte[] plaintext) {
+        return encrypt(purpose, plaintext);
+    }
+
+    @Override
+    public byte[] reveal(String purpose, byte[] ciphertext) {
+        return decrypt(purpose, ciphertext);
     }
 
     byte[] encrypt(String purpose, byte[] plaintext) {

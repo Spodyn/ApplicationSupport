@@ -9,6 +9,7 @@ import com.unifiedsupportinbox.integration.IntegrationHealth;
 import com.unifiedsupportinbox.integration.IntegrationProvider;
 import com.unifiedsupportinbox.integration.IntegrationStatus;
 import com.unifiedsupportinbox.integration.IntegrationView;
+import com.unifiedsupportinbox.integration.ProviderIntegrationProvisioning;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.LinkedHashMap;
@@ -21,7 +22,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-class IntegrationService {
+class IntegrationService implements ProviderIntegrationProvisioning {
 
     private static final String MANAGE_INTEGRATIONS = "manage_integrations";
     private static final Pattern SAFE_SECRET_REFERENCE = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._/-]{0,511}");
@@ -41,6 +42,27 @@ class IntegrationService {
         this.connectionTesters = List.copyOf(connectionTesters);
         this.auditEvents = auditEvents;
         this.connectionTestRunner = connectionTestRunner;
+    }
+
+    @Override
+    @Transactional
+    public IntegrationView createIntegration(Authentication actor, IntegrationProvider provider, String displayName,
+            String workspaceExternalId, String workspaceName, String secretRef) {
+        return create(actor, new IntegrationConfigurationInput(provider, displayName, workspaceExternalId, workspaceName, secretRef));
+    }
+
+    @Override
+    @Transactional
+    public IntegrationView updateIntegration(Authentication actor, UUID integrationId, IntegrationProvider provider,
+            String displayName, String workspaceExternalId, String workspaceName, String secretRef) {
+        return update(actor, integrationId,
+                new IntegrationConfigurationInput(provider, displayName, workspaceExternalId, workspaceName, secretRef));
+    }
+
+    @Override
+    @Transactional
+    public IntegrationView changeStatus(Authentication actor, UUID integrationId, IntegrationStatus status) {
+        return setStatus(actor, integrationId, status);
     }
 
     @Transactional(readOnly = true)

@@ -22,6 +22,7 @@ export const channelLabels: Record<Channel, string> = {
   slack: "Slack",
   teams: "Microsoft Teams",
   telegram: "Telegram",
+  email: "E-mail",
 }
 
 export const deliveryStatusLabels: Record<MessageDeliveryStatus, string> = {

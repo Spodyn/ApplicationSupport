@@ -1,4 +1,4 @@
-import { Send, UsersRound } from "lucide-react"
+import { Mail, Send, UsersRound } from "lucide-react"
 import type { Channel } from "@/lib/domain/shared"
 import { channelLabels } from "@/lib/domain/labels"
 import { cn } from "@/lib/utils"
@@ -26,8 +26,10 @@ export function PlatformMark({ channel, size = "sm", className }: {
         </span>
       ) : channel === "teams" ? (
         <UsersRound aria-hidden="true" className={cn(style.icon, "text-channel-teams")} strokeWidth={2} />
-      ) : (
+      ) : channel === "telegram" ? (
         <Send aria-hidden="true" className={cn(style.icon, "text-channel-telegram")} strokeWidth={2} />
+      ) : (
+        <Mail aria-hidden="true" className={cn(style.icon, "text-primary")} strokeWidth={2} />
       )}
     </span>
   )

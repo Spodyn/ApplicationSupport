@@ -35,7 +35,7 @@ export interface InboxListQuery {
   statusScope?: "all" | "active" | "terminal"
   customerId?: string
   channelId?: string
-  provider?: "slack" | "teams" | "telegram"
+  provider?: "slack" | "teams" | "telegram" | "email"
   ownerId?: string
   search?: string
 }
@@ -52,7 +52,7 @@ export interface InboxFilterOptions {
   customers: Array<{ id: string; name: string }>
   channels: Array<{ id: string; name: string }>
   owners: Array<{ id: string; name: string }>
-  providers: Array<"slack" | "teams" | "telegram">
+  providers: Array<"slack" | "teams" | "telegram" | "email">
 }
 
 export interface InboxPendingAttachment extends InboxAttachment {

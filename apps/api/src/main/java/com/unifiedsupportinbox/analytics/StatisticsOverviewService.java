@@ -38,8 +38,8 @@ class StatisticsOverviewService {
     private static String normalizeProvider(String provider) {
         if (provider == null || provider.isBlank()) return null;
         String normalized = provider.strip().toUpperCase(java.util.Locale.ROOT);
-        if (!List.of("SLACK", "TEAMS", "TELEGRAM").contains(normalized)) {
-            throw ApiProblemException.validationFailed("provider must be SLACK, TEAMS, or TELEGRAM.");
+        if (!List.of("SLACK", "TEAMS", "TELEGRAM", "EMAIL").contains(normalized)) {
+            throw ApiProblemException.validationFailed("provider must be SLACK, TEAMS, TELEGRAM, or EMAIL.");
         }
         return normalized;
     }

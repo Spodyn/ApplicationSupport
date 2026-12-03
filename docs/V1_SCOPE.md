@@ -6,7 +6,7 @@
 
 | Obszar | GA / v1 | Poza v1 |
 |---|---|---|
-| Kanały wsparcia | Slack, Microsoft Teams, Telegram | E-mail jako kanał wsparcia |
+| Kanały wsparcia | Slack, Microsoft Teams, Telegram, e-mail (DEC-EMAIL-CHANNEL-001) | — |
 | AI | Brak funkcji AI | Wszystkie funkcje AI |
 | Tenancy | Jeden klient = osobny deployment/DB/storage/secrets/config | Runtime multi-tenant i cross-tenant API |
 
@@ -18,7 +18,9 @@ Pozycja poza v1 nie jest obietnicą późniejszego terminu. Jej dodanie wymaga n
 - **Microsoft Teams:** standard channels oraz group chats; private/shared channels poza v1.
 - **Telegram:** private chats, groups/supergroups i forum topics; broadcast channels poza v1.
 
-E-mail widoczny w historycznych mock fixtures `/cases` nie jest czwartym kanałem domenowym. Adres e-mail użytkownika jest danymi konta, nie kanałem wsparcia. Wychodząca poczta systemowa (reset hasła, zaproszenia, alerty SLA) jest zatwierdzona osobno (DEC-SYSTEM-MAIL-001, [SYSTEM_MAIL.md](SYSTEM_MAIL.md)) i również nie jest kanałem wsparcia.
+- **E-mail:** skrzynka IMAP/SMTP podłączona przez administratora; nowy e-mail tworzy sprawę, odpowiedź w wątku trafia do istniejącej (zatwierdzone przez właściciela 2026-12-03, DEC-EMAIL-CHANNEL-001, [EMAIL_CHANNEL.md](EMAIL_CHANNEL.md)). Logowanie OAuth Microsoft 365/Google jest późniejszą fazą.
+
+Adres e-mail użytkownika jest danymi konta, nie kanałem wsparcia. Wychodząca poczta systemowa (reset hasła, zaproszenia, alerty SLA) jest zatwierdzona osobno (DEC-SYSTEM-MAIL-001, [SYSTEM_MAIL.md](SYSTEM_MAIL.md)) i również nie jest kanałem wsparcia.
 
 ## Powierzchnie produktu v1
 

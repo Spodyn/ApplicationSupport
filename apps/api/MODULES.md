@@ -18,6 +18,7 @@ cycles and references into another module's internal packages.
 - `workflow` — case commands and workflow state transitions.
 - `sla` — SLA clocks, deadlines and breach projections.
 - `notification` — notification decisions and delivery orchestration.
+- `provider.email` (inside `provider`) — e-mail support channel: IMAP mailbox polling, thread index, inbound worker, attachment transfer and SMTP reply delivery. Uses `mail.MailSecretProtector` for the mailbox password and `integration.ProviderIntegrationProvisioning` to create the `EMAIL` integration.
 - `mail` — system e-mail: administrator SMTP settings, account e-mail (reset/invitation) and e-mail notification rules; observes notification intents and sends from a durable queue.
 - `analytics` — statistics and reporting projections.
 - `audit` — immutable audit-event model and queries.

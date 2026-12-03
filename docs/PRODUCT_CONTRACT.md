@@ -8,7 +8,7 @@ This document is normative. Words such as **must**, **must not**, **only**, **al
 ## 1. V1 scope and tenancy
 
 1. V1 supports **Slack, Microsoft Teams and Telegram**.
-2. E-mail support channels and AI features are outside v1. Outgoing system e-mail (account and notification messages) is owner-approved under DEC-SYSTEM-MAIL-001 and is not a support channel.
+2. AI features are outside v1. The e-mail support channel is owner-approved under DEC-EMAIL-CHANNEL-001 (see the section below). Outgoing system e-mail (account and notification messages) is owner-approved under DEC-SYSTEM-MAIL-001 and is not a support channel.
 3. Every customer has a separate deployment, PostgreSQL database, object storage, secrets and configuration.
 4. Runtime tables do not use a `tenant_id` in v1 and the application exposes no cross-tenant API or tenant selector.
 5. The codebase must remain shared: no customer-specific code forks.
@@ -354,4 +354,18 @@ The owner's design handoff replaces the earlier visual baseline. Every authentic
 
 ## Owner-approved system e-mail (2026-12-03)
 
-**DEC-SYSTEM-MAIL-001.** An ADMIN-only, universal SMTP transport sends password-reset links (self-service and administrator-issued), invitation links, administrator test messages and SLA/operational alerts matched by e-mail notification rules. Recipients are the Case owner, all active administrators or fixed addresses. Notification e-mail carries metadata only, as section 14 requires. Delivery uses a durable queue with retries and never runs SMTP inside a database transaction. The SMTP password is write-only and encrypted at rest. One-time links are encrypted while queued and erased once the delivery is terminal. Roles, the permission catalog, workflow, SLA definitions and provider scope are unchanged; no new permission is introduced. An e-mail support channel remains a separate future decision. See [SYSTEM_MAIL.md](SYSTEM_MAIL.md).
+**DEC-SYSTEM-MAIL-001.** An ADMIN-only, universal SMTP transport sends password-reset links (self-service and administrator-issued), invitation links, administrator test messages and SLA/operational alerts matched by e-mail notification rules. Recipients are the Case owner, all active administrators or fixed addresses. Notification e-mail carries metadata only, as section 14 requires. Delivery uses a durable queue with retries and never runs SMTP inside a database transaction. The SMTP password is write-only and encrypted at rest. One-time links are encrypted while queued and erased once the delivery is terminal. Roles, the permission catalog, workflow, SLA definitions and provider scope are unchanged; no new permission is introduced. The e-mail support channel is approved separately under DEC-EMAIL-CHANNEL-001. See [SYSTEM_MAIL.md](SYSTEM_MAIL.md).
+
+## Owner-approved e-mail support channel (2026-12-03)
+
+**DEC-EMAIL-CHANNEL-001.** E-mail is a fourth support provider (`EMAIL`) beside Slack, Microsoft Teams and Telegram.
+
+- **Connection:** an ADMIN with `manage_integrations` connects an IMAP/SMTP mailbox. The password is write-only, encrypted at rest and accepted only over SSL/TLS or mandatory STARTTLS. Microsoft 365/Google OAuth is a later phase.
+- **Reading:** only mail received after connecting is read, read-only and without marking it as read.
+- **Cases:** a new e-mail opens a new Case. A reply identified by `In-Reply-To`/`References` joins its thread's conversation, and the existing grouping rules apply; a reply after resolution opens a related new Case.
+- **Customers:** each sender address is a channel. It is assigned to the mailbox's default customer until an administrator remaps or ignores it.
+- **Ignored:** automatic replies, bounces and the mailbox's own copies create no Case.
+- **Replies:** agent replies are threaded, idempotent plain-text SMTP messages from the mailbox.
+- **Attachments:** the common attachment limits apply. Files are quarantined and served or forwarded only after a `CLEAN` scan.
+
+Workflow, the six statuses, roles, permissions and SLA definitions are unchanged. See [EMAIL_CHANNEL.md](EMAIL_CHANNEL.md).

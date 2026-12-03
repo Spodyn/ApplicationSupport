@@ -158,3 +158,15 @@ The trusted-main workflow only qualifies (read-only token). Complete protected m
 - One-time tokens are encrypted in `mail_deliveries` and erased on `SENT`, `FAILED` or `EXPIRED`. E-mailed links carry the token in the URL fragment, which the activation page removes immediately.
 - Self-service reset keeps its neutral `202` and abuse budget. When mail is disabled, no token is created.
 - An administrator can point SMTP at any reachable host (accepted SSRF boundary for an audited ADMIN-only setting).
+
+## E-mail support channel (DEC-EMAIL-CHANNEL-001)
+
+- Mailbox endpoints (`/api/v1/admin/integrations/email`, `/api/v1/admin/integrations/{id}/email-mailbox/**`) require ROLE_ADMIN plus `manage_integrations` in the filter chain and the service. Responses are `Cache-Control: no-store`.
+- The mailbox password is write-only. It is stored as AES-256-GCM ciphertext (purpose `mailbox-password`, same key derivation as system mail) and is never returned, logged or audited. Audit records name the mailbox address and servers only.
+- IMAP and SMTP accept only SSL/TLS or mandatory STARTTLS, TLS 1.2/1.3, with server identity checked. A mailbox is saved only after both sign-ins succeed, and connection errors are reported as stable codes without server text.
+- IMAP is opened read-only with peek: the application never deletes, moves or flags customer mail. History before the connection is not imported.
+- Loop prevention: automatic replies (`Auto-Submitted`, `Precedence`, `X-Autoreply`), delivery reports, empty `Return-Path`, `mailer-daemon`/`postmaster` and the mailbox's own address create no Case.
+- HTML mail is reduced to plain text (scripts, styles and markup removed) before it is stored or shown. Bodies are bounded to 20,000 characters.
+- Attachments: at most 20 per message, 25 MiB each. They are streamed through a bounded temporary file into quarantined object storage with SHA-256, then pass the common malware/file-type scan. They are downloadable or forwarded only when `CLEAN`; outgoing replies refuse any non-`CLEAN` attachment.
+- Outgoing `Message-ID` values are derived from the delivery idempotency key, so retries cannot send a second distinct message. The recipient is always the conversation's sender, never an address taken from message content.
+- An administrator can point IMAP/SMTP at any reachable host (same accepted SSRF boundary as system mail).

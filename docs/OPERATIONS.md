@@ -280,6 +280,13 @@ GitHub scopes caches by Git ref: a pull request run can read caches of its base 
 
 Deploy and verify the Teams routing compatibility image across every writer before the API/UI stage exposes conversation modes. The compatibility image is the safe rollback floor once Channel-based is enabled. Roll back UI/API to that image without removing V60 or modifying active Cases; pre-compatibility binaries are not a valid rollback target while channel mode remains effective. See [the mode and rollout contract](TEAMS_CONVERSATION_MODES.md).
 
+## E-mail support channel
+
+- Connect a mailbox under Settings → Integrations → *Add e-mail*. The save checks IMAP and SMTP sign-in first. For Gmail, enable IMAP and use an app password (2-step verification required). Microsoft 365 needs OAuth, which is a later phase.
+- Properties: `usi.email.poller.enabled` (default `true`), `usi.email.poller.interval` (default `60s`) and `usi.email.inbound-worker.enabled` (default `true`). Several nodes may poll at once; the SKIP LOCKED lease lets only one of them read a given mailbox at a time.
+- A failing mailbox backs off exponentially up to 30 minutes and reports to integration health; the last error code is shown in the mailbox dialog. Inbound events retry 8 times and then go to the DLQ. Attachment transfers retry up to 7 times within 24 hours.
+- Rotating `usi.mail.credential-key` (or the cursor-signing key) requires re-entering every mailbox password (`MAILBOX_PASSWORD_UNREADABLE`). See [EMAIL_CHANNEL.md](EMAIL_CHANNEL.md).
+
 ## System e-mail
 
 - Configure SMTP under Settings → Connections → E-mail, save, then *Send test* before enabling. Delivery status and stable error codes are shown under *Recent e-mails*.

@@ -49,7 +49,7 @@ export function cardTone(item: CasePresentation): CardTone {
 }
 
 export function providerLabel(provider: Channel) {
-  return ({ slack: "Slack", teams: "Microsoft Teams", telegram: "Telegram" })[provider] ?? provider
+  return ({ slack: "Slack", teams: "Microsoft Teams", telegram: "Telegram", email: "E-mail" })[provider] ?? provider
 }
 
 export function timeLabel(value: string): string {

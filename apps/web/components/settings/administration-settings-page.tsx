@@ -3,6 +3,7 @@
 import { CallbackAddress, ProviderConnectionStatus } from "./provider-connection-status"
 import { useProviderSetup, useTelegramAccountAvailability } from "@/lib/services/queries"
 import { TelegramAccountDialog } from "./telegram-account-dialog"
+import { EmailMailboxDialog } from "./email-mailbox-dialog"
 import { IntegrationGuide, ProviderSetupLinks } from "./integration-guide"
 import { IntegrationResyncPanel } from "./integration-resync-panel"
 import { TeamsConversationModeControl } from "./teams-conversation-mode"
@@ -345,6 +346,7 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
   const runtime = useProviderSetup()
   const telegramAvailability = useTelegramAccountAvailability()
   const [telegramId, setTelegramId] = useState<string>()
+  const [emailMailbox, setEmailMailbox] = useState<{ id?: string }>()
   const [telegramCredentialsOpen, setTelegramCredentialsOpen] = useState(false)
   const [telegramApiId, setTelegramApiId] = useState("")
   const [telegramApiHash, setTelegramApiHash] = useState("")
@@ -427,7 +429,7 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
   const unavailable = data.filter((item) => item.status !== "enabled")
 
   return (
-    <SettingsSection title={t("Integracje")} description={t("Konfiguruj połączenia i ignorowane kanały Slack, Teams i Telegram.")} actions={
+    <SettingsSection title={t("Integracje")} description={t("Konfiguruj połączenia i ignorowane kanały Slack, Teams, Telegram i e-mail.")} actions={
       <div className="flex flex-wrap gap-2.5">
         <Button size="sm" onClick={() => openConfiguration()}><Plus /> {t("Dodaj Slack")}</Button>
         {telegramAvailability.data?.available && !data.some((item) => item.platform === "telegram" && item.workspaceId === "tdlib-account") && (
@@ -440,6 +442,7 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
           </Button>
         )}
         <Button size="sm" variant="outline" disabled={data.some((i) => i.platform === "teams")} onClick={() => openConfiguration(undefined, "teams")}><Plus /> {t("Dodaj Teams")}</Button>
+        <Button size="sm" variant="outline" onClick={() => setEmailMailbox({})}><Plus /> {t("Dodaj e-mail")}</Button>
       </div>
     }>
       <Notice tone="info" icon={Info} title={t("Konfiguracja chroniona")}>
@@ -493,7 +496,8 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
             }} /></div>}
             {(integration.platform === "slack" || integration.platform === "teams") && <IntegrationResyncPanel id={integration.id} disabled={integration.status !== "enabled"} />}
             <div className="mt-auto flex flex-wrap gap-1.5 border-t border-border pt-3">
-              {integration.platform !== "telegram" && <Button variant="outline" size="sm" onClick={() => openConfiguration(integration)}><Settings2 /> {t("Konfiguruj")}</Button>}
+              {(integration.platform === "slack" || integration.platform === "teams") && <Button variant="outline" size="sm" onClick={() => openConfiguration(integration)}><Settings2 /> {t("Konfiguruj")}</Button>}
+              {integration.platform === "email" && <Button variant="outline" size="sm" onClick={() => setEmailMailbox({ id: integration.id })}><Settings2 /> {t("Konfiguruj skrzynkę")}</Button>}
               {integration.platform === "telegram" && integration.workspaceId === "tdlib-account" && telegramAvailability.data?.available && (
                 <Button variant="outline" size="sm" disabled={integration.status === "disabled"} onClick={() => setTelegramId(integration.id)}>
                   <Settings2 /> {t("Konto Telegram")}
@@ -590,6 +594,7 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
           </form>
         </DialogContent>
       </Dialog>
+      {emailMailbox && <EmailMailboxDialog integrationId={emailMailbox.id} customers={customers} close={() => setEmailMailbox(undefined)} />}
       {telegramId && !telegramCredentialsOpen && (
         <TelegramAccountDialog integrationId={telegramId} close={() => setTelegramId(undefined)}
           editCredentials={() => setTelegramCredentialsOpen(true)} />
