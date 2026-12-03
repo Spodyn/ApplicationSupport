@@ -8,6 +8,9 @@ import tools.jackson.databind.JsonNode;
 record TeamsActivity(String id, String channelId, String conversationId, String thread,
         String author, String authorName, String body, Mutation mutation, Instant occurredAt,
         String serviceUrl, String botId, String contextType) {
+    /** Teams mention markup, e.g. {@code <at id="0">Ada Lovelace</at>}, in every text format. */
+    private static final java.util.regex.Pattern MENTION =
+            java.util.regex.Pattern.compile("(?is)<at(?:\\s[^>]*)?>(.*?)</at>");
     static TeamsActivity parse(JsonNode a, String clientId) {
         return parse(a,clientId,false);
     }
@@ -47,6 +50,7 @@ record TeamsActivity(String id, String channelId, String conversationId, String 
         Mutation mutation = switch (type) { case "messageUpdate" -> Mutation.EDIT; case "messageDelete" -> Mutation.DELETE; default -> Mutation.CREATE; };
         String body = mutation == Mutation.DELETE ? null : a.path("text").asText("");
         // USI stores plain text; Teams' HTML attachments are never rendered as trusted markup.
+        if (body != null) body = MENTION.matcher(body).replaceAll(match -> java.util.regex.Matcher.quoteReplacement("@" + match.group(1).strip()));
         if (body != null && "xml".equals(a.path("textFormat").asText()))
             body = org.springframework.web.util.HtmlUtils.htmlUnescape(body.replaceAll("(?i)<br\\s*/?>", "\n").replaceAll("<[^>]*>", ""));
         return new TeamsActivity(text(a, "id"), channel, conversation, thread, author,

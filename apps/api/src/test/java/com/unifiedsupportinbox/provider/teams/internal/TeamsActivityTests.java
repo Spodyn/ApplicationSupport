@@ -46,6 +46,14 @@ class TeamsActivityTests {
         var a=activity();a.put("id","reply-2");
         assertThat(TeamsActivity.parse(a,"bot").thread()).isEqualTo("root-1");
     }
+    @Test void mentionMarkupBecomesReadableTextInEveryFormat() {
+        var plain=activity().put("text","<at>Hubert Spodynek</at> please check").put("textFormat","plain");
+        assertThat(TeamsActivity.parse(plain,"bot").body()).isEqualTo("@Hubert Spodynek please check");
+        var markdown=activity().put("text","Hi <at id=\"0\">Ada</at> and <AT id=\"1\">Bob</AT>").put("textFormat","markdown");
+        assertThat(TeamsActivity.parse(markdown,"bot").body()).isEqualTo("Hi @Ada and @Bob");
+        var xml=activity().put("text","<p><at id=\"0\">Zo&euml;</at> hello<br/>next</p>").put("textFormat","xml");
+        assertThat(TeamsActivity.parse(xml,"bot").body()).isEqualTo("@Zoë hello\nnext");
+    }
     @Test void onlyOwnBotMutationCallbacksAreParsedWithoutAllowingBotCreatesOrUnsupportedChannels() {
         var a=activity();a.withObjectProperty("from").put("id","28:bot");
         assertThat(TeamsActivity.parseBotMutation(a,"bot")).isNull();

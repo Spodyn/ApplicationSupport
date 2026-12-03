@@ -5,6 +5,9 @@ import com.unifiedsupportinbox.IdempotencyResponse;
 import com.unifiedsupportinbox.IdempotencyResult;
 import com.unifiedsupportinbox.IdempotentCommandExecutor;
 import com.unifiedsupportinbox.OutboxEventStore;
+import com.unifiedsupportinbox.sla.BusinessHoursScheduleCatalog;
+import com.unifiedsupportinbox.sla.BusinessHoursScheduleView;
+import com.unifiedsupportinbox.sla.BusinessTimeCalculator;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Clock;
@@ -32,6 +35,10 @@ class CaseSnoozeService {
     private final OutboxEventStore outbox;
     private final ObjectMapper json;
     private final Clock clock;
+    private final BusinessHoursScheduleCatalog schedules;
+
+    /** Calendar presets resolved against the organization business calendar (DEC-SNOOZE-BUSINESS-PRESETS-001). */
+    enum Preset { TOMORROW, NEXT_WEEK }
 
     @org.springframework.beans.factory.annotation.Autowired
     CaseSnoozeService(
@@ -39,18 +46,68 @@ class CaseSnoozeService {
             IdempotentCommandExecutor idempotency,
             CaseReadPositionService readPositions,
             OutboxEventStore outbox,
-            ObjectMapper json) {
-        this(jdbc, idempotency, readPositions, outbox, json, Clock.systemUTC());
+            ObjectMapper json,
+            BusinessHoursScheduleCatalog schedules) {
+        this(jdbc, idempotency, readPositions, outbox, json, Clock.systemUTC(), schedules);
     }
 
     CaseSnoozeService(JdbcTemplate jdbc, IdempotentCommandExecutor idempotency,
             CaseReadPositionService readPositions, OutboxEventStore outbox, ObjectMapper json, Clock clock) {
+        this(jdbc, idempotency, readPositions, outbox, json, clock, null);
+    }
+
+    CaseSnoozeService(JdbcTemplate jdbc, IdempotentCommandExecutor idempotency,
+            CaseReadPositionService readPositions, OutboxEventStore outbox, ObjectMapper json, Clock clock,
+            BusinessHoursScheduleCatalog schedules) {
         this.jdbc = jdbc;
         this.idempotency = idempotency;
         this.readPositions = readPositions;
         this.outbox = outbox;
         this.json = json;
         this.clock = clock;
+        this.schedules = schedules;
+    }
+
+    IdempotencyResult snooze(
+            UUID caseId, UUID userId, Instant until, Integer durationMinutes, Preset preset,
+            String idempotencyKey, String correlationId) {
+        if (preset == null) return snooze(caseId, userId, until, durationMinutes, idempotencyKey, correlationId);
+        if (until != null || durationMinutes != null) {
+            throw ApiProblemException.validationFailed("Provide exactly one of until, durationMinutes or preset.");
+        }
+        Objects.requireNonNull(caseId, "caseId");
+        Objects.requireNonNull(userId, "userId");
+        requireCorrelationId(correlationId);
+        return idempotency.execute(
+                userId,
+                "case.snooze:" + caseId,
+                idempotencyKey,
+                Map.of("caseId", caseId.toString(), "preset", preset.name()),
+                () -> {
+                    Instant now = clock.instant();
+                    Instant deadline = presetDeadline(preset, now);
+                    Duration duration = Duration.between(now, deadline);
+                    if (duration.compareTo(MIN_DURATION) < 0 || duration.compareTo(MAX_DURATION) > 0) {
+                        throw ApiProblemException.validationFailed("Snooze must be between 1 minute and 30 days in the future.");
+                    }
+                    return executeSnooze(caseId, userId, deadline, correlationId);
+                });
+    }
+
+    /** Tomorrow: the first business opening on the next calendar day or later; Next week: from next Monday. */
+    Instant presetDeadline(Preset preset, Instant now) {
+        BusinessHoursScheduleView schedule = schedules == null ? null : schedules.findActiveSchedule().orElse(null);
+        if (schedule == null) throw ApiProblemException.conflict("NO_FUTURE_OPENING: the business calendar is not configured.");
+        java.time.ZoneId zone = java.time.ZoneId.of(schedule.timezone());
+        java.time.LocalDate today = now.atZone(zone).toLocalDate();
+        java.time.LocalDate from = preset == Preset.TOMORROW
+                ? today.plusDays(1)
+                : today.with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.MONDAY));
+        Instant start = from.atStartOfDay(zone).toInstant();
+        BusinessTimeCalculator.Opening opening = new BusinessTimeCalculator().opening(schedule, start);
+        Instant deadline = opening.open() ? start : opening.nextOpening();
+        if (deadline == null) throw ApiProblemException.conflict("NO_FUTURE_OPENING: the business calendar has no future opening.");
+        return deadline;
     }
 
     IdempotencyResult snooze(

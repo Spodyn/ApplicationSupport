@@ -119,6 +119,7 @@ export function mapCaseListItem(item: CaseListItem): InboxCase {
     lastMessageAuthor: item.lastMessageAuthor ?? undefined,
     lastMessageKind: item.lastMessageKind?.toLowerCase() as InboxCase["lastMessageKind"],
     lastMessageFile: item.lastMessageFile ?? undefined,
+    searchMatch: item.searchMatch ?? undefined,
   }
 }
 

@@ -479,6 +479,58 @@ class MessageDeliveryWorkerIntegrationTests {
         assertThat(provider.calls()).isEqualTo(1);
     }
 
+    @Test
+    void outOfOfficeResponseIsDeliveredWithoutCountingAsHumanResponseOrChangingTheCase() {
+        closeBusinessHoursUntilTomorrow("We are closed until {{next_opening_time}}.");
+        Fixture fixture = createFixture("ENABLED");
+        sla.initialize(fixture.caseId(), Instant.now().minusSeconds(60));
+        deliverInbound(fixture, "ooo-customer");
+        UUID ooo = queuedOutOfOffice(fixture);
+        provider.steps(DeliveryResult.sent("slack-ooo"));
+
+        assertThat(worker.process(ooo)).isEqualTo(MessageDeliveryWorker.AttemptResult.SENT);
+
+        assertThat(status(ooo)).isEqualTo("SENT");
+        assertThat(provider.calls()).isEqualTo(1);
+        assertThat(caseStatus(fixture)).isEqualTo("VERIFICATION");
+        assertThat(caseOwner(fixture)).isEqualTo(fixture.ownerId());
+        assertThat(jdbc.queryForObject("SELECT first_response_completed_at IS NULL FROM case_sla WHERE case_id = ?",
+                Boolean.class, fixture.caseId())).isTrue();
+    }
+
+    @Test
+    void teamsOutOfOfficeResponseRecordsProviderAcceptance() {
+        closeBusinessHoursUntilTomorrow("Closed.");
+        Fixture fixture = createFixture("ENABLED", IntegrationProvider.TEAMS);
+        when(secrets.resolve("synthetic-teams", "teams-client-secret"))
+                .thenAnswer(ignored -> Optional.of("synthetic-test-credential".getBytes(StandardCharsets.UTF_8)));
+        deliverInbound(fixture, IntegrationProvider.TEAMS, "ooo-teams-customer");
+        UUID ooo = queuedOutOfOffice(fixture);
+
+        assertThat(worker.process(ooo)).isEqualTo(MessageDeliveryWorker.AttemptResult.SENT);
+
+        assertThat(status(ooo)).isEqualTo("SENT");
+        assertThat(teams.posts()).hasSize(1);
+        assertThat(teams.posts().getFirst().activity().path("text").asText()).isEqualTo("Closed.");
+        assertThat(caseStatus(fixture)).isEqualTo("NEW");
+    }
+
+    private void closeBusinessHoursUntilTomorrow(String template) {
+        jdbc.update("DELETE FROM business_hour_intervals");
+        jdbc.update("""
+                INSERT INTO business_hour_intervals (business_hours_id, day_of_week, start_time, end_time)
+                SELECT id, EXTRACT(ISODOW FROM CURRENT_TIMESTAMP + INTERVAL '1 day')::smallint, TIME '09:00', TIME '17:00'
+                FROM business_hours WHERE active = TRUE
+                """);
+        jdbc.update("UPDATE ooo_config SET enabled = TRUE, message_template = ?", template);
+    }
+
+    private UUID queuedOutOfOffice(Fixture fixture) {
+        return jdbc.queryForObject(
+                "SELECT id FROM messages WHERE case_id = ? AND kind = 'SYSTEM' AND delivery_status = 'QUEUED'",
+                UUID.class, fixture.caseId());
+    }
+
     private UUID deliverInbound(Fixture fixture, String externalMessageId) {
         return deliverInbound(fixture, IntegrationProvider.SLACK, externalMessageId);
     }

@@ -58,6 +58,41 @@ class AuditEventSchemaIntegrationTests {
     }
 
     @Test
+    void linkedPostResolutionCaseShowsTheContinuationInBothActivityHistories() {
+        String key = "continuation-" + UUID.randomUUID();
+        UUID customer = jdbc.queryForObject("INSERT INTO customers (name, external_ref) VALUES (?, ?) RETURNING id",
+                UUID.class, "Customer " + key, key);
+        UUID integration = jdbc.queryForObject("""
+                INSERT INTO integrations (provider, display_name, status, health, workspace_external_id)
+                VALUES ('SLACK', 'Slack', 'ENABLED', 'HEALTHY', ?) RETURNING id
+                """, UUID.class, key);
+        UUID channel = jdbc.queryForObject("""
+                INSERT INTO channels (integration_id, external_channel_id, name, customer_id, ignored, grouping_strategy, active)
+                VALUES (?, ?, 'support', ?, FALSE, 'SLACK_ROOT_THREAD', TRUE) RETURNING id
+                """, UUID.class, integration, key, customer);
+        UUID resolved = jdbc.queryForObject("""
+                INSERT INTO cases (customer_id, integration_id, channel_id, provider, external_conversation_id,
+                    external_thread_key, status, resolved_at)
+                VALUES (?, ?, ?, 'SLACK', ?, 'thread', 'RESOLVED', now()) RETURNING id
+                """, UUID.class, customer, integration, channel, key);
+        UUID successor = jdbc.queryForObject("""
+                INSERT INTO cases (customer_id, integration_id, channel_id, provider, external_conversation_id,
+                    external_thread_key, status, related_case_id)
+                VALUES (?, ?, ?, 'SLACK', ?, 'thread', 'NEW', ?) RETURNING id
+                """, UUID.class, customer, integration, channel, key, resolved);
+        CaseActivityRepository repository = new CaseActivityRepository(jdbc);
+
+        var onSuccessor = repository.find(successor, UUID.randomUUID(), null, null, 50);
+        var onResolved = repository.find(resolved, UUID.randomUUID(), null, null, 50);
+
+        assertThat(onSuccessor).extracting(CaseActivityService.RawActivity::action).containsExactly("CASE_CONTINUED_FROM");
+        assertThat(onSuccessor.getFirst().relatedCaseId()).isEqualTo(resolved);
+        assertThat(onResolved).extracting(CaseActivityService.RawActivity::action).containsExactly("CASE_CONTINUED_IN");
+        assertThat(onResolved.getFirst().relatedCaseId()).isEqualTo(successor);
+        assertThat(onResolved.getFirst().actorType()).isEqualTo(AuditActorType.PROVIDER);
+    }
+
+    @Test
     void providesCaseEntityAndTimeIndexes() {
         List<String> indexes = jdbc.queryForList(
                 "SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'audit_events'",

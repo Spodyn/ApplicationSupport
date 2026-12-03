@@ -121,3 +121,21 @@ it("uses reporting dates, one measured FRT denominator, and independent breach a
   expect(breached.kpis).toMatchObject({ created: 1, breachedSla: 1, nextResponseBreachedCases: 0 })
   expect(breached.comparison?.kpis).toMatchObject({ created: 1, breachedSla: 1 })
 })
+
+it("lists every known agent in user performance, resolving missing names from the directory", () => {
+  const base: AnalyticsRecord = {
+    id: "owned", createdAt: "2026-11-20T09:00:00Z", claimedAt: "2026-11-20T09:05:00Z", customerId: "customer",
+    customerName: "Customer", platform: "slack", sourceChannel: "support", status: "verification",
+    workflowStatus: "OPEN", statusLabel: "Open", priority: "medium", tags: [], slaState: "met",
+    userId: "owner-without-name",
+  }
+  const users = [{ id: "owner-without-name", fullName: "Anna Owner" }, { id: "idle", fullName: "Idle Agent" }]
+  const filters = { dateFrom: "2026-11-20", dateTo: "2026-11-20" }
+  const result = buildAnalyticsResult([base], users, filters, "2026-11-20T12:00:00Z")
+  expect(result.userPerformance).toEqual(expect.arrayContaining([
+    expect.objectContaining({ userId: "owner-without-name", userName: "Anna Owner", claimed: 1, currentlyAssigned: 1 }),
+    expect.objectContaining({ userId: "idle", userName: "Idle Agent", claimed: 0, resolved: 0, currentlyAssigned: 0 }),
+  ]))
+  const filtered = buildAnalyticsResult([base], users, { ...filters, userId: "idle" }, "2026-11-20T12:00:00Z")
+  expect(filtered.userPerformance.map((row) => row.userId)).toEqual(["idle"])
+})

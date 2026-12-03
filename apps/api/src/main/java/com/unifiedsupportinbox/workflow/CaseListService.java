@@ -63,7 +63,7 @@ class CaseListService {
         CaseListFilter applied = filter == null ? CaseListFilter.empty() : filter;
         int limit = ApiV1Conventions.pageSize(requestedLimit);
         CursorPosition position = cursor == null ? null : cursors.decode(cursor, scope(userId, view, applied, quickView));
-        if (position != null && !anchorStillVisible(userId, view, position)) {
+        if (position != null && !anchorStillVisible(userId, view, applied.search() != null, position)) {
             throw new InvalidCursorException(InvalidCursorException.Reason.SCOPE_MISMATCH);
         }
 
@@ -97,7 +97,9 @@ class CaseListService {
                                  AND (marker.id IS NULL OR
                                       (COALESCE(inbound.provider_created_at, inbound.created_at), inbound.id)
                                       > (COALESCE(marker.provider_created_at, marker.created_at), marker.id))
-                           ) AS unread
+                           ) AS unread,
+                           COALESCE(latest.sent_at, c.last_activity_at) AS sort_at,
+                           matched.body AS search_match
                     FROM cases c
                     LEFT JOIN customers customer ON customer.id = c.customer_id
                     JOIN channels channel ON channel.id = c.channel_id
@@ -125,6 +127,20 @@ class CaseListService {
                         SELECT SUM(weight)::int AS points FROM case_ignore_votes
                         WHERE case_id = c.id AND active
                     ) votes ON TRUE
+                    LEFT JOIN LATERAL (
+                        SELECT LEFT(hit.body, 240) AS body FROM (
+                            SELECT m.body, COALESCE(m.provider_created_at, m.created_at) AS at
+                            FROM messages m
+                            WHERE m.case_id = c.id AND m.deleted_at IS NULL AND m.body IS NOT NULL
+                              AND lower(m.body) LIKE ?::varchar ESCAPE '\\'
+                            UNION ALL
+                            SELECT n.body, n.created_at AS at
+                            FROM case_internal_notes n
+                            WHERE n.case_id = c.id AND lower(n.body) LIKE ?::varchar ESCAPE '\\'
+                        ) hit
+                        WHERE ?::varchar IS NOT NULL
+                        ORDER BY hit.at DESC LIMIT 1
+                    ) matched ON TRUE
                 ), filtered AS (
                     SELECT base.*
                     FROM base
@@ -134,6 +150,7 @@ class CaseListService {
                         ELSE status IN ('IGNORED', 'RESOLVED')
                              OR snoozed_until IS NULL
                              OR snoozed_until <= CURRENT_TIMESTAMP
+                             OR ?::boolean
                     END
                       AND (?::boolean = FALSE OR owner_user_id = ?::uuid)
                       AND (?::boolean = FALSE OR (owner_user_id IS NULL
@@ -155,7 +172,8 @@ class CaseListService {
                            OR lower(external_channel_id) LIKE ?::varchar ESCAPE '\\'
                            OR lower(COALESCE(external_thread_key, '')) LIKE ?::varchar ESCAPE '\\'
                            OR lower(COALESCE(workspace_external_id, '')) LIKE ?::varchar ESCAPE '\\'
-                           OR lower(provider) LIKE ?::varchar ESCAPE '\\')
+                           OR lower(provider) LIKE ?::varchar ESCAPE '\\'
+                           OR search_match IS NOT NULL)
                 ), views AS (
                     SELECT filtered.*,
                            workflow_status <> 'RESOLVED' AND owner_user_id IS NULL
@@ -169,17 +187,20 @@ class CaseListService {
                            count(*) FILTER (WHERE quick_unassigned AND (NOT attention_only OR quick_sla)) AS unassigned_count,
                            count(*) FILTER (WHERE quick_mine AND (NOT attention_only OR quick_sla)) AS mine_count,
                            count(*) FILTER (WHERE quick_sla) AS sla_count,
+                           count(*) FILTER (WHERE unread AND status NOT IN ('IGNORED', 'RESOLVED')
+                               AND (NOT attention_only OR quick_sla)) AS unread_count,
                            min(CASE WHEN sla_state = 'ON_TRACK'
                                     THEN COALESCE(operational_warning_at, response_warning_at, sla_due_at)
                                     WHEN sla_state = 'WARNING' THEN sla_due_at END) AS next_attention_at
                     FROM views
                 ), ranked AS (
                     SELECT views.*,
-                           CASE WHEN workflow_status = 'RESOLVED' THEN 4
+                           CASE WHEN workflow_status = 'RESOLVED' THEN 5
                                 WHEN sla_state = 'BREACHED' THEN 0
                                 WHEN sla_state IN ('WARNING', 'FOLLOW_UP_DUE') THEN 1
-                                WHEN workflow_status = 'WAITING_ON_CUSTOMER' THEN 3
-                                ELSE 2 END AS sort_bucket,
+                                WHEN workflow_status = 'WAITING_ON_CUSTOMER' THEN 4
+                                WHEN workflow_status = 'NEW' AND unread THEN 2
+                                ELSE 3 END AS sort_bucket,
                            COALESCE(sla_due_at, 'infinity'::timestamptz) AS sort_due
                     FROM views
                     WHERE (NOT attention_only OR quick_sla) AND CASE ?::varchar
@@ -188,8 +209,8 @@ class CaseListService {
                         WHEN 'SLA' THEN quick_sla
                         ELSE TRUE END
                 ), anchor AS (
-                    SELECT sort_bucket, sort_due, last_activity_at, id
-                    FROM ranked WHERE id = ? AND last_activity_at = ?
+                    SELECT sort_bucket, sort_due, sort_at, id
+                    FROM ranked WHERE id = ? AND sort_at = ?
                 ), page AS (
                 SELECT r.* FROM ranked r
                 WHERE ?::uuid IS NULL OR EXISTS (
@@ -197,23 +218,24 @@ class CaseListService {
                     WHERE r.sort_bucket > a.sort_bucket
                        OR (r.sort_bucket = a.sort_bucket AND r.sort_due > a.sort_due)
                        OR (r.sort_bucket = a.sort_bucket AND r.sort_due = a.sort_due
-                           AND r.last_activity_at < a.last_activity_at)
+                           AND r.sort_at < a.sort_at)
                        OR (r.sort_bucket = a.sort_bucket AND r.sort_due = a.sort_due
-                           AND r.last_activity_at = a.last_activity_at AND r.id < a.id)
+                           AND r.sort_at = a.sort_at AND r.id < a.id)
                 )
-                ORDER BY r.sort_bucket, r.sort_due, r.last_activity_at DESC, r.id DESC
+                ORDER BY r.sort_bucket, r.sort_due, r.sort_at DESC, r.id DESC
                 LIMIT ?
                 )
                 SELECT page.*, totals.*, s.response_schedule::text, statement_timestamp() AS response_observed_at
                 FROM totals LEFT JOIN page ON TRUE
                 LEFT JOIN case_sla s ON s.case_id = page.id
-                ORDER BY page.sort_bucket, page.sort_due, page.last_activity_at DESC, page.id DESC
+                ORDER BY page.sort_bucket, page.sort_due, page.sort_at DESC, page.id DESC
                 """, (rs, ignored) -> new PageRow(
                         rs.getObject("id") == null ? null : item(rs),
                         new QuickViewCounts(rs.getLong("unassigned_count"), rs.getLong("mine_count"),
-                                rs.getLong("sla_count"), rs.getLong("all_count")),
+                                rs.getLong("sla_count"), rs.getLong("all_count"), rs.getLong("unread_count")),
                         instant(rs, "next_attention_at"), instant(rs, "response_observed_at")), userId, userId,
-                view == CaseListView.SNOOZED,
+                searchPattern(applied.search()), searchPattern(applied.search()), applied.search(),
+                view == CaseListView.SNOOZED, applied.search() != null,
                 applied.mine(), userId,
                 applied.unassigned(), applied.actionableQueue(),
                 applied.unread(),
@@ -239,7 +261,7 @@ class CaseListService {
         List<CaseListItem> page = hasMore ? fetched.subList(0, limit) : fetched;
         String next = hasMore
                 ? cursors.encode(
-                        new CursorPosition(page.getLast().lastActivityAt(), page.getLast().id()),
+                        new CursorPosition(page.getLast().sortAt(), page.getLast().id()),
                         scope(userId, view, applied, quickView))
                 : null;
         return new CaseListPage(page, next, rows.getFirst().counts(), rows.getFirst().nextAttentionAt(), rows.getFirst().observedAt());
@@ -255,26 +277,28 @@ class CaseListService {
         if (count == null || count != 1) throw ApiProblemException.accessDenied();
     }
 
-    private boolean anchorStillVisible(UUID userId, CaseListView view, CursorPosition position) {
+    private boolean anchorStillVisible(UUID userId, CaseListView view, boolean searching, CursorPosition position) {
         Integer count = jdbc.queryForObject("""
                 SELECT count(*)
                 FROM cases c
                 LEFT JOIN case_snoozes snoozes
                   ON snoozes.case_id = c.id AND snoozes.user_id = ?
                 WHERE c.id = ?
-                  AND c.last_activity_at = ?
+                  AND COALESCE((SELECT max(COALESCE(m.provider_created_at, m.created_at))
+                                FROM messages m WHERE m.case_id = c.id), c.last_activity_at) = ?
                   AND CASE WHEN ?::boolean
                       THEN c.status NOT IN ('IGNORED', 'RESOLVED')
                            AND snoozes.until_at > CURRENT_TIMESTAMP
                       ELSE c.status IN ('IGNORED', 'RESOLVED')
                            OR snoozes.until_at IS NULL
                            OR snoozes.until_at <= CURRENT_TIMESTAMP
+                           OR ?::boolean
                   END
                 """, Integer.class,
                 userId,
                 position.id(),
                 OffsetDateTime.ofInstant(position.sortValue(), java.time.ZoneOffset.UTC),
-                view == CaseListView.SNOOZED);
+                view == CaseListView.SNOOZED, searching);
         return count != null && count == 1;
     }
 
@@ -292,7 +316,8 @@ class CaseListService {
                 rs.getString("last_message_kind"), rs.getString("last_message_file"),
                 rs.getBoolean("unread"), instant(rs, "snoozed_until"), rs.getString("sla_state"),
                 instant(rs, "sla_due_at"), rs.getInt("ignore_score"), instant(rs, "waiting_until"),
-                instant(rs, "created_at"), instant(rs, "updated_at"), instant(rs, "last_activity_at"), CaseResponseSla.read(rs, json), CaseOperationalDeadline.read(rs, json),rs.getBoolean("last_message_deleted"));
+                instant(rs, "created_at"), instant(rs, "updated_at"), instant(rs, "last_activity_at"), CaseResponseSla.read(rs, json), CaseOperationalDeadline.read(rs, json),rs.getBoolean("last_message_deleted"),
+                rs.getString("search_match"), instant(rs, "sort_at"));
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {
@@ -311,7 +336,7 @@ class CaseListService {
 
     enum QuickView { UNASSIGNED, MINE, SLA, ALL }
 
-    record QuickViewCounts(long unassigned, long mine, long sla, long all) {}
+    record QuickViewCounts(long unassigned, long mine, long sla, long all, long unread) {}
     record CaseListPage(List<CaseListItem> items, String nextCursor, QuickViewCounts quickViewCounts,
                         Instant nextAttentionAt, Instant observedAt) {}
     private record PageRow(CaseListItem item, QuickViewCounts counts, Instant nextAttentionAt, Instant observedAt) {}
@@ -324,5 +349,6 @@ class CaseListService {
             boolean unreadForCurrentUser,
             Instant snoozedUntil, String slaState, Instant slaDueAt, int ignoreScore,
             Instant waitingUntil, Instant createdAt, Instant updatedAt, Instant lastActivityAt, CaseResponseSla responseSla,
-            CaseOperationalDeadline operationalDeadline, boolean lastMessageDeleted) {}
+            CaseOperationalDeadline operationalDeadline, boolean lastMessageDeleted,
+            String searchMatch, Instant sortAt) {}
 }

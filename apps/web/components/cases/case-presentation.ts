@@ -34,6 +34,10 @@ export type CasePresentation = {
   slaProgress?: number
   unread: boolean
   unassigned: boolean
+  /** Personal Snooze deadline of the viewer, shown on the card while it lasts. */
+  snoozedUntil?: string
+  /** Server-side search hit in a message body or internal note. */
+  searchMatch?: string
 }
 
 export const statusChipClass: Record<StatusTone, string> = {
@@ -122,5 +126,7 @@ export function toPresentation(record: InboxCase, t: Translate, now: number): Ca
     slaProgress,
     unread: record.unreadForCurrentUser,
     unassigned: !record.owner,
+    snoozedUntil: record.snoozedForCurrentUserUntil && !terminal ? record.snoozedForCurrentUserUntil : undefined,
+    searchMatch: record.searchMatch,
   }
 }

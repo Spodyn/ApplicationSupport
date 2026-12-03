@@ -40,9 +40,9 @@ A Channel may be marked `ignored` without disabling the entire integration. This
 
 Every active USER/ADMIN can see the common Case inbox. Ownership controls actions, not visibility. Views can include Wszystkie, SLA, Moje, Nieprzypisane and Nieodczytane.
 
-Default ordering prioritizes SLA breach, then SLA warning, then unread NEW work, then remaining active work; within a bucket use nearest active deadline, latest activity and deterministic ID tie-break.
+Default ordering prioritizes SLA breach, then SLA warning/follow-up due, then unread NEW work, then remaining active work, waiting and terminal Cases; within a bucket use nearest active deadline, latest message time (falling back to latest activity) and deterministic ID tie-break (DEC-CASE-ORDERING-UNREAD-001).
 
-Search v1 covers Case reference, Customer, Channel and provider conversation/thread identifiers/display labels. Global full-text search over all message bodies is outside v1.
+Search v1 covers Case reference, Customer, Channel and provider conversation/thread identifiers/display labels, plus non-deleted message bodies and internal notes by case-insensitive substring with a match snippet; a search also returns the searcher's own snoozed Cases (DEC-SEARCH-MESSAGE-BODY-001).
 
 Each Case has a human reference such as `CASE-00001234` plus a technical UUID.
 
@@ -67,7 +67,7 @@ A user who ever successfully voted Ignore in that Case is permanently ineligible
 
 ## 8. Reply and delivery
 
-Public replies and internal notes are available to the eligible current owner in VERIFICATION and WAITING_FOR_CUSTOMER. Sending creates one durable logical SUPPORT Message and asynchronous provider-delivery work; provider HTTP never runs in the business DB transaction.
+Public replies are available to the eligible current owner in VERIFICATION and WAITING_FOR_CUSTOMER. Internal notes are available to any eligible viewer in any status (DEC-NOTE-ANY-VIEWER-001). Sending creates one durable logical SUPPORT Message and asynchronous provider-delivery work; provider HTTP never runs in the business DB transaction.
 
 `SENT` means provider accepted the message. `DELIVERED` is used only when provider has a trustworthy delivery acknowledgement. Transient failures retry the same Message with `Retry-After`, exponential backoff and jitter, max 8 attempts/24h. Permanent failures become `FAILED`. Retry never creates a second logical customer-facing Message.
 

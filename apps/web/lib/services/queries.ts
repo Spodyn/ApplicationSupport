@@ -183,7 +183,7 @@ export function useRailCounts(accountId: string | undefined, options: { cases: b
     retry: false,
   })
   return {
-    unassignedCases: options.cases ? cases.data?.quickViewCounts?.unassigned : undefined,
+    unreadCases: options.cases ? cases.data?.quickViewCounts?.unread : undefined,
     unreadDirectMessages: direct.data?.pages.reduce((total, page) =>
       total + (page.items ?? []).reduce((sum, item) => sum + item.unreadCount, 0), 0),
   }

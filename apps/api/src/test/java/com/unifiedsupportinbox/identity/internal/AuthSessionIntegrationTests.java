@@ -170,6 +170,35 @@ class AuthSessionIntegrationTests {
     }
 
     @Test
+    void combinedCredentialFormRecognisesInvitationAndResetTokensButTypedEndpointsStayStrict() throws Exception {
+        UserAccount manager = createUser("combined-manager@example.com", "Manager", UserRole.ADMIN, true, null, null);
+        jdbc.update("INSERT INTO user_permissions (user_id, permission_code) VALUES (?, 'manage_users')", manager.id());
+        UserAccount invited = createUser("combined-invited@example.com", "Invited", UserRole.USER, true, null, null);
+        UserAccount reset = createUser("combined-reset@example.com", "Reset", UserRole.USER, true, null, null);
+        var service = context.getBean(UserAdministrationService.class);
+        var actor = UsiSessionPrincipal.from(manager);
+        CookieManager cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
+        HttpClient http = client(cookies);
+        primeCsrf(http, cookies);
+
+        var invitation = service.issueInvitation(actor, invited.id());
+        assertThatThrownBy(() -> service.consumeToken(invitation.token(), testCredential(), "PASSWORD_RESET"))
+                .isInstanceOf(com.unifiedsupportinbox.ApiProblemException.class);
+        var invitationResponse = postJson(http, "/api/v1/auth/credentials/complete",
+                "{\"token\":\"" + invitation.token() + "\",\"password\":\"" + testCredential() + "\"}", csrfToken(cookies));
+        assertThat(invitationResponse.statusCode()).isEqualTo(204);
+
+        var resetToken = service.issuePasswordReset(actor, reset.id());
+        assertThat(postJson(http, "/api/v1/auth/credentials/complete",
+                "{\"token\":\"" + resetToken.token() + "\",\"password\":\"" + testCredential() + "\"}", csrfToken(cookies)).statusCode())
+                .isEqualTo(204);
+        assertThat(postJson(http, "/api/v1/auth/credentials/complete",
+                "{\"token\":\"" + resetToken.token() + "\",\"password\":\"" + testCredential() + "\"}", csrfToken(cookies)).statusCode())
+                .isEqualTo(400);
+        assertThat(login(http, cookies, reset.email(), testCredential()).statusCode()).isEqualTo(200);
+    }
+
+    @Test
     void validLoginPersistsSessionUpdatesLastLoginAndReturnsSafeCurrentUser() throws Exception {
         UserAccount user = createUser(
                 "agent@example.com",

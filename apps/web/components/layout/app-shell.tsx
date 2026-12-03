@@ -37,10 +37,10 @@ function AuthenticatedAppShell({ children }: AppShellProps) {
   const router = useRouter()
   const currentUser = useCurrentUser()
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
-  const [unassignedCases, setUnassignedCases] = useState<number | undefined>(undefined)
+  const [unreadCases, setUnreadCases] = useState<number | undefined>(undefined)
   const shellValue = useMemo(() => ({
     openMobileNav: () => setMobileNavOpen(true),
-    reportUnassignedCases: setUnassignedCases,
+    reportUnreadCases: setUnreadCases,
   }), [])
 
   useEffect(() => {
@@ -87,7 +87,7 @@ function AuthenticatedAppShell({ children }: AppShellProps) {
           <a href="#main-content" className="sr-only z-[100] rounded-md bg-background px-3 py-2 text-sm font-medium focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:ring-2 focus:ring-ring">
             {t("Przejdź do treści")} </a>
           <div className="hidden lg:flex">
-            <AppRail unassignedCases={unassignedCases} />
+            <AppRail unreadCases={unreadCases} />
           </div>
 
           <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>

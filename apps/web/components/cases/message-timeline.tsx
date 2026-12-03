@@ -38,7 +38,7 @@ export function timelineEntries(messages: InboxMessage[], activity: InboxActivit
   return [...result, ...events.slice(next)]
 }
 
-export function MessageTimeline({ item, messages, activity, hasOlderMessages, workflow, canManageIntegrations, currentUserName, newMessageId, onReply, inlineReply }: {
+export function MessageTimeline({ item, messages, activity, hasOlderMessages, workflow, canManageIntegrations, currentUserName, newMessageId, onReply, inlineReply, readOnly }: {
   item: CasePresentation
   messages: InboxMessage[]
   activity: InboxActivity[]
@@ -49,6 +49,8 @@ export function MessageTimeline({ item, messages, activity, hasOlderMessages, wo
   newMessageId?: string
   onReply?: (message: InboxMessage) => void
   inlineReply?: boolean
+  /** Earlier linked Case history: no message actions and no workflow events from the current Case. */
+  readOnly?: boolean
 }) {
   const t = useT()
   return (
@@ -98,7 +100,7 @@ export function MessageTimeline({ item, messages, activity, hasOlderMessages, wo
             aria-label={message.deleted ? t("Usunięta wiadomość") : undefined}
             className={message.deleted ? "usi-msg grayscale" : "usi-msg"}>
             <InitialsAvatar name={sender} size={32} tone={outgoing && sender === currentUserName ? "me" : "soft"} />
-            <MessageMutationControls message={message} caseId={item.id}
+            <BubbleShell readOnly={readOnly} message={message} caseId={item.id}
               onReply={onReply && message.replyable && !message.deleted ? () => onReply(message) : undefined}
               footer={<>
                 {inlineReply && onReply && message.replyable && message.kind === "customer" && !message.deleted && (
@@ -108,7 +110,7 @@ export function MessageTimeline({ item, messages, activity, hasOlderMessages, wo
                 )}
                 <MessageAttachments attachments={message.attachments} canManageIntegrations={canManageIntegrations} />
                 <DeliveryNotice message={message} canManageIntegrations={canManageIntegrations} />
-                {message.retryAllowed && <button type="button" onClick={() => workflow.retryMessage.mutate(message.id)} disabled={workflow.retryMessage.isPending} className="usi-btn usi-btn-sm usi-btn-danger mt-2"><RotateCcw className="size-3.5" aria-hidden="true" /> {t("Ponów wysyłkę")}</button>}
+                {message.retryAllowed && !readOnly && <button type="button" onClick={() => workflow.retryMessage.mutate(message.id)} disabled={workflow.retryMessage.isPending} className="usi-btn usi-btn-sm usi-btn-danger mt-2"><RotateCcw className="size-3.5" aria-hidden="true" /> {t("Ponów wysyłkę")}</button>}
               </>}>
                 <div className="usi-meta">
                   {!outgoing && <b data-message-author>{sender}</b>}
@@ -123,12 +125,17 @@ export function MessageTimeline({ item, messages, activity, hasOlderMessages, wo
                 {message.body && <p className={message.deleted ? "usi-body !text-muted-foreground" : "usi-body"}>
                   <SafeExternalMessage slack={message.kind === "customer" && item.platform === "slack"} content={message.body} />
                 </p>}
-            </MessageMutationControls>
+            </BubbleShell>
           </article>
         )
       })}
     </div>
   )
+}
+
+function BubbleShell({ readOnly, children, footer, ...controls }: Parameters<typeof MessageMutationControls>[0] & { readOnly?: boolean }) {
+  if (!readOnly) return <MessageMutationControls {...controls} footer={footer}>{children}</MessageMutationControls>
+  return <div className="usi-bub">{children}{footer}</div>
 }
 
 function DeliveryNotice({ message, canManageIntegrations }: { message: InboxMessage; canManageIntegrations: boolean }) {

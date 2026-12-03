@@ -21,8 +21,8 @@ class CaseActivityRepository {
     List<CaseActivityService.RawActivity> find(UUID caseId, UUID viewer, Instant beforeTime, UUID beforeId, int limit) {
         String cursorClause = beforeTime == null ? "" : " AND (event.occurred_at, event.id) < (?, ?)";
         Object[] parameters = beforeTime == null
-                ? new Object[] {caseId, viewer, caseId, viewer, limit}
-                : new Object[] {caseId, viewer, caseId, viewer, OffsetDateTime.ofInstant(beforeTime, ZoneOffset.UTC), beforeId, limit};
+                ? new Object[] {caseId, viewer, caseId, viewer, caseId, caseId, limit}
+                : new Object[] {caseId, viewer, caseId, viewer, caseId, caseId, OffsetDateTime.ofInstant(beforeTime, ZoneOffset.UTC), beforeId, limit};
         return jdbc.query("""
                 WITH visible_events AS (
                     SELECT id, actor_type, actor_user_id, actor_reference, action, occurred_at, metadata_json
@@ -36,6 +36,17 @@ class CaseActivityRepository {
                            jsonb_build_object('snoozedUntil', until_at, 'snoozedAt', snoozed_at)
                     FROM case_snooze_history
                     WHERE case_id = ? AND user_id = ?
+                    UNION ALL
+                    -- A customer message after closure creates a linked Case; both sides show the continuation.
+                    SELECT successor.id, 'PROVIDER', NULL, NULL, 'CASE_CONTINUED_FROM', successor.created_at,
+                           jsonb_build_object('relatedCaseId', successor.related_case_id)
+                    FROM cases successor
+                    WHERE successor.id = ? AND successor.related_case_id IS NOT NULL
+                    UNION ALL
+                    SELECT successor.id, 'PROVIDER', NULL, NULL, 'CASE_CONTINUED_IN', successor.created_at,
+                           jsonb_build_object('relatedCaseId', successor.id)
+                    FROM cases successor
+                    WHERE successor.related_case_id = ?
                 )
                 SELECT event.id, event.actor_type, event.actor_user_id, event.actor_reference, event.action,
                        event.occurred_at, event.metadata_json::text AS metadata_json,

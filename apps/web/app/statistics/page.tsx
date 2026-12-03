@@ -761,6 +761,9 @@ function PerformanceTable({ data }: { data: UserPerformance[] }) {
           </TableRow>
         </TableHeader>
         <TableBody>
+          {sortedData.length === 0 && <TableRow data-user-performance-empty>
+            <TableCell colSpan={11} className="py-6 text-center text-[13px] text-muted-foreground">{t("Brak użytkowników z pracą w wybranym okresie.")}</TableCell>
+          </TableRow>}
           {sortedData.map((item) => (
             <TableRow key={item.userId}>
               <TableCell><span className="inline-flex items-center gap-2"><InitialsAvatar name={item.userName} size={26} />{item.userName}</span></TableCell>

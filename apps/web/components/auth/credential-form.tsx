@@ -6,23 +6,16 @@ import { useState, type FormEvent } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import {
-  useAcceptInvitation,
-  useCompletePasswordReset,
-} from "@/lib/services/auth-queries"
-
-type CredentialMode = "invitation" | "reset"
+import { useCompleteCredential } from "@/lib/services/auth-queries"
 
 export function CredentialForm() {
   const t = useT()
-  const [mode, setMode] = useState<CredentialMode>("invitation")
   const [token, setToken] = useState("")
   const [password, setPassword] = useState("")
   const [confirmation, setConfirmation] = useState("")
   const [completed, setCompleted] = useState(false)
-  const invitation = useAcceptInvitation()
-  const reset = useCompletePasswordReset()
-  const mutation = mode === "invitation" ? invitation : reset
+  // One form for invitations and password resets: the token itself says which it is.
+  const mutation = useCompleteCredential()
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -60,13 +53,6 @@ export function CredentialForm() {
         <h1>{t("Ustaw hasło")}</h1>
         <p>{t("Użyj jednorazowego tokenu otrzymanego od administratora.")}</p>
       </div>
-      <fieldset className="grid grid-cols-2 gap-2">
-        <legend className="sr-only">{t("Rodzaj tokenu")}</legend>
-        <Button type="button" variant={mode === "invitation" ? "default" : "outline"} aria-pressed={mode === "invitation"} onClick={() => setMode("invitation")}>
-          {t("Zaproszenie")} </Button>
-        <Button type="button" variant={mode === "reset" ? "default" : "outline"} aria-pressed={mode === "reset"} onClick={() => setMode("reset")}>
-          {t("Reset hasła")} </Button>
-      </fieldset>
       <div className="usi-field">
         <Label htmlFor="credential-token">{t("auth.oneTimeTokenLabel")}</Label>
         <Input id="credential-token" autoComplete="off" required value={token} onChange={(event) => setToken(event.target.value)} />
@@ -81,7 +67,7 @@ export function CredentialForm() {
         <Input id="confirm-password" type="password" autoComplete="new-password" required minLength={12} maxLength={128} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} />
       </div>
       {mismatch ? <p role="alert" className="text-[13px] text-destructive">{t("Hasła nie są identyczne.")}</p> : null}
-      {mutation.isError ? <p role="alert" className="text-[13px] text-destructive">{t("Token jest nieprawidłowy, wygasł albo nie pasuje do wybranej operacji.")}</p> : null}
+      {mutation.isError ? <p role="alert" className="text-[13px] text-destructive">{t("Token jest nieprawidłowy albo wygasł.")}</p> : null}
       <Button type="submit" size="lg" className="w-full" disabled={mutation.isPending || mismatch}>
         {mutation.isPending ? t("Zapisywanie…") : t("Ustaw hasło")}
       </Button>

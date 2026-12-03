@@ -29,18 +29,10 @@ export function useLogout() {
   })
 }
 
-export function useAcceptInvitation() {
+export function useCompleteCredential() {
   return useMutation({
     mutationFn: (action: CredentialAction) =>
-      serviceRegistry.currentUser.acceptInvitation(action),
-    gcTime: 0,
-  })
-}
-
-export function useCompletePasswordReset() {
-  return useMutation({
-    mutationFn: (action: CredentialAction) =>
-      serviceRegistry.currentUser.completePasswordReset(action),
+      serviceRegistry.currentUser.completeCredential(action),
     gcTime: 0,
   })
 }
