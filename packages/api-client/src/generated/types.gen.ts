@@ -634,7 +634,7 @@ export type ApiUserAdministrationControllerUserRequest = {
 export type ApiUserAdministrationServiceCredentialToken = {
   "token"?: string
   "expiresAt"?: string
-  "emailQueued": boolean
+  "emailQueued"?: boolean
 }
 
 export type ApiUserAdministrationServiceUserView = {
