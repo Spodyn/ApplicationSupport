@@ -56,7 +56,7 @@ secret references, resync controls or conversation history.
 
 Create a separate app in the test workspace. Bot scopes:
 `channels:read`, `channels:history`, `groups:read`, `groups:history`, `chat:write`,
-`files:read`, `files:write`. Install it and place its Bot User OAuth Token and
+`files:read`, `files:write`, `users:read`. Install it and place its Bot User OAuth Token and
 Signing Secret in the protected server store. No user token, DM scope or
 `chat:write.public` is required.
 

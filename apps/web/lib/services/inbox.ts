@@ -1,6 +1,7 @@
 import { translate as t } from "@/lib/i18n/catalog"
 import type { InboxAttachment, InboxActivity, InboxCase, InboxMessage, InboxStatus } from "@/lib/domain/inbox"
 import type { User } from "@/lib/domain/shared"
+import { businessPresetDeadline } from "@/lib/domain/snooze"
 import { mockInboxCaseRecords, mockInboxMessages } from "@/mocks/inbox"
 import { mockCurrentUser } from "@/mocks/users"
 import {
@@ -16,8 +17,12 @@ export interface InboxResolveInput {
   idempotencyKey?: string
 }
 
+export type InboxSnoozePreset = "TOMORROW" | "NEXT_WEEK"
+
 export type InboxSnoozeInput = string | ((
-  { until: string; durationMinutes?: never } | { durationMinutes: number; until?: never }
+  | { until: string; durationMinutes?: never; preset?: never }
+  | { durationMinutes: number; until?: never; preset?: never }
+  | { preset: InboxSnoozePreset; until?: never; durationMinutes?: never }
 ) & { idempotencyKey?: string })
 
 export type InboxQuickView = "unassigned" | "mine" | "sla" | "all"
@@ -77,7 +82,8 @@ export interface InboxSendInput {
 export interface InboxPage<T> {
   items: T[]
   nextCursor?: string
-  quickViewCounts?: Record<InboxQuickView, number>
+  /** Quick View totals plus `unread`: matching nonterminal Cases unread by the current user. */
+  quickViewCounts?: Record<InboxQuickView, number> & { unread?: number }
   attentionRefreshInMs?: number
 }
 
@@ -258,9 +264,14 @@ export const mockInboxRepository: InboxRepository = {
         }
       },
     )
-    const matches = cases.filter((item) => {
+    const needle = query?.search?.trim().toLowerCase()
+    const bodyMatch = (caseId: string) => needle
+      ? (mockInboxMessages[caseId] ?? []).findLast((message) => !message.deleted && message.body?.toLowerCase().includes(needle))?.body
+      : undefined
+    const matches = cases.map((item) => ({ ...item, searchMatch: bodyMatch(item.id) })).filter((item) => {
       const terminal = item.status === "ignored" || item.status === "resolved"
-      if (query?.view === "snoozed" ? terminal || !item.snoozedForCurrentUserUntil : !terminal && item.snoozedForCurrentUserUntil) return false
+      // A search also finds the viewer's own snoozed Cases (DEC-SEARCH-MESSAGE-BODY-001).
+      if (query?.view === "snoozed" ? terminal || !item.snoozedForCurrentUserUntil : !terminal && item.snoozedForCurrentUserUntil && !needle) return false
       if (query?.statusScope === "active" && terminal || query?.statusScope === "terminal" && !terminal) return false
       if (query?.mine && item.owner?.id !== mockCurrentUser.id || query?.unassigned && item.owner || query?.unread && !item.unreadForCurrentUser) return false
       const workflowStatus = item.status === "verification" ? "OPEN"
@@ -269,7 +280,7 @@ export const mockInboxRepository: InboxRepository = {
       if (query?.actionableQueue && query.unassigned && (terminal || item.status === "waiting_for_customer")) return false
       if (query?.status && query.status !== item.status || query?.provider && query.provider !== item.platform) return false
       if (query?.customerId && query.customerId !== item.customer.id || query?.ownerId && query.ownerId !== item.owner?.id) return false
-      if (query?.search && ![item.reference, item.customer.name, item.sourceChannel, item.platform].some((value) => value.toLowerCase().includes(query.search!.toLowerCase()))) return false
+      if (needle && !item.searchMatch && ![item.reference, item.customer.name, item.sourceChannel, item.platform].some((value) => value.toLowerCase().includes(needle))) return false
       return !query?.slaAttention || matchesQuickView(item, "sla")
     })
     const views = {
@@ -281,6 +292,7 @@ export const mockInboxRepository: InboxRepository = {
     }
     return wait({ items: views[query?.quickView ?? "all"], quickViewCounts: {
       unassigned: views.unassigned.length, mine: views.mine.length, sla: views.sla.length, all: views.all.length,
+      unread: matches.filter((item) => item.unreadForCurrentUser && item.status !== "ignored" && item.status !== "resolved").length,
     } })
   },
 
@@ -406,8 +418,9 @@ export const mockInboxRepository: InboxRepository = {
       throw new Error(t("Nie możesz odłożyć tego case’u."))
     }
     const now = Date.now()
-    const until = typeof input === "string" ? input : "until" in input ? input.until!
-      : new Date(now + input.durationMinutes * 60_000).toISOString()
+    const until = typeof input === "string" ? input : input.until ? input.until
+      : input.preset ? businessPresetDeadline(new Date(now), input.preset).toISOString()
+      : new Date(now + input.durationMinutes! * 60_000).toISOString()
     const duration = Date.parse(until) - now
     if (!Number.isFinite(duration) || duration < 60_000 || duration > 30 * 86_400_000) {
       throw new Error(t("Odłożenie musi trwać od 1 minuty do 30 dni."))

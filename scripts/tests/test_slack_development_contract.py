@@ -36,6 +36,7 @@ class SlackDevelopmentContractTest(unittest.TestCase):
             "chat:write",
             "files:read",
             "files:write",
+            "users:read",
         )
         required_events = (
             "message.channels",

@@ -14,6 +14,27 @@ import tools.jackson.databind.JsonNode;
 @Component
 class SlackNormalizer {
 
+    private final SlackUserDirectory users;
+
+    SlackNormalizer() {
+        this(null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    SlackNormalizer(SlackUserDirectory users) {
+        this.users = users;
+    }
+
+    private String readable(SlackInboundEvent inbound, String body) {
+        return SlackText.readable(body, id -> users == null ? java.util.Optional.empty() : users.cachedName(inbound.integrationId(), id));
+    }
+
+    private String authorName(SlackInboundEvent inbound, JsonNode message, String author) {
+        String profile = profileName(message);
+        if (profile != null || users == null) return profile;
+        return users.cachedName(inbound.integrationId(), author).orElse(null);
+    }
+
     Result normalize(SlackInboundEvent inbound, UUID channelId) {
         JsonNode event = inbound.event();
         String type = requiredText(event, "type", "Slack event type is required.");
@@ -57,8 +78,8 @@ class SlackNormalizer {
         String body = (text == null || text.isNull()) && !SlackFileReference.from(message).isEmpty()
                 ? "" : requiredTextAllowEmpty(message, "text", "Slack message text is required.");
 
-        return accepted(inbound, channelId, channel, messageTs, threadKey, author, body,
-                Mutation.CREATE, parseSlackTimestamp(messageTs), profileName(message));
+        return accepted(inbound, channelId, channel, messageTs, threadKey, author, readable(inbound, body),
+                Mutation.CREATE, parseSlackTimestamp(messageTs), authorName(inbound, message, author));
     }
 
     private Result normalizeEdit(
@@ -83,7 +104,7 @@ class SlackNormalizer {
         if (occurredAt == null) occurredAt = optionalText(event, "event_ts");
         if (occurredAt == null) occurredAt = messageTs;
 
-        return accepted(inbound, channelId, channel, messageTs, threadKey, author, body,
+        return accepted(inbound, channelId, channel, messageTs, threadKey, author, readable(inbound, body),
                 Mutation.EDIT, parseSlackTimestamp(occurredAt), null);
     }
 

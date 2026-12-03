@@ -621,6 +621,48 @@ decisions:
     rule: The owner design handoff is the visual baseline. Violet Aura and Azure Precision, each light and dark, are a personal account preference available to every authenticated role through Settings Personalization, defaulting to Violet Aura dark and preserving explicit earlier light/dark choices. Settings access for USER exposes personal sections only. Statistics export covers data the viewer already received; participant-only Direct Message previews add no directory fields. Workflow, SLA, roles, permissions and provider scope are unchanged.
     canonical_docs: [APPEARANCE.md, PRODUCT_CONTRACT.md]
 
+  - id: DEC-SNOOZE-BUSINESS-PRESETS-001
+    status: owner-approved
+    date: '2026-12-03'
+    source: [OWNER_REQUEST_2026_12_03_QA_FEEDBACK]
+    rule: Snooze Tomorrow ends at the first business-hours opening on the next calendar day or later and Next week at the opening on the next Monday or later, resolved by the server from the active organisation calendar, timezone and exceptions; no future opening rejects the preset. Minute presets and custom instants are unchanged.
+    canonical_docs: [PRODUCT_CONTRACT.md]
+
+  - id: DEC-NOTE-ANY-VIEWER-001
+    status: owner-approved
+    date: '2026-12-03'
+    source: [OWNER_REQUEST_2026_12_03_QA_FEEDBACK]
+    rule: Any eligible active USER or ADMIN with Case read access may add an internal note in any Case status without claiming it. Notes stay internal and never affect delivery, unread state, waiting or SLA.
+    canonical_docs: [PRODUCT_CONTRACT.md]
+
+  - id: DEC-SEARCH-MESSAGE-BODY-001
+    status: owner-approved
+    date: '2026-12-03'
+    source: [OWNER_REQUEST_2026_12_03_QA_FEEDBACK]
+    rule: Case search additionally matches non-deleted message bodies and internal notes by case-insensitive substring using PostgreSQL pg_trgm indexes, returns the matched text as a snippet and includes the searcher's own snoozed Cases.
+    canonical_docs: [PRODUCT_CONTRACT.md]
+
+  - id: DEC-CASE-ORDERING-UNREAD-001
+    status: owner-approved
+    date: '2026-12-03'
+    source: [OWNER_REQUEST_2026_12_03_QA_FEEDBACK]
+    rule: Queue order is breached, warning or follow-up due, unread NEW, remaining active, waiting, terminal; within a bucket nearest operational deadline, then latest message time descending, then id. Quick View counters expose the viewer's unread nonterminal total for the navigation badge.
+    canonical_docs: [PRODUCT_CONTRACT.md]
+
+  - id: DEC-CASE-CONTINUATION-HISTORY-001
+    status: owner-approved
+    date: '2026-12-03'
+    source: [OWNER_REQUEST_2026_12_03_QA_FEEDBACK]
+    rule: A post-terminal customer message keeps creating a linked successor Case. Activity on both Cases derives the continuation from the link, and the successor shows the earlier Case's messages read-only on demand.
+    canonical_docs: [PRODUCT_CONTRACT.md]
+
+  - id: DEC-INBOX-HEADER-TOTAL-001
+    status: owner-approved
+    date: '2026-12-03'
+    source: [OWNER_REQUEST_2026_12_03_QA_FEEDBACK]
+    rule: In Separate mode the Chats header count and navigation badge total every platform, while Quick Views and their counters stay scoped to and labelled with the active platform.
+    canonical_docs: [PRODUCT_CONTRACT.md, INBOX_PREFERENCES.md]
+
 technical_resolutions:
   - id: TECH-TEAMS-SELECTED-FILES-001
     source: [OWNER_REQUEST_2026_11_19_TEAMS_AUDIT, OWNER_APPROVAL_2026_11_19_TEAMS_SITE_WRITE]

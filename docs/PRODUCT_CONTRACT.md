@@ -112,7 +112,8 @@ Snooze:
 - Per-user, never a Case status.
 - Any active USER/ADMIN who can view a nonterminal Case may snooze it; ownership is not required.
 - Range: 1 minute to 30 days, using presets or a custom future time.
-- Owner override, 2026-11-29: the minimum is one minute. Presets 1/5/15/30 minutes and one hour use elapsed time from server acceptance; Tomorrow/Next week preserve the viewer's local calendar time across DST. A custom time is an absolute instant and is validated at acceptance.
+- Owner override, 2026-11-29: the minimum is one minute. Presets 1/5/15/30 minutes and one hour use elapsed time from server acceptance. A custom time is an absolute instant and is validated at acceptance.
+- Owner override, 2026-12-03 (DEC-SNOOZE-BUSINESS-PRESETS-001): Tomorrow ends at the first business-hours opening on the next calendar day or later; Next week ends at the opening on the next Monday or later (a Monday click goes to the following Monday). The server resolves both from the active organisation business-hours calendar, its timezone and holiday exceptions at acceptance, and rejects the preset when no opening exists. The chosen preset stays selected in the dialog and is never shown as a custom time.
 - Snooze marks the Case read for that user, does not alter owner/status, and does not pause SLA.
 - Due time or manual cancel ends it. The viewer sees their own Snooze deadlines and recorded end events in Case history.
 - New customer message wakes the user immediately.
@@ -133,7 +134,7 @@ Read/unread:
 ## 9. Messages and delivery
 
 - Conversation-visible message authorship is `CUSTOMER`, `SUPPORT` or `SYSTEM`.
-- A Case may also contain a text-only internal note. The current owner can add a note in `VERIFICATION` or `WAITING_FOR_CUSTOMER` under the existing Reply eligibility rules. An eligible USER or ADMIN with Case read access can read notes, including in terminal Case history.
+- A Case may also contain a text-only internal note. Owner override, 2026-12-03 (DEC-NOTE-ANY-VIEWER-001): any eligible active USER or ADMIN with Case read access can add a note in any Case status, without claiming it. An eligible USER or ADMIN with Case read access can read notes, including in terminal Case history.
 - A note records the authenticated author, their display name at creation and the server timestamp. It is stored within USI and does not enter provider delivery, public previews, customer unread state, waiting transitions or FRT/NRT. The dedicated command uses the standard Case-scoped idempotency window.
 - Claim, resolve, reassign and internal provider events belong in Activity/audit, not fake chat messages.
 - Supported body formats are `PLAIN_TEXT` and `MARKDOWN`. Provider rich content is normalized to safe text/Markdown. Raw executable HTML is never canonical content.
@@ -164,8 +165,8 @@ Read/unread:
 
 - Every active USER and ADMIN can view every Case in the deployment. Ownership limits actions, not read access.
 - Search v1 covers Case reference, Customer name, Channel name, provider conversation/thread identifiers and display labels.
-- Full-text search over all message bodies is outside v1.
-- Default ordering prioritizes: SLA breached > SLA warning > unread NEW > remaining active work. Follow-ups due share the warning priority and use a distinct badge. Within a bucket use nearest active operational deadline, then `last_activity_at DESC`, then `id` as deterministic tie-breaker.
+- Owner override, 2026-12-03 (DEC-SEARCH-MESSAGE-BODY-001): search also matches non-deleted message bodies and internal notes, case-insensitively by substring, backed by trigram indexes. A matching Case returns the matched text as a snippet. A search also finds the searcher's own snoozed Cases; snooze remains private.
+- Owner override, 2026-12-03 (DEC-CASE-ORDERING-UNREAD-001): default ordering prioritizes: SLA breached > SLA warning/follow-up due > unread NEW > remaining active work > waiting for customer > terminal. Within a bucket use nearest active operational deadline, then the latest message time (falling back to `last_activity_at`) descending, then `id` as deterministic tie-breaker. Quick View counters include the viewer's unread nonterminal total, which the navigation badge shows.
 
 ## 12. SLA and business time
 
@@ -351,3 +352,13 @@ Teams standard channels support Thread-based (unchanged default) or opt-in Chann
 ## Owner-approved interface redesign and personalization (2026-11-30)
 
 The owner's design handoff replaces the earlier visual baseline. Every authenticated account can choose Violet Aura or Azure Precision, each in light or dark, under Settings → Personalization; the choice is stored per account and defaults to Violet Aura dark, preserving explicit earlier light/dark choices. Settings is therefore reachable by USER accounts for personal sections only, with no change to administrative permissions. Statistics gain CSV/XLSX export of already-visible data and two additional filters, and the Direct Messages list shows each conversation's latest message to its participants. CaseStatus, workflow, SLA definitions, roles, permissions and provider scope are unchanged. See [APPEARANCE.md](APPEARANCE.md).
+
+## Owner-approved QA feedback corrections (2026-12-03)
+
+Owner-approved corrections from the QA feedback round. They add no role, permission, provider scope or workflow status.
+
+- **Continuation history** (DEC-CASE-CONTINUATION-HISTORY-001). A customer message after a terminal Case still creates a linked successor. Activity shows the continuation on both Cases. The successor's conversation offers the earlier Case's messages in a collapsed, read-only section.
+- **Header totals** (DEC-INBOX-HEADER-TOTAL-001). In Separate mode the Chats header and the navigation badge total every platform. Quick Views and their counters stay scoped to the active platform and name it.
+- **Readable mentions.** Slack user, channel, group and link markup, and Teams `<at>` mentions, are stored as readable text. Slack display names are resolved with `users:read` outside the database transaction and cached.
+- **Out of Office.** Automatic Out of Office replies are delivered and recorded like support messages. They are not human responses and leave the Case status and SLA unchanged.
+- **Accounts.** One credential form accepts either an invitation or a reset token, and the server recognises which it is. Administrators can reactivate an inactive account from the user list.

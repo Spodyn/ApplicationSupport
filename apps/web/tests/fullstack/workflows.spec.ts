@@ -1065,8 +1065,10 @@ test('internal Case notes stay in USI with independent drafts, realtime and publ
       .filter((delivery: {thread: string}) => delivery.thread === root.ts)
     await other.goto('/cases?caseId=' + caseId)
     await expect(other.getByText(marker, {exact: true})).toBeVisible()
-    await expect(other.getByRole('button', {name: 'Internal note', exact: true})).toBeDisabled()
-    expect((await command(other, endpoint, {body: 'Attempt by non-owner'})).status()).toBe(403)
+    // DEC-NOTE-ANY-VIEWER-001: a viewer who does not own the Case may still leave a note,
+    // while a public reply stays with the owner.
+    await expect(other.getByRole('button', {name: 'Internal note', exact: true})).toBeEnabled()
+    await expect(other.getByRole('textbox', {name: 'Reply text'})).toBeDisabled()
     const anonymous = await browser.newContext({baseURL})
     try {
       expect((await anonymous.request.get(path + '/messages?includeInternalNotes=true')).status()).toBe(401)

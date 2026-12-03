@@ -1,5 +1,6 @@
 "use client"
 
+import { AlarmClock, Search } from "lucide-react"
 import { useT } from "@/lib/i18n/provider"
 import { PlatformMark } from "@/components/design-system/platform-mark"
 import { InitialsAvatar } from "@/components/design-system/initials-avatar"
@@ -37,6 +38,13 @@ export function CaseListItem({ item, selected, currentUserId, onSelect }: {
       <span className="usi-qp" title={item.preview || undefined}>
         {item.preview ? <><b data-case-preview-author>{item.author}</b> · {item.preview}</> : " "}
       </span>
+      {item.searchMatch && item.searchMatch !== item.preview && (
+        <span data-case-search-match className="flex min-w-0 items-center gap-1 text-xs text-ink2" title={item.searchMatch}>
+          <Search className="size-3 shrink-0" aria-hidden="true" />
+          <span className="sr-only">{t("Dopasowanie wyszukiwania")}: </span>
+          <span className="truncate">{item.searchMatch}</span>
+        </span>
+      )}
       <span className="flex min-w-0 items-center gap-2">
         {item.unassigned ? (
           <span className="usi-un" data-case-owner>{item.owner}</span>
@@ -44,6 +52,12 @@ export function CaseListItem({ item, selected, currentUserId, onSelect }: {
           <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs text-ink2" title={item.owner}>
             <InitialsAvatar name={item.owner} size={22} tone={mine ? "me" : "soft"} />
             <span data-case-owner className="truncate">{mine ? t("Ty") : item.owner}</span>
+          </span>
+        )}
+        {item.snoozedUntil && (
+          <span data-case-snoozed-until={item.snoozedUntil} title={timeLabel(item.snoozedUntil)} className="usi-chip h-[18px] shrink-0 gap-1 text-[10.5px]">
+            <AlarmClock className="size-3" aria-hidden="true" />
+            {t("Odłożone do {{time}}", { time: compactTimeLabel(item.snoozedUntil) })}
           </span>
         )}
         <span data-sla-countdown data-sla-tone={item.slaTone} title={item.slaTitle} className="usi-sl ml-auto">{item.sla}</span>

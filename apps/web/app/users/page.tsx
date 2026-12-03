@@ -4,12 +4,15 @@ import { userError } from "@/lib/i18n/errors"
 import { useT } from "@/lib/i18n/provider"
 import { useCallback, useMemo, useState, type CSSProperties, type FormEvent, type ReactNode } from "react"
 import {
+  Check,
+  Copy,
   Inbox,
   KeyRound,
   Mail,
   MoreHorizontal,
   Plus,
   RefreshCw,
+  Power,
   Settings2,
   ShieldCheck,
   Unplug,
@@ -106,6 +109,7 @@ export default function UsersRoute() {
     token: string
     expiresAt: string
   } | null>(null)
+  const [tokenCopied, setTokenCopied] = useState(false)
 
   const query = useMemo(
     () => ({
@@ -133,11 +137,34 @@ export default function UsersRoute() {
       const result = kind === "invitation"
         ? await actions.issueInvitation.mutateAsync(user.id)
         : await actions.issuePasswordReset.mutateAsync(user.id)
+      setTokenCopied(false)
       setCredentialResult({ kind, user, ...result })
     } catch (error) {
       notify.error(t("Nie udało się wygenerować bezpiecznego linku"), getErrorMessage(error))
     }
   }, [actions.issueInvitation, actions.issuePasswordReset, t])
+
+  const activate = useCallback(async (user: AdministrationUser) => {
+    try {
+      await actions.save.mutateAsync({ id: user.id, input: {
+        fullName: user.fullName, email: user.email, role: user.role, active: true,
+        validFrom: user.validFrom, validUntil: user.validUntil, permissions: [...user.permissions],
+      } })
+      notify.success(t("Użytkownik został aktywowany"), user.fullName)
+    } catch (error) {
+      notify.error(t("Nie udało się aktywować użytkownika"), getErrorMessage(error))
+    }
+  }, [actions.save, t])
+
+  const copyToken = async () => {
+    if (!credentialResult) return
+    try {
+      await navigator.clipboard.writeText(credentialResult.token)
+      setTokenCopied(true)
+    } catch {
+      notify.error(t("Nie udało się skopiować tokenu"), t("Zaznacz token i skopiuj go ręcznie."))
+    }
+  }
 
   const openCreate = () => {
     setEditedUser(null)
@@ -235,11 +262,16 @@ export default function UsersRoute() {
               >
                 <KeyRound /> {t("Resetuj hasło")} </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem
-                disabled={!user.active || !canManageUsers}
+              {user.active ? <DropdownMenuItem
+                disabled={!canManageUsers}
                 onClick={() => setDeactivatedUser(user)}
               >
                 <Unplug /> {t("Dezaktywuj")} </DropdownMenuItem>
+                : <DropdownMenuItem
+                  disabled={!canManageUsers || actions.save.isPending}
+                  onClick={() => void activate(user)}
+                >
+                  <Power /> {t("Aktywuj")} </DropdownMenuItem>}
               <DropdownMenuItem
                 variant="destructive"
                 disabled={!canManageUsers || user.id === currentAdministrationUserQuery.data?.id}
@@ -251,7 +283,7 @@ export default function UsersRoute() {
         ),
       },
     ],
-    [canManageUsers, currentAdministrationUserQuery.data?.id, currentUserId, issueCredential, t],
+    [actions.save.isPending, activate, canManageUsers, currentAdministrationUserQuery.data?.id, currentUserId, issueCredential, t],
   )
 
   const activeCount = users.filter((user) => user.active).length
@@ -417,7 +449,12 @@ export default function UsersRoute() {
           </DialogHeader>
           <div className="grid gap-2">
             <Label htmlFor="credential-token">{t("Jednorazowy token dla")} {credentialResult?.user.fullName}</Label>
-            <Input id="credential-token" readOnly value={credentialResult?.token ?? ""} onFocus={(event) => event.currentTarget.select()} />
+            <div className="flex gap-2">
+              <Input id="credential-token" readOnly value={credentialResult?.token ?? ""} onFocus={(event) => event.currentTarget.select()} />
+              <Button type="button" variant="outline" onClick={() => void copyToken()} aria-live="polite">
+                {tokenCopied ? <><Check /> {t("Skopiowano")}</> : <><Copy /> {t("Kopiuj")}</>}
+              </Button>
+            </div>
           </div>
           <DialogFooter>
             <Button type="button" onClick={() => setCredentialResult(null)}>{t("Gotowe")}</Button>

@@ -729,6 +729,8 @@ export type CaseListItem = {
   "responseSla"?: CaseResponseSla
   "operationalDeadline"?: CaseOperationalDeadline | null
   "lastMessageDeleted"?: boolean
+  "searchMatch"?: string | null
+  "sortAt"?: string | null
 }
 
 export type CaseListPage = {
@@ -796,6 +798,7 @@ export type CaseQuickViewCounts = {
   "mine": number
   "sla": number
   "all": number
+  "unread"?: number
 }
 
 export type CaseRelated = {
@@ -1205,6 +1208,8 @@ export type SnoozeRequest = {
   "until": string
 } | {
   "durationMinutes": number
+} | {
+  "preset": "TOMORROW" | "NEXT_WEEK"
 }
 
 export type SnoozeResponse = {

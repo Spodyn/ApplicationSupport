@@ -6,15 +6,12 @@ import com.unifiedsupportinbox.IdempotencyResponse;
 import com.unifiedsupportinbox.IdempotencyResult;
 import com.unifiedsupportinbox.IdempotentCommandExecutor;
 import com.unifiedsupportinbox.OutboxEventStore;
-import com.unifiedsupportinbox.cases.CaseStatus;
 import com.unifiedsupportinbox.identity.UserRole;
-import com.unifiedsupportinbox.workflow.CaseTransitionPolicy;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -24,15 +21,13 @@ import tools.jackson.databind.ObjectMapper;
 class CaseInternalNoteService {
     private final JdbcTemplate jdbc;
     private final IdempotentCommandExecutor idempotency;
-    private final CaseTransitionPolicy policy;
     private final OutboxEventStore outbox;
     private final ObjectMapper json;
 
     CaseInternalNoteService(JdbcTemplate jdbc, IdempotentCommandExecutor idempotency,
-            CaseTransitionPolicy policy, OutboxEventStore outbox, ObjectMapper json) {
+            OutboxEventStore outbox, ObjectMapper json) {
         this.jdbc = jdbc;
         this.idempotency = idempotency;
-        this.policy = policy;
         this.outbox = outbox;
         this.json = json;
     }
@@ -50,24 +45,12 @@ class CaseInternalNoteService {
     }
 
     private IdempotencyResponse save(UUID caseId, UUID actorId, String body, String correlationId) {
-        var state = jdbc.query("""
-                SELECT status, owner_user_id, waiting_until FROM cases WHERE id = ? FOR UPDATE
-                """, (rs, row) -> {
-                    var until = rs.getObject("waiting_until", OffsetDateTime.class);
-                    return new CaseTransitionPolicy.State(CaseStatus.valueOf(rs.getString("status")),
-                            rs.getObject("owner_user_id", UUID.class), until == null ? null : until.toInstant());
-                }, caseId).stream().findFirst().orElseThrow(() -> ApiProblemException.notFound("Case was not found."));
+        // Owner decision 2026-12-03 (DEC-NOTE-ANY-VIEWER-001): every eligible USER/ADMIN who can read
+        // the Case may leave a note, whatever its owner or status. Public replies still require Claim.
+        if (jdbc.query("SELECT id FROM cases WHERE id = ? FOR SHARE", (rs, row) -> rs.getObject(1, UUID.class), caseId).isEmpty()) {
+            throw ApiProblemException.notFound("Case was not found.");
+        }
         var author = requireEligible(actorId);
-        boolean voted = Boolean.TRUE.equals(jdbc.queryForObject("""
-                SELECT EXISTS (SELECT 1 FROM case_ignore_votes WHERE case_id = ? AND user_id = ?)
-                """, Boolean.class, caseId, actorId));
-        var actor = new CaseTransitionPolicy.Actor(actorId, true, author.role(), Set.of(), voted);
-        if (!state.status().acceptsOwnerWork() || state.ownerId() == null) {
-            throw ApiProblemException.conflict("Internal notes require an owned Case that is open or waiting for the customer.");
-        }
-        if (!policy.availableActions(state, actor).contains(CaseTransitionPolicy.Action.REPLY)) {
-            throw ApiProblemException.accessDenied();
-        }
 
         UUID noteId = jdbc.queryForObject("""
                 INSERT INTO case_internal_notes (case_id, author_user_id, author_name, body)

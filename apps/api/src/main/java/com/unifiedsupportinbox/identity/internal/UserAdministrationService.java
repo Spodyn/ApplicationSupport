@@ -178,6 +178,7 @@ class UserAdministrationService {
     }
 
     @Transactional
+    /** {@code expectedType} null accepts either one-time credential token type. */
     void consumeToken(String rawToken, String rawPassword, String expectedType) {
         if (rawToken == null || rawToken.isBlank()) throw ApiProblemException.validationFailed("The action token is invalid.");
         char[] password = rawPassword == null ? new char[0] : rawPassword.toCharArray();
@@ -185,10 +186,12 @@ class UserAdministrationService {
             PasswordPolicy.validateForStorage(password);
             TokenRow token = jdbc.query("""
                     SELECT id, user_id FROM account_action_tokens
-                    WHERE token_hash = ? AND token_type = ? AND used_at IS NULL AND expires_at > now()
+                    WHERE token_hash = ? AND used_at IS NULL AND expires_at > now()
+                      AND token_type IN ('INVITATION', 'PASSWORD_RESET')
+                      AND (?::varchar IS NULL OR token_type = ?::varchar)
                     FOR UPDATE
                     """, (rs, row) -> new TokenRow(rs.getObject("id", UUID.class), rs.getObject("user_id", UUID.class)),
-                    hash(rawToken), expectedType).stream().findFirst()
+                    hash(rawToken), expectedType, expectedType).stream().findFirst()
                     .orElseThrow(() -> ApiProblemException.validationFailed("The action token is invalid or expired."));
             UserAccount user = requireUser(token.userId());
             if (!user.active()) throw ApiProblemException.validationFailed("The action token is invalid or expired.");
