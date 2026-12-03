@@ -279,3 +279,9 @@ GitHub scopes caches by Git ref: a pull request run can read caches of its base 
 ## Teams conversation modes — owner request 2026-11-29
 
 Deploy and verify the Teams routing compatibility image across every writer before the API/UI stage exposes conversation modes. The compatibility image is the safe rollback floor once Channel-based is enabled. Roll back UI/API to that image without removing V60 or modifying active Cases; pre-compatibility binaries are not a valid rollback target while channel mode remains effective. See [the mode and rollout contract](TEAMS_CONVERSATION_MODES.md).
+
+## System e-mail
+
+- Configure SMTP under Settings → Connections → E-mail, save, then *Send test* before enabling. Delivery status and stable error codes are shown under *Recent e-mails*.
+- Set SPF, DKIM and DMARC for the sender domain. Rotating `usi.mail.credential-key` (or the cursor-signing key it defaults to) requires re-entering the SMTP password.
+- The `usi.mail.worker.enabled` property (default `true`) controls the sender. Failed deliveries are retried 8 times with backoff and then kept as `FAILED` with an error code; no payload is retained. See [SYSTEM_MAIL.md](SYSTEM_MAIL.md).

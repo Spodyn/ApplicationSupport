@@ -44,3 +44,10 @@ export function useCompletePasswordReset() {
     gcTime: 0,
   })
 }
+
+export function useRequestPasswordReset() {
+  return useMutation({
+    mutationFn: (email: string) => serviceRegistry.currentUser.requestPasswordReset(email),
+    gcTime: 0,
+  })
+}

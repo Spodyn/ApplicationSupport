@@ -81,4 +81,9 @@ export const apiCurrentUserRepository: CurrentUserRepository = {
     await prepareCsrfCookie()
     await authClient.completePasswordReset({ body: action })
   },
+
+  async requestPasswordReset(email: string) {
+    await prepareCsrfCookie()
+    await authClient.apiUserAdministrationControllerRequestReset({ body: { email: email.trim() } })
+  },
 }

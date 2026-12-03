@@ -20,6 +20,7 @@ import {
   CheckCircle2,
   Clock3,
   Info,
+  Mail,
   MessageSquareText,
   MoonStar,
   Pencil,
@@ -27,7 +28,6 @@ import {
   Plus,
   Radio,
   RefreshCw,
-  Save,
   Settings2,
   ShieldCheck,
   Timer,
@@ -72,6 +72,8 @@ import { notify } from "@/components/design-system/notify"
 import { PlatformMark } from "@/components/design-system/platform-mark"
 import { SettingsLayout, type SettingsGroup } from "./settings-layout"
 import { SettingsSection } from "./settings-section"
+import { MailSettingsPanel } from "./mail-settings-panel"
+import { EnabledState, Field, Notice, SaveButton, SettingSwitch, SettingsCard, notificationTypeLabels } from "./settings-primitives"
 import {
   allAdministrationPermissions,
   administrationPermissionLabels,
@@ -132,6 +134,7 @@ export function AdministrationSettingsPage({ initialTab = "general" }: { initial
         { value: "integrations", label: "Integracje", icon: PlugZap, attention: unavailableIntegrations.length ? t("Nie wszystkie integracje są włączone") : undefined, content: section((data) => <IntegrationsPanel data={data.integrations} customers={data.customers} actions={actions} />) },
         { value: "channels", label: "Kanały", icon: Radio, content: section((data) => <ChannelsPanel data={data.channels} integrations={data.integrations} customers={data.customers} actions={actions} />) },
         { value: "customers", label: "Klienci", icon: Building2, content: section((data) => <CustomersPanel data={data.customers} actions={actions} />) },
+        { value: "mail", label: "Poczta e-mail", icon: Mail, content: <MailSettingsPanel /> },
         { value: "guide", label: "Instrukcja połączeń", icon: BookOpen, content: <IntegrationGuide /> },
       ],
     },
@@ -149,15 +152,6 @@ export function AdministrationSettingsPage({ initialTab = "general" }: { initial
           <RefreshCw className={settingsQuery.isFetching ? "animate-spin" : undefined} />
         </Button>
       } />
-  )
-}
-
-function Notice({ tone, icon: Icon, title, children }: { tone: "info" | "warn"; icon: typeof Info; title: string; children: ReactNode }) {
-  return (
-    <div role="note" className={tone === "info" ? "usi-alert usi-a-info" : "usi-alert usi-a-warn"}>
-      <Icon aria-hidden="true" className="size-4" />
-      <div className="min-w-0"><b>{title}</b>{children}</div>
-    </div>
   )
 }
 
@@ -762,14 +756,6 @@ function ChannelsPanel({ data, integrations, customers, actions }: { data: Manag
   )
 }
 
-const notificationTypeLabels: Record<NotificationType, string> = {
-  unclaimed_too_long: "Nieprzejęty zbyt długo",
-  in_progress_too_long: "W trakcie zbyt długo",
-  sla_warning: "Ostrzeżenie SLA",
-  sla_breached: "Przekroczone SLA",
-  integration_disconnected: "Rozłączona integracja",
-}
-
 const blankNotification: NotificationDestination = {
   id: "",
   name: "",
@@ -924,32 +910,6 @@ const permissionDescriptions: Record<AdministrationPermission, string> = {
   reassign_cases: "Administracyjne przepisanie lub odpięcie właściciela sprawy.",
   force_resolve: "Rozwiązanie sprawy poza zwykłą regułą bieżącego właściciela.",
   view_audit: "Przeglądanie przefiltrowanej historii audytowej.",
-}
-
-function SettingsCard({ title, description, actions, children }: { title: string; description: string; actions?: ReactNode; children: ReactNode }) {
-  return (
-    <SettingsSection title={title} description={description} actions={actions}>
-      <div data-slot="card" className="usi-card grid min-w-0 gap-4 p-4">{children}</div>
-    </SettingsSection>
-  )
-}
-
-function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
-  return <label className="grid gap-1.5 text-[13px]"><span className="font-medium">{label}</span>{children}{hint && <span className="text-xs text-muted-foreground">{hint}</span>}</label>
-}
-
-function SettingSwitch({ label, description, checked, onChange }: { label: string; description: string; checked: boolean; onChange: (checked: boolean) => void }) {
-  return <div className="flex items-center justify-between gap-4 rounded-lg border p-3"><div><p className="text-sm font-medium">{label}</p><p className="text-xs text-muted-foreground">{description}</p></div><Switch checked={checked} onCheckedChange={onChange} /></div>
-}
-
-function EnabledState({ enabled }: { enabled: boolean }) {
-  const t = useT()
-  return <span className={`inline-flex items-center gap-1 text-xs ${enabled ? "text-[var(--usi-okt)]" : "text-muted-foreground"}`}>{enabled ? <CheckCircle2 className="size-3.5" /> : <Unplug className="size-3.5" />}{enabled ? t("Włączone") : t("Wyłączone")}</span>
-}
-
-function SaveButton({ pending, onClick }: { pending: boolean; onClick: () => void }) {
-  const t = useT()
-  return <div className="flex justify-end border-t pt-4"><Button onClick={onClick} disabled={pending}><Save /> {pending ? t("Zapisywanie…") : t("Zapisz zmiany")}</Button></div>
 }
 
 function TimelineItem({ label, value, accent }: { label: string; value: string; accent?: "warning" | "destructive" }) {

@@ -156,6 +156,8 @@ class BootstrapSecurityConfiguration {
                         .requestMatchers("/api/v1/admin/out-of-office/**").hasAuthority("manage_schedule")
                         .requestMatchers("/api/v1/admin/sla-policy/**").hasAuthority("manage_sla")
                         .requestMatchers("/api/v1/admin/notifications/**").hasAuthority("manage_notifications")
+                        // System mail holds SMTP credentials: ADMIN role only (DEC-SYSTEM-MAIL-001).
+                        .requestMatchers("/api/v1/admin/mail/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/admin/audit/**").hasAuthority("view_audit")
                         .requestMatchers("/api/v1/statistics/overview", "/api/v1/statistics/sla")
                                 .hasAuthority("view_global_statistics")

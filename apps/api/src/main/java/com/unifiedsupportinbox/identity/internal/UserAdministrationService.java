@@ -4,6 +4,7 @@ import com.unifiedsupportinbox.ApiProblemException;
 import com.unifiedsupportinbox.audit.AuditActorType;
 import com.unifiedsupportinbox.audit.AuditEventStore;
 import com.unifiedsupportinbox.identity.UserRole;
+import com.unifiedsupportinbox.mail.AccountMailer;
 import java.nio.CharBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -37,6 +38,7 @@ class UserAdministrationService {
     private final JdbcTemplate jdbc;
     private final PasswordEncoder encoder;
     private final AuditEventStore audit;
+    private final AccountMailer mailer;
 
     UserAdministrationService(
             UserAccountRepository users,
@@ -44,13 +46,15 @@ class UserAdministrationService {
             PermissionService permissionService,
             JdbcTemplate jdbc,
             PasswordEncoder encoder,
-            AuditEventStore audit) {
+            AuditEventStore audit,
+            AccountMailer mailer) {
         this.users = users;
         this.permissionStore = permissionStore;
         this.permissionService = permissionService;
         this.jdbc = jdbc;
         this.encoder = encoder;
         this.audit = audit;
+        this.mailer = mailer;
     }
 
     @Transactional(readOnly = true)
@@ -161,19 +165,26 @@ class UserAdministrationService {
         target.setPasswordHash(null);
         users.saveAndFlush(target);
         invalidateSessions(userId);
-        return issueToken(actor, target, "INVITATION", INVITATION_TTL, "USER_INVITATION_CREATED");
+        return mailed(target, AccountMailer.Kind.INVITATION,
+                issueToken(actor, target, "INVITATION", INVITATION_TTL, "USER_INVITATION_CREATED"));
     }
 
     @Transactional
     CredentialToken issuePasswordReset(UsiSessionPrincipal actor, UUID userId) {
         requireManager(actor);
-        return issueToken(actor, requireUser(userId), "PASSWORD_RESET", RESET_TTL, "USER_PASSWORD_RESET_CREATED");
+        UserAccount target = requireUser(userId);
+        return mailed(target, AccountMailer.Kind.PASSWORD_RESET,
+                issueToken(actor, target, "PASSWORD_RESET", RESET_TTL, "USER_PASSWORD_RESET_CREATED"));
     }
 
     @Transactional
     void requestPasswordReset(String email) {
         users.findByEmailIgnoreCase(email == null ? "" : email.strip()).ifPresent(user -> {
-            if (user.active()) issueToken(null, user, "PASSWORD_RESET", RESET_TTL, "USER_PASSWORD_RESET_REQUESTED");
+            // Self-service reset is useful only when the link can be e-mailed; otherwise no token is created.
+            if (user.active() && mailer.available()) {
+                mailed(user, AccountMailer.Kind.PASSWORD_RESET,
+                        issueToken(null, user, "PASSWORD_RESET", RESET_TTL, "USER_PASSWORD_RESET_REQUESTED"));
+            }
         });
     }
 
@@ -203,6 +214,12 @@ class UserAdministrationService {
         }
     }
 
+    private CredentialToken mailed(UserAccount user, AccountMailer.Kind kind, CredentialToken token) {
+        boolean queued = user.active() && mailer.queue(new AccountMailer.AccountEmail(
+                kind, user.id(), user.email(), user.displayName(), token.token(), token.expiresAt()));
+        return new CredentialToken(token.token(), token.expiresAt(), queued);
+    }
+
     private CredentialToken issueToken(UsiSessionPrincipal actor, UserAccount user, String type, Duration ttl, String auditAction) {
         byte[] random = new byte[32];
         RANDOM.nextBytes(random);
@@ -213,7 +230,7 @@ class UserAdministrationService {
                 user.id(), type, hash(raw), Timestamp.from(expiresAt), actor == null ? null : actor.userId());
         audit.append(actor == null ? AuditActorType.SYSTEM : actorType(actor), actor == null ? null : actor.userId(),
                 auditAction, "USER", user.id(), null, Map.of("expiresAt", expiresAt.toString()));
-        return new CredentialToken(raw, expiresAt);
+        return new CredentialToken(raw, expiresAt, false);
     }
 
     private UserView view(UserAccount user) {
@@ -295,6 +312,6 @@ class UserAdministrationService {
     record UserView(UUID id, String fullName, String email, UserRole role, boolean active,
                     Instant validFrom, Instant validUntil, Instant lastLoginAt, String presence,
                     int activeAssignedCases, List<String> permissions) { }
-    record CredentialToken(String token, Instant expiresAt) { }
+    record CredentialToken(String token, Instant expiresAt, boolean emailQueued) { }
     private record TokenRow(UUID id, UUID userId) { }
 }

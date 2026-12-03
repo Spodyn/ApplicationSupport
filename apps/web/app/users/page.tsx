@@ -105,6 +105,7 @@ export default function UsersRoute() {
     user: AdministrationUser
     token: string
     expiresAt: string
+    emailQueued?: boolean
   } | null>(null)
 
   const query = useMemo(
@@ -415,6 +416,11 @@ export default function UsersRoute() {
               {t("Token jest widoczny tylko teraz. Przekaż go użytkownikowi bezpiecznym kanałem i poproś o ustawienie hasła na stronie /activate; wygaśnie")} {credentialResult ? formatDateTime(credentialResult.expiresAt) : ""}.
             </DialogDescription>
           </DialogHeader>
+          {credentialResult?.emailQueued ? (
+            <p role="status" className="usi-alert usi-a-info text-[13px]">
+              {t("Link wysłaliśmy też e-mailem na adres {{value0}}.", { value0: credentialResult.user.email })}
+            </p>
+          ) : null}
           <div className="grid gap-2">
             <Label htmlFor="credential-token">{t("Jednorazowy token dla")} {credentialResult?.user.fullName}</Label>
             <Input id="credential-token" readOnly value={credentialResult?.token ?? ""} onFocus={(event) => event.currentTarget.select()} />

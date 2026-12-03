@@ -134,3 +134,7 @@ Approved by the explicit 2026-11-29 maintenance request: configurable Thread-bas
 ## Business calendar changes apply to open Cases, 2026-11-30
 
 **DEC-SLA-OPEN-CALENDAR-001 — owner approved.** The global business calendar applies to every open Case from the moment it is saved: paused response clocks start, running clocks continue, consumed business time and history are preserved. SLA policy snapshots are unchanged. Countdowns show hours and minutes; the progress indicator moves continuously. [Contract](BUSINESS_HOURS_ALL_DAY.md#open-cases-and-calendar-changes).
+
+## System e-mail, 2026-12-03
+
+**DEC-SYSTEM-MAIL-001 — owner approved.** ADMIN-only universal SMTP sends password-reset links (self-service and administrator-issued), invitations, test messages and metadata-only SLA/operational alerts to the Case owner, active administrators or fixed addresses. The SMTP password is write-only and encrypted. Links are encrypted while queued and erased afterwards. Delivery uses a durable retried queue outside transactions, with no new role or permission. Not a support channel. [Contract](SYSTEM_MAIL.md).

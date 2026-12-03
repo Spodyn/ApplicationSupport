@@ -8,7 +8,7 @@ This document is normative. Words such as **must**, **must not**, **only**, **al
 ## 1. V1 scope and tenancy
 
 1. V1 supports **Slack, Microsoft Teams and Telegram**.
-2. E-mail support channels and AI features are outside v1.
+2. E-mail support channels and AI features are outside v1. Outgoing system e-mail (account and notification messages) is owner-approved under DEC-SYSTEM-MAIL-001 and is not a support channel.
 3. Every customer has a separate deployment, PostgreSQL database, object storage, secrets and configuration.
 4. Runtime tables do not use a `tenant_id` in v1 and the application exposes no cross-tenant API or tenant selector.
 5. The codebase must remain shared: no customer-specific code forks.
@@ -351,3 +351,7 @@ Teams standard channels support Thread-based (unchanged default) or opt-in Chann
 ## Owner-approved interface redesign and personalization (2026-11-30)
 
 The owner's design handoff replaces the earlier visual baseline. Every authenticated account can choose Violet Aura or Azure Precision, each in light or dark, under Settings → Personalization; the choice is stored per account and defaults to Violet Aura dark, preserving explicit earlier light/dark choices. Settings is therefore reachable by USER accounts for personal sections only, with no change to administrative permissions. Statistics gain CSV/XLSX export of already-visible data and two additional filters, and the Direct Messages list shows each conversation's latest message to its participants. CaseStatus, workflow, SLA definitions, roles, permissions and provider scope are unchanged. See [APPEARANCE.md](APPEARANCE.md).
+
+## Owner-approved system e-mail (2026-12-03)
+
+**DEC-SYSTEM-MAIL-001.** An ADMIN-only, universal SMTP transport sends password-reset links (self-service and administrator-issued), invitation links, administrator test messages and SLA/operational alerts matched by e-mail notification rules. Recipients are the Case owner, all active administrators or fixed addresses. Notification e-mail carries metadata only, as section 14 requires. Delivery uses a durable queue with retries and never runs SMTP inside a database transaction. The SMTP password is write-only and encrypted at rest. One-time links are encrypted while queued and erased once the delivery is terminal. Roles, the permission catalog, workflow, SLA definitions and provider scope are unchanged; no new permission is introduced. An e-mail support channel remains a separate future decision. See [SYSTEM_MAIL.md](SYSTEM_MAIL.md).

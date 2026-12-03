@@ -20,4 +20,6 @@ export interface CurrentUserRepository {
   logout(): Promise<void>
   acceptInvitation(action: CredentialAction): Promise<void>
   completePasswordReset(action: CredentialAction): Promise<void>
+  /** Always resolves the same way whether or not the account exists. */
+  requestPasswordReset(email: string): Promise<void>
 }

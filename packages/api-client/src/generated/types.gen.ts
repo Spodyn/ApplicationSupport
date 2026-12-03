@@ -219,6 +219,83 @@ export type ApiIntegrationView = {
   "updatedAt"?: string
 }
 
+export type ApiMailAdminControllerTestRequest = {
+  "recipient"?: string | null
+}
+
+export type ApiMailSettingsServiceDeliveryView = {
+  "id": string
+  "category": "ACCOUNT" | "NOTIFICATION"
+  "template": "PASSWORD_RESET" | "INVITATION" | "NOTIFICATION"
+  "recipient": string
+  "status": "PENDING" | "SENDING" | "SENT" | "FAILED" | "EXPIRED"
+  "attempts": number
+  "lastErrorCode": string | null
+  "createdAt": string
+  "sentAt": string | null
+}
+
+export type ApiMailSettingsServiceRecipientInput = {
+  "type": "ADDRESS" | "ADMINS" | "CASE_OWNER"
+  "value"?: string | null
+}
+
+export type ApiMailSettingsServiceRuleInput = {
+  "id"?: string | null
+  "name": string
+  "enabled"?: boolean
+  "eventTypes": Array<"sla_breached" | "sla_warning" | "unclaimed_too_long" | "in_progress_too_long" | "integration_disconnected">
+  "severityFilters"?: Array<string>
+  "recipients": Array<ApiMailSettingsServiceRecipientInput>
+}
+
+export type ApiMailSettingsServiceRuleView = {
+  "id": string
+  "name": string
+  "enabled": boolean
+  "eventTypes": Array<"sla_breached" | "sla_warning" | "unclaimed_too_long" | "in_progress_too_long" | "integration_disconnected">
+  "severityFilters": Array<string>
+  "recipients": Array<ApiMailSettingsServiceRecipientInput>
+  "updatedAt": string
+}
+
+export type ApiMailSettingsServiceSettingsInput = {
+  "enabled": boolean
+  "host"?: string | null
+  "port"?: number
+  "security"?: "STARTTLS" | "SSL_TLS" | "NONE"
+  "username"?: string | null
+  "password"?: string | null
+  "clearPassword"?: boolean
+  "fromAddress"?: string | null
+  "fromName"?: string | null
+  "replyTo"?: string | null
+  "version": number
+}
+
+export type ApiMailSettingsServiceSettingsView = {
+  "enabled": boolean
+  "host": string | null
+  "port": number
+  "security": "STARTTLS" | "SSL_TLS" | "NONE"
+  "username": string | null
+  "passwordConfigured": boolean
+  "fromAddress": string | null
+  "fromName": string | null
+  "replyTo": string | null
+  "lastTestAt": string | null
+  "lastTestOutcome": "SENT" | "FAILED" | null
+  "lastTestErrorCode": string | null
+  "version": number
+  "updatedAt": string
+}
+
+export type ApiMailSettingsServiceTestResult = {
+  "outcome": "SENT" | "FAILED"
+  "errorCode": string | null
+  "testedAt": string
+}
+
 export type ApiNotificationAdminControllerDestinationRequest = {
   "name"?: string
   "provider"?: "SLACK" | "TEAMS" | "TELEGRAM"
@@ -514,6 +591,7 @@ export type ApiUserAdministrationControllerUserRequest = {
 export type ApiUserAdministrationServiceCredentialToken = {
   "token"?: string
   "expiresAt"?: string
+  "emailQueued": boolean
 }
 
 export type ApiUserAdministrationServiceUserView = {

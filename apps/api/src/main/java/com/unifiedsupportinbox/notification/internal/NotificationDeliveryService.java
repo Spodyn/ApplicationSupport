@@ -5,6 +5,7 @@ import com.unifiedsupportinbox.OutboxEventStore;
 import com.unifiedsupportinbox.notification.NotificationDeliveryQueue;
 import com.unifiedsupportinbox.notification.NotificationDeliveryStatus;
 import com.unifiedsupportinbox.notification.NotificationDeliveryView;
+import com.unifiedsupportinbox.notification.NotificationIntentObserver;
 import com.unifiedsupportinbox.notification.NotificationRouteView;
 import com.unifiedsupportinbox.notification.NotificationRoutingCatalog;
 import java.util.ArrayList;
@@ -14,6 +15,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,18 +38,21 @@ class NotificationDeliveryService implements NotificationDeliveryQueue {
     private final OutboxEventStore outbox;
     private final NotificationWorkerProperties properties;
     private final ObjectMapper json;
+    private final ObjectProvider<NotificationIntentObserver> observers;
 
     NotificationDeliveryService(
             NotificationDeliveryRepository deliveries,
             NotificationRoutingCatalog routing,
             OutboxEventStore outbox,
             NotificationWorkerProperties properties,
-            ObjectMapper json) {
+            ObjectMapper json,
+            ObjectProvider<NotificationIntentObserver> observers) {
         this.deliveries = deliveries;
         this.routing = routing;
         this.outbox = outbox;
         this.properties = properties;
         this.json = json;
+        this.observers = observers;
     }
 
     @Override
@@ -75,6 +80,9 @@ class NotificationDeliveryService implements NotificationDeliveryQueue {
             }
             result.add(inserted.delivery().toView());
         }
+        NotificationIntent validated = new NotificationIntent(
+                intent.intentKey(), intent.eventType(), intent.severity(), intent.payloadJson(), intent.correlationId());
+        observers.orderedStream().forEach(observer -> observer.observe(validated));
         return List.copyOf(result);
     }
 

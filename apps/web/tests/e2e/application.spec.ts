@@ -1796,7 +1796,7 @@ test("public authentication defaults to English on the server and does not persi
   expect(manifest.lang).toBe("en")
   expect(manifest.description).toBe("A unified support inbox for Slack, Microsoft Teams and Telegram.")
   await page.reload()
-  await expect(page.getByLabel("Password", { exact: true })).toBeVisible()
+  await expect(page.getByLabel("Password").and(page.locator("input[type=password]"))).toBeVisible()
   const html = await (await page.request.get("/login")).text()
   expect(html).toContain('lang="en"')
   expect(html).toContain("Sign in")
@@ -2239,3 +2239,103 @@ for (const english of [true, false]) {
     await page.screenshot({path: testInfo.outputPath(english ? 'message-actions-dark.png' : 'message-actions-mobile-light.png'), animations: 'disabled'})
   })
 }
+
+test("Settings configures system e-mail with a write-only password, a test send and an SLA rule", async ({ page }) => {
+  const { externalRequests } = await preparePage(page, true, { english: true })
+  await prepareSettingsApi(page)
+  let settings: Record<string, unknown> = { enabled: false, host: null, port: 587, security: "STARTTLS", username: null,
+    passwordConfigured: false, fromAddress: null, fromName: null, replyTo: null, lastTestAt: null, lastTestOutcome: null,
+    lastTestErrorCode: null, version: 1, updatedAt: "2026-12-03T09:00:00Z" }
+  let rules: Record<string, unknown>[] = []
+  const writes: { path: string; body: unknown }[] = []
+  await page.route("**/api/v1/admin/mail/**", async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (request.method() !== "GET") {
+      expect(request.headers()["x-xsrf-token"]).toBe("e2e-csrf")
+      writes.push({ path, body: request.postDataJSON() })
+    }
+    if (path.endsWith("/settings") && request.method() === "PUT") {
+      const body = request.postDataJSON() as Record<string, unknown>
+      settings = { ...settings, ...body, password: undefined, clearPassword: undefined, passwordConfigured: Boolean(body.password),
+        version: Number(body.version) + 1 }
+      return route.fulfill({ json: settings })
+    }
+    if (path.endsWith("/settings")) return route.fulfill({ json: settings })
+    if (path.endsWith("/test")) {
+      settings = { ...settings, lastTestAt: "2026-12-03T09:05:00Z", lastTestOutcome: "SENT" }
+      return route.fulfill({ json: { outcome: "SENT", errorCode: null, testedAt: "2026-12-03T09:05:00Z" } })
+    }
+    if (path.endsWith("/notification-rules") && request.method() === "PUT") {
+      rules = (request.postDataJSON() as Record<string, unknown>[]).map((rule, index) => ({ ...rule,
+        id: "018f0000-0000-7000-8000-00000000070" + index, enabled: rule.enabled ?? true, updatedAt: "2026-12-03T09:06:00Z" }))
+      return route.fulfill({ json: rules })
+    }
+    if (path.endsWith("/notification-rules")) return route.fulfill({ json: rules })
+    if (path.endsWith("/deliveries")) return route.fulfill({ json: [] })
+    return route.fallback()
+  })
+
+  await page.goto("/settings?tab=mail")
+  await expect(page.getByRole("heading", { name: "E-mail (SMTP)" })).toBeVisible()
+  await page.getByRole("radio", { name: "Microsoft 365" }).click()
+  await expect(page.getByLabel("SMTP server")).toHaveValue("smtp.office365.com")
+  await page.getByLabel("Username").fill("support@acme.test")
+  await page.getByLabel("Password").and(page.locator("input[type=password]")).fill("test-only-smtp-credential")
+  await page.getByLabel("Sender address").fill("support@acme.test")
+  await page.getByRole("switch", { name: /Send e-mail/ }).click()
+  await page.getByRole("button", { name: "Save changes" }).click()
+  await expect(page.getByText("A password is stored encrypted. Enter a new one to change it.")).toBeVisible()
+  expect(writes[0]).toEqual({ path: "/api/v1/admin/mail/settings", body: {
+    enabled: true, host: "smtp.office365.com", port: 587, security: "STARTTLS", username: "support@acme.test",
+    password: "test-only-smtp-credential", clearPassword: false, fromAddress: "support@acme.test", fromName: null, replyTo: null, version: 1,
+  } })
+  await expect(page.getByLabel("Password").and(page.locator("input[type=password]"))).toHaveValue("")
+
+  await page.getByRole("button", { name: "Send test" }).click()
+  await expect(page.getByText("Test message sent")).toBeVisible()
+  expect(writes[1]).toEqual({ path: "/api/v1/admin/mail/test", body: { recipient: null } })
+
+  await page.getByRole("button", { name: "Add rule" }).click()
+  const dialog = page.getByRole("dialog", { name: "Add e-mail rule" })
+  await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("SLA breach")
+  await dialog.getByRole("checkbox", { name: "All active administrators" }).check()
+  await dialog.getByRole("textbox", { name: "Additional addresses" }).fill("oncall@acme.test")
+  await dialog.getByRole("button", { name: "Save", exact: true }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole("row").filter({ hasText: "SLA breach" })).toContainText("oncall@acme.test")
+  expect(writes[2]).toEqual({ path: "/api/v1/admin/mail/notification-rules", body: [{ id: null, name: "SLA breach", enabled: true,
+    eventTypes: ["sla_breached"], severityFilters: [], recipients: [{ type: "CASE_OWNER" }, { type: "ADMINS" }, { type: "ADDRESS", value: "oncall@acme.test" }] }] })
+  expect(externalRequests).toEqual([])
+})
+
+test("forgot password sends a neutral request and an e-mailed link prefills the reset form from the URL fragment", async ({ page }) => {
+  const { externalRequests } = await preparePage(page, false)
+  const requests: unknown[] = []
+  await page.route("**/api/v1/auth/password-reset/**", async (route) => {
+    expect(route.request().headers()["x-xsrf-token"]).toBe("e2e-csrf")
+    requests.push({ path: new URL(route.request().url()).pathname, body: route.request().postDataJSON() })
+    await route.fulfill({ status: new URL(route.request().url()).pathname.endsWith("/request") ? 202 : 204 })
+  })
+  await page.goto("/login")
+  await page.getByRole("link", { name: "Forgot your password?" }).click()
+  await expect(page).toHaveURL(/\/forgot-password$/)
+  await page.getByLabel("E-mail address").fill(" anna.kowalska@firma.pl ")
+  await page.getByRole("button", { name: "Send link" }).click()
+  await expect(page.getByRole("heading", { name: "Check your inbox" })).toBeVisible()
+
+  const token = "test-only-reset-link-0123456789"
+  await page.goto("/activate#reset=" + token)
+  await expect(page.getByLabel("One-time token")).toHaveValue(token)
+  await expect(page.getByRole("button", { name: "Password reset" })).toHaveAttribute("aria-pressed", "true")
+  expect(new URL(page.url()).hash).toBe("")
+  await page.getByLabel("New password", { exact: true }).fill("test-only-credential-123")
+  await page.getByLabel("Confirm password").fill("test-only-credential-123")
+  await page.getByRole("button", { name: "Set password" }).click()
+  await expect(page.getByRole("heading", { name: "Password set" })).toBeVisible()
+  expect(requests).toEqual([
+    { path: "/api/v1/auth/password-reset/request", body: { email: "anna.kowalska@firma.pl" } },
+    { path: "/api/v1/auth/password-reset/complete", body: { token, password: "test-only-credential-123" } },
+  ])
+  expect(externalRequests).toEqual([])
+})

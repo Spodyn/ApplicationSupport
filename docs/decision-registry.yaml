@@ -621,6 +621,13 @@ decisions:
     rule: The owner design handoff is the visual baseline. Violet Aura and Azure Precision, each light and dark, are a personal account preference available to every authenticated role through Settings Personalization, defaulting to Violet Aura dark and preserving explicit earlier light/dark choices. Settings access for USER exposes personal sections only. Statistics export covers data the viewer already received; participant-only Direct Message previews add no directory fields. Workflow, SLA, roles, permissions and provider scope are unchanged.
     canonical_docs: [APPEARANCE.md, PRODUCT_CONTRACT.md]
 
+  - id: DEC-SYSTEM-MAIL-001
+    status: owner-approved
+    date: '2026-12-03'
+    source: [OWNER_REQUEST_2026_12_03_SYSTEM_MAIL_AND_ESCALATIONS]
+    rule: ADMIN-only universal SMTP system e-mail for self-service and administrator password reset, invitations, test messages and metadata-only SLA/operational alert rules (Case owner, active administrators, fixed addresses). Write-only AES-GCM SMTP password; one-time links encrypted while queued and erased when terminal; credentials never over plaintext SMTP. Durable SKIP LOCKED queue outside transactions, one e-mail per recipient per intent, bounded retries. No new role or permission; e-mail support channel, WhatsApp and voice escalation are separate decisions.
+    canonical_docs: [SYSTEM_MAIL.md, PRODUCT_CONTRACT.md, SECURITY.md]
+
 technical_resolutions:
   - id: TECH-TEAMS-SELECTED-FILES-001
     source: [OWNER_REQUEST_2026_11_19_TEAMS_AUDIT, OWNER_APPROVAL_2026_11_19_TEAMS_SITE_WRITE]

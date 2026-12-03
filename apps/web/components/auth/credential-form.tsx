@@ -2,7 +2,7 @@
 
 import { useT } from "@/lib/i18n/provider"
 import Link from "next/link"
-import { useState, type FormEvent } from "react"
+import { useEffect, useState, type FormEvent } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -23,6 +23,17 @@ export function CredentialForm() {
   const invitation = useAcceptInvitation()
   const reset = useCompletePasswordReset()
   const mutation = mode === "invitation" ? invitation : reset
+
+  // E-mailed links carry the one-time token in the URL fragment, which browsers never send to a
+  // server or put in a Referer header. Read it once, then drop it from the address bar and history.
+  useEffect(() => {
+    const match = /^#(reset|invitation)=([A-Za-z0-9_-]{16,256})$/.exec(window.location.hash)
+    if (!match) return
+    window.history.replaceState(null, "", window.location.pathname)
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time import from the URL fragment
+    setMode(match[1] === "reset" ? "reset" : "invitation")
+    setToken(match[2])
+  }, [])
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -58,7 +69,7 @@ export function CredentialForm() {
     <form method="post" className="usi-auth-card" onSubmit={(event) => void submit(event)}>
       <div>
         <h1>{t("Ustaw hasło")}</h1>
-        <p>{t("Użyj jednorazowego tokenu otrzymanego od administratora.")}</p>
+        <p>{t("Użyj jednorazowego tokenu z e-maila albo otrzymanego od administratora.")}</p>
       </div>
       <fieldset className="grid grid-cols-2 gap-2">
         <legend className="sr-only">{t("Rodzaj tokenu")}</legend>

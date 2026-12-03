@@ -25,6 +25,7 @@ import type {
 import type { AdministrationUserQuery } from "./administration"
 import type { DirectSendInput } from "./direct-messages"
 import type { AnalyticsFilters } from "@/lib/domain/analytics"
+import type { MailNotificationRule, MailSettingsInput } from "@/lib/domain/mail"
 
 export type AdministrationSectionInput = {
   [K in Exclude<keyof AdministrationSettings, "notificationDeliveries">]: {
@@ -38,6 +39,9 @@ export type AdministrationSectionInput = {
  * unieważniać po podłączeniu prawdziwych mutacji z backendu.
  */
 export const queryKeys = {
+  mailSettings: ["mail", "settings"] as const,
+  mailRules: ["mail", "rules"] as const,
+  mailDeliveries: ["mail", "deliveries"] as const,
   directMessages: () => ["direct-messages"] as const,
   directConversations: (accountId: string) => ["direct-messages", accountId, "list"] as const,
   directConversation: (accountId: string, id: string) => ["direct-messages", accountId, "conversation", id] as const,
@@ -686,4 +690,43 @@ export function useTelegramAccount(id: string | undefined) {
 
 export function useProviderSetup() {
   return useQuery({ queryKey: ["administration", "provider-setup"], queryFn: () => serviceRegistry.administrationSettings.getProviderSetup(), refetchInterval: 10000 })
+}
+
+export function useMailSettings() {
+  return useQuery({
+    queryKey: queryKeys.mailSettings,
+    queryFn: () => serviceRegistry.mail.getSettings(),
+  })
+}
+
+export function useMailNotificationRules() {
+  return useQuery({
+    queryKey: queryKeys.mailRules,
+    queryFn: () => serviceRegistry.mail.listRules(),
+  })
+}
+
+export function useMailDeliveries() {
+  return useQuery({
+    queryKey: queryKeys.mailDeliveries,
+    queryFn: () => serviceRegistry.mail.listDeliveries(),
+    refetchInterval: 30_000,
+  })
+}
+
+export function useMailActions() {
+  const client = useQueryClient()
+  const saveSettings = useMutation({
+    mutationFn: (input: MailSettingsInput) => serviceRegistry.mail.saveSettings(input),
+    onSuccess: (settings) => client.setQueryData(queryKeys.mailSettings, settings),
+  })
+  const sendTest = useMutation({
+    mutationFn: (recipient?: string) => serviceRegistry.mail.sendTest(recipient),
+    onSettled: () => client.invalidateQueries({ queryKey: queryKeys.mailSettings }),
+  })
+  const saveRules = useMutation({
+    mutationFn: (rules: MailNotificationRule[]) => serviceRegistry.mail.saveRules(rules),
+    onSuccess: (rules) => client.setQueryData(queryKeys.mailRules, rules),
+  })
+  return { saveSettings, sendTest, saveRules }
 }

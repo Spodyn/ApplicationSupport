@@ -14,6 +14,12 @@ describe("browser API transport", () => {
     document.cookie = "XSRF-TOKEN=e2e-csrf; Path=/"
   })
 
+  it("resolves a bodyless 202 Accepted such as the neutral password-reset request", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 202 })))
+    await expect(browserApiTransport.request<void>({ method: "POST", path: "/api/v1/auth/password-reset/request",
+      body: { email: "agent@example.com" } })).resolves.toBeUndefined()
+  })
+
   it("passes FormData through without forcing a JSON content type", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({

@@ -107,6 +107,8 @@ export const browserApiTransport: ApiTransport = {
 
     if (response.status === 204) return undefined as TResponse
     if (request.responseType === 'blob') return (await response.blob()) as TResponse
-    return (await response.json()) as TResponse
+    // A bodyless success (for example 202 Accepted) has no JSON to parse.
+    const text = await response.text()
+    return (text ? JSON.parse(text) : undefined) as TResponse
   },
 }
