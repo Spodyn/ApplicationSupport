@@ -113,7 +113,7 @@ function CaseWorkspace({
   const [advancedFilters, setAdvancedFilters] = useState<AdvancedFilter[]>([])
   const [serverSearch, setServerSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState<InboxWorkflowStatus | "">("")
-  const [providerFilter, setProviderFilter] = useState<"slack" | "teams" | "telegram" | "">("")
+  const [providerFilter, setProviderFilter] = useState<"slack" | "teams" | "telegram" | "email" | "">("")
   const [ownerFilter, setOwnerFilter] = useState("")
   const filterMenuRef = useRef<HTMLDivElement>(null)
   const readAttempt = useRef<string | null>(null)
@@ -368,7 +368,7 @@ function CaseWorkspace({
                     {!separated && <FilterSelect label={t("Dostawca")} value={providerFilter} onChange={(value) => {
                       setProviderFilter(value as typeof providerFilter)
                       onProviderChange(value ? value as Channel : undefined)
-                    }} options={[{ value: "slack", label: "Slack" }, { value: "teams", label: "Teams" }, { value: "telegram", label: "Telegram" }]} />}
+                    }} options={[{ value: "slack", label: "Slack" }, { value: "teams", label: "Teams" }, { value: "telegram", label: "Telegram" }, { value: "email", label: "E-mail" }]} />}
                     <FilterSelect label={t("Właściciel")} value={ownerFilter} onChange={setOwnerFilter} options={(filterOptions.data?.owners ?? []).map((item) => ({ value: item.id, label: item.name }))} />
                   </div>
                   <button type="button" disabled={markResolvedRead.isPending || (separated && !activeProvider)} onClick={() => { if (window.confirm(listQuery.provider ? t("Potwierdź oznaczenie wszystkich rozwiązanych spraw z platformy {{platform}} jako przeczytane.", { platform: providerLabel(listQuery.provider) }) : t("Potwierdź oznaczenie wszystkich rozwiązanych spraw jako przeczytane."))) markResolvedRead.mutate(listQuery.provider) }} className="usi-mi mt-1.5 !text-link">{t("Oznacz rozwiązane jako przeczytane")}</button>

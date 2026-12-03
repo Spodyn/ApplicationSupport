@@ -299,7 +299,7 @@ export function createApiInboxRepository(transport: ApiTransport): InboxReposito
         customers: options.customers,
         channels: options.channels,
         owners: options.owners,
-        providers: options.providers.map((provider) => provider.toLowerCase() as "slack" | "teams" | "telegram"),
+        providers: options.providers.map((provider) => provider.toLowerCase() as "slack" | "teams" | "telegram" | "email"),
       }
     },
     async getCase(caseId) {

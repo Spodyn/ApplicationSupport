@@ -164,7 +164,7 @@ export type ApiConnectionOnboardingControllerDiscoveryInput = {
 }
 
 export type ApiConnectionOnboardingControllerRuntimeView = {
-  "provider"?: "SLACK" | "TEAMS" | "TELEGRAM"
+  "provider"?: "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL"
   "callbackUrl"?: string
   "botConfigured": boolean
   "clientId"?: string
@@ -204,9 +204,52 @@ export type ApiCursorPage = {
   "nextCursor"?: string
 }
 
+export type ApiEmailMailboxServiceMailboxInput = {
+  "displayName"?: string | null
+  "address": string
+  "imapHost": string
+  "imapPort": number
+  "imapSecurity": "SSL_TLS" | "STARTTLS"
+  "smtpHost": string
+  "smtpPort": number
+  "smtpSecurity": "SSL_TLS" | "STARTTLS"
+  "username"?: string | null
+  "password"?: string | null
+  "folder"?: string | null
+  "defaultCustomerId": string
+  "version"?: number | null
+}
+
+export type ApiEmailMailboxServiceMailboxView = {
+  "integrationId": string
+  "displayName": string | null
+  "status": "CONFIGURING" | "ENABLED" | "DISABLED"
+  "address": string
+  "imapHost": string
+  "imapPort": number
+  "imapSecurity": "SSL_TLS" | "STARTTLS"
+  "smtpHost": string
+  "smtpPort": number
+  "smtpSecurity": "SSL_TLS" | "STARTTLS"
+  "username": string
+  "passwordConfigured": boolean
+  "folder": string
+  "defaultCustomerId": string
+  "monitoringSince": string
+  "lastPollAt": string | null
+  "lastErrorCode": string | null
+  "version": number
+}
+
+export type ApiEmailMailboxServiceTestResult = {
+  "imapOk": boolean
+  "smtpOk": boolean
+  "errorCode": string | null
+}
+
 export type ApiIntegrationView = {
   "id"?: string
-  "provider"?: "SLACK" | "TEAMS" | "TELEGRAM"
+  "provider"?: "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL"
   "displayName"?: string
   "status"?: "CONFIGURING" | "ENABLED" | "DISABLED"
   "health"?: "UNKNOWN" | "HEALTHY" | "DEGRADED" | "UNAVAILABLE"
@@ -933,14 +976,14 @@ export type CaseStatus = "NEW" | "VERIFICATION" | "WAITING_FOR_CUSTOMER" | "PART
 
 export type CaseWorkflowStatus = "NEW" | "OPEN" | "WAITING_ON_CUSTOMER" | "RESOLVED"
 
-export type Channel = "SLACK" | "TEAMS" | "TELEGRAM"
+export type Channel = "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL"
 
 export type ChannelConfigurationRequest = {
   "ignored": boolean
   "customerId"?: string | null
 }
 
-export type ChannelGroupingStrategy = "SLACK_ROOT_THREAD" | "TEAMS_ROOT_REPLIES" | "TELEGRAM_TOPIC" | "TELEGRAM_CHAT_ACTIVE_CASE"
+export type ChannelGroupingStrategy = "SLACK_ROOT_THREAD" | "TEAMS_ROOT_REPLIES" | "TELEGRAM_TOPIC" | "TELEGRAM_CHAT_ACTIVE_CASE" | "EMAIL_THREAD"
 
 export type ChannelOperationalStateRequest = {
   "ignored": boolean

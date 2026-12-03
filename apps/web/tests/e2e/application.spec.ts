@@ -2415,6 +2415,66 @@ test("Settings configures system e-mail with a write-only password, a test send 
   expect(externalRequests).toEqual([])
 })
 
+test("Settings connects a support mailbox with a write-only password and reports a rejected login", async ({ page }) => {
+  const { externalRequests } = await preparePage(page, true, { english: true })
+  await prepareSettingsApi(page)
+  const customer = { id: "018f0000-0000-7000-8000-000000000501", name: "Acme Retail", active: true }
+  const mailboxId = "018f0000-0000-7000-8000-000000000502"
+  const writes: { path: string; body: unknown }[] = []
+  let connected = false
+  let attempts = 0
+  await page.route("**/api/v1/admin/customers", (route) => route.fulfill({ json: [customer] }))
+  await page.route("**/api/v1/admin/integrations", (route) => route.fulfill({ json: connected ? [{
+    id: mailboxId, provider: "EMAIL", displayName: "Support", status: "ENABLED", health: "UNKNOWN",
+    workspaceExternalId: "support@acme.test", workspaceName: "support@acme.test", secretConfigured: true, secretRef: "email/mailbox",
+    lastEventAt: null, lastErrorCode: null, createdAt: "2026-12-03T09:00:00Z", updatedAt: "2026-12-03T09:00:00Z",
+  }] : [] }))
+  await page.route("**/api/v1/admin/integrations/email", async (route) => {
+    const request = route.request()
+    expect(request.headers()["x-xsrf-token"]).toBe("e2e-csrf")
+    writes.push({ path: new URL(request.url()).pathname, body: request.postDataJSON() })
+    attempts += 1
+    if (attempts === 1) {
+      return route.fulfill({ status: 400, contentType: "application/problem+json",
+        body: JSON.stringify({ code: "VALIDATION_FAILED", title: "Validation failed", status: 400, detail: "Mailbox connection failed: IMAP_AUTH_FAILED" }) })
+    }
+    connected = true
+    return route.fulfill({ status: 201, json: { integrationId: mailboxId, displayName: "Support", status: "ENABLED",
+      address: "support@acme.test", imapHost: "imap.gmail.com", imapPort: 993, imapSecurity: "SSL_TLS", smtpHost: "smtp.gmail.com",
+      smtpPort: 465, smtpSecurity: "SSL_TLS", username: "support@acme.test", passwordConfigured: true, folder: "INBOX",
+      defaultCustomerId: customer.id, monitoringSince: "2026-12-03T09:00:00Z", lastPollAt: null, lastErrorCode: null, version: 0 } })
+  })
+
+  await page.goto("/settings")
+  await page.getByRole("tab", { name: "Integrations" }).click()
+  await page.getByRole("button", { name: "Add e-mail" }).click()
+  const dialog = page.getByRole("dialog", { name: "Add e-mail mailbox" })
+  await expect(dialog.getByText("A new e-mail creates a new case")).toBeVisible()
+  await expect(dialog.getByLabel("IMAP server")).toHaveValue("imap.gmail.com")
+  await dialog.getByRole("textbox", { name: "Mailbox address", exact: true }).fill("support@acme.test")
+  await dialog.getByRole("textbox", { name: /^Sender name/ }).fill("Support")
+  await dialog.getByLabel(/^Password/).fill("test-only-mailbox-credential")
+  await expect(dialog.getByRole("combobox", { name: "Default customer for new senders" })).toContainText("Acme Retail")
+
+  await dialog.getByRole("button", { name: "Connect mailbox" }).click()
+  await expect(page.getByText("The IMAP server rejected the login or password.")).toBeVisible()
+  await expect(dialog.getByLabel(/^Password/)).toHaveValue("")
+  expect(writes[0]).toEqual({ path: "/api/v1/admin/integrations/email", body: {
+    displayName: "Support", address: "support@acme.test", imapHost: "imap.gmail.com", imapPort: 993, imapSecurity: "SSL_TLS",
+    smtpHost: "smtp.gmail.com", smtpPort: 465, smtpSecurity: "SSL_TLS", username: null, password: "test-only-mailbox-credential",
+    folder: "INBOX", defaultCustomerId: customer.id, version: null,
+  } })
+
+  await dialog.getByLabel(/^Password/).fill("test-only-mailbox-credential-2")
+  await dialog.getByRole("button", { name: "Connect mailbox" }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByText("Mailbox connected")).toBeVisible()
+  await expect(page.getByRole("button", { name: "Configure mailbox" })).toBeVisible()
+  await expect(page.getByText("test-only-mailbox-credential")).toHaveCount(0)
+  expect(writes).toHaveLength(2)
+  expect(externalRequests).toEqual([])
+})
+
 test("forgot password sends a neutral request and an e-mailed link prefills the reset form from the URL fragment", async ({ page }) => {
   const { externalRequests } = await preparePage(page, false)
   const requests: unknown[] = []

@@ -103,7 +103,8 @@ Use fake/sandbox providers for automated testing. Actionable Critical/High secur
 - Slack: public/private/Slack Connect channels available to the app; no DM/group DM.
 - Microsoft Teams: standard channels and group chats; no private/shared channels in v1.
 - Telegram: private chats, groups/supergroups and forum topics; no broadcast channels.
-- E-mail support channel and AI features are outside v1.
+- E-mail: IMAP/SMTP support mailboxes are owner-approved (DEC-EMAIL-CHANNEL-001, `docs/EMAIL_CHANNEL.md`); OAuth sign-in is a later phase.
+- AI features are outside v1.
 
 Provider-specific API versions/scopes/SDK details may be updated by the agent from current official vendor documentation as long as product scope and security boundaries are preserved.
 

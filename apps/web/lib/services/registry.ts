@@ -7,6 +7,7 @@ import { apiAnalyticsRepository } from "./api/analytics-adapter"
 import { apiInboxPreferencesRepository } from "./api/inbox-preferences-adapter"
 import { apiAppearanceRepository } from "./api/appearance-adapter"
 import { apiMailRepository } from "./api/mail-adapter"
+import { apiEmailMailboxRepository } from "./api/email-mailbox-adapter"
 
 /**
  * Jedyny punkt wiążący interfejsy usług z implementacją danych.
@@ -23,4 +24,5 @@ export const serviceRegistry = {
   administrationSettings: apiAdministrationSettingsRepository,
   analytics: apiAnalyticsRepository,
   mail: apiMailRepository,
+  emailMailboxes: apiEmailMailboxRepository,
 }

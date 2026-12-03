@@ -26,6 +26,7 @@ import type { AdministrationUserQuery } from "./administration"
 import type { DirectSendInput } from "./direct-messages"
 import type { AnalyticsFilters } from "@/lib/domain/analytics"
 import type { MailNotificationRule, MailSettingsInput } from "@/lib/domain/mail"
+import type { EmailMailboxInput } from "@/lib/domain/email-mailbox"
 
 export type AdministrationSectionInput = {
   [K in Exclude<keyof AdministrationSettings, "notificationDeliveries">]: {
@@ -42,6 +43,7 @@ export const queryKeys = {
   mailSettings: ["mail", "settings"] as const,
   mailRules: ["mail", "rules"] as const,
   mailDeliveries: ["mail", "deliveries"] as const,
+  emailMailbox: (integrationId: string) => ["email-mailbox", integrationId] as const,
   directMessages: () => ["direct-messages"] as const,
   directConversations: (accountId: string) => ["direct-messages", accountId, "list"] as const,
   directConversation: (accountId: string, id: string) => ["direct-messages", accountId, "conversation", id] as const,
@@ -729,4 +731,33 @@ export function useMailActions() {
     onSuccess: (rules) => client.setQueryData(queryKeys.mailRules, rules),
   })
   return { saveSettings, sendTest, saveRules }
+}
+
+export function useEmailMailbox(integrationId: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.emailMailbox(integrationId ?? ""),
+    queryFn: () => serviceRegistry.emailMailboxes.get(integrationId ?? ""),
+    enabled: Boolean(integrationId),
+  })
+}
+
+export function useEmailMailboxActions() {
+  const client = useQueryClient()
+  const refresh = () => client.invalidateQueries({ queryKey: queryKeys.administrationSettings() })
+  const create = useMutation({
+    mutationFn: (input: EmailMailboxInput) => serviceRegistry.emailMailboxes.create(input),
+    onSuccess: (mailbox) => {
+      client.setQueryData(queryKeys.emailMailbox(mailbox.integrationId), mailbox)
+      return refresh()
+    },
+  })
+  const update = useMutation({
+    mutationFn: ({ integrationId, input }: { integrationId: string; input: EmailMailboxInput }) =>
+      serviceRegistry.emailMailboxes.update(integrationId, input),
+    onSuccess: (mailbox) => {
+      client.setQueryData(queryKeys.emailMailbox(mailbox.integrationId), mailbox)
+      return refresh()
+    },
+  })
+  return { create, update }
 }

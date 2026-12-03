@@ -4039,6 +4039,70 @@
         "live": "NOT TESTED",
         "note": "No real SMTP provider acceptance is claimed."
       }
+    },
+    {
+      "id": "EMAIL_CHANNEL",
+      "feature": "E-mail support channel (IMAP intake, SMTP replies, threading, attachments)",
+      "status": "IMPLEMENTED",
+      "risk": "HIGH",
+      "expected": "ADMIN connects an IMAP/SMTP mailbox over TLS with an encrypted write-only password; only mail received after connecting is read, read-only and without marking it as read; a new e-mail opens a new case and a reply in the same thread (In-Reply-To/References) joins it; each sender is a channel mapped to a default customer; automatic replies, bounces and the mailbox's own copies are ignored; agent replies are threaded, idempotent and sent from the mailbox; attachments are size-limited, quarantined in object storage and malware-scanned before download or forwarding",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/provider/email/internal/EmailChannelIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/provider/email/internal/EmailParserTests.java",
+        "apps/web/tests/e2e/application.spec.ts"
+      ],
+      "gap": "Real Gmail/Zoho/corporate mailbox acceptance requires an owner-provided account; Microsoft 365 needs OAuth (later phase); CI uses in-process GreenMail only",
+      "sources": [
+        "docs/EMAIL_CHANNEL.md",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/email",
+        "apps/api/src/main/resources/db/migration/V69__email_channel.sql",
+        "apps/web/components/settings/email-mailbox-dialog.tsx"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "EMAIL_CHANNEL-POSITIVE",
+          "expected": "Admin connects a mailbox; a new e-mail becomes a case with its attachment; customer and colleague replies join the case; agent reply is threaded and the customer's answer joins the same case"
+        },
+        "negative": {
+          "id": "EMAIL_CHANNEL-NEGATIVE",
+          "expected": "Non-admin denied, wrong password and plaintext transport rejected, password never returned, duplicate mailbox rejected, auto-replies and bounces create no case"
+        },
+        "boundary": {
+          "id": "EMAIL_CHANNEL-BOUNDARY",
+          "expected": "History before connecting is not imported, re-delivery of an agent reply sends once, a transferred attachment keeps its checksum and stays unavailable until the scan marks it clean"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/email/internal/EmailChannelIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/provider/email/internal/EmailChannelIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/email/internal/EmailParserTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/provider/email/internal/EmailParserTests.java",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "Settings connects a support mailbox with a write-only password and reports a rejected login",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "test"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "c6569bcef70f30a304e2e82624351eaf5ba6f3d6",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "No real mailbox provider acceptance is claimed."
+      }
     }
   ],
   "schemaVersion": 2,

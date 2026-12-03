@@ -40,7 +40,7 @@ export interface InboxListQuery {
   statusScope?: "all" | "active" | "terminal"
   customerId?: string
   channelId?: string
-  provider?: "slack" | "teams" | "telegram"
+  provider?: "slack" | "teams" | "telegram" | "email"
   ownerId?: string
   search?: string
 }
@@ -57,7 +57,7 @@ export interface InboxFilterOptions {
   customers: Array<{ id: string; name: string }>
   channels: Array<{ id: string; name: string }>
   owners: Array<{ id: string; name: string }>
-  providers: Array<"slack" | "teams" | "telegram">
+  providers: Array<"slack" | "teams" | "telegram" | "email">
 }
 
 export interface InboxPendingAttachment extends InboxAttachment {
@@ -298,7 +298,7 @@ export const mockInboxRepository: InboxRepository = {
 
   async getFilterOptions() {
     const customers = [...new Map(mockInboxCaseRecords.map((item) => [item.customer.id, { id: item.customer.id, name: item.customer.name }])).values()]
-    return wait({ customers, channels: [], owners: [{ id: mockCurrentUser.id, name: mockCurrentUser.fullName }], providers: ["slack", "teams", "telegram"] })
+    return wait({ customers, channels: [], owners: [{ id: mockCurrentUser.id, name: mockCurrentUser.fullName }], providers: ["slack", "teams", "telegram", "email"] })
   },
 
   async getCase(caseId) {
