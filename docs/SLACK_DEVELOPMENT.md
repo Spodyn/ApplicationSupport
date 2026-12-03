@@ -58,6 +58,7 @@ only the scopes required by the current USI Slack feature set:
 | `chat:write` | Send support replies as the Slack app/bot. |
 | `files:write` | Upload and share clean Case attachments in the original thread. |
 | `files:read` | Read attached files and confirm the target share when Slack's completion response is lost. |
+| `users:read` | Resolve `<@U…>` mentions and message authors to display names (`users.info`), so stored Case text is readable. |
 
 Do not add `chat:write.public`: monitored public channels must explicitly contain
 the app. Do not add workspace-admin, user-token, or unrelated scopes "just in

@@ -18,8 +18,8 @@ export interface CurrentUserRepository {
   get(): Promise<AuthenticatedUser>
   login(credentials: LoginCredentials): Promise<AuthenticatedUser>
   logout(): Promise<void>
-  acceptInvitation(action: CredentialAction): Promise<void>
-  completePasswordReset(action: CredentialAction): Promise<void>
+  /** Sets a password from an invitation or reset token; the server recognises the token type. */
+  completeCredential(action: CredentialAction): Promise<void>
   /** Always resolves the same way whether or not the account exists. */
   requestPasswordReset(email: string): Promise<void>
 }

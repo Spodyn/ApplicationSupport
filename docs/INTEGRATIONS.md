@@ -120,6 +120,11 @@ zero UUID `00000000-0000-0000-0000-000000000000` represents this unassigned
 projection, never a Customer record. Other providers retain their existing customer-mapping requirement.
 Messages arriving before discovery retry durably rather than being silently discarded.
 
+### 2.4a Readable message text (2026-12-03)
+
+- Created and edited bodies normalise Slack markup to readable text: `<@U…>` becomes `@display name`, `<#C…|name>` becomes `#name`, `<!here>`/`<!channel>`/`<!subteam^…|label>` become `@here`/`@channel`/`@label`, `<url|label>` becomes `label (url)`, and `&lt; &gt; &amp;` are unescaped.
+- Display names come from `users.info` (bot scope `users:read`). The lookup runs before the inbound database transaction, never inside it, and is cached for 6 hours (10 minutes for misses), with at most 20 lookups per event. If a lookup fails or the scope is missing, the raw identifier is kept and ingestion is never blocked. Tests disable the lookup with `usi.providers.slack.user-directory.enabled=false`.
+
 ### 2.5 Edits and deletes
 
 - Customer edit updates the existing Message and `edited_at`; it produces activity and unread.
@@ -192,6 +197,10 @@ A group chat is linear for v1: exactly one active Case per group chat. After ter
 ### 3.5 Customer identity
 
 Human content in a monitored context that does not originate from the USI app/bot is CUSTOMER content. Support agents reply through USI.
+
+### 3.5a Mentions (2026-12-03)
+
+- `<at>name</at>` mention markup becomes `@name` for every `textFormat` before the remaining markup is stripped, so mentions stay readable in Case text and previews.
 
 ### 3.6 Edits/deletes
 

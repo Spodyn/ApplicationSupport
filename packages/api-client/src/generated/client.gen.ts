@@ -333,6 +333,10 @@ export interface ApiUserAdministrationControllerResetInput {
   "userId": string
 }
 
+export interface CompleteCredentialTokenInput {
+  "body": CredentialRequest
+}
+
 export interface AcceptInvitationInput {
   "body": CredentialRequest
 }
@@ -682,6 +686,7 @@ export function createApiClient(transport: ApiTransport) {
   apiUserAdministrationControllerInvitation: (input: ApiUserAdministrationControllerInvitationInput) => transport.request<ApiUserAdministrationServiceCredentialToken>({ method: "POST", path: interpolatePath("/api/v1/admin/users/{userId}/invitation", { "userId": input["userId"] }) }),
   apiUserAdministrationControllerReset: (input: ApiUserAdministrationControllerResetInput) => transport.request<ApiUserAdministrationServiceCredentialToken>({ method: "POST", path: interpolatePath("/api/v1/admin/users/{userId}/password-reset", { "userId": input["userId"] }) }),
   apiUserAdministrationControllerCurrent: () => transport.request<ApiUserAdministrationServiceUserView>({ method: "GET", path: "/api/v1/admin/users/current" }),
+  completeCredentialToken: (input: CompleteCredentialTokenInput) => transport.request<void>({ method: "POST", path: "/api/v1/auth/credentials/complete", body: input.body }),
   acceptInvitation: (input: AcceptInvitationInput) => transport.request<void>({ method: "POST", path: "/api/v1/auth/invitations/accept", body: input.body }),
   login: (input: LoginInput) => transport.request<CurrentSession>({ method: "POST", path: "/api/v1/auth/login", body: input.body }),
   logout: () => transport.request<void>({ method: "POST", path: "/api/v1/auth/logout" }),

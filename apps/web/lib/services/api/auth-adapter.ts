@@ -72,14 +72,9 @@ export const apiCurrentUserRepository: CurrentUserRepository = {
     }
   },
 
-  async acceptInvitation(action: CredentialAction) {
+  async completeCredential(action: CredentialAction) {
     await prepareCsrfCookie()
-    await authClient.acceptInvitation({ body: action })
-  },
-
-  async completePasswordReset(action: CredentialAction) {
-    await prepareCsrfCookie()
-    await authClient.completePasswordReset({ body: action })
+    await authClient.completeCredentialToken({ body: action })
   },
 
   async requestPasswordReset(email: string) {

@@ -100,6 +100,8 @@ class CaseActivityService {
             case "CASE_REPLY_WAITING" -> "Reply delivered, waiting for customer";
             case "CASE_REOPEN" -> "Resolution undone";
             case "CASE_REOPEN_REDIRECTED" -> "Active Case found in the same conversation";
+            case "CASE_CONTINUED_FROM" -> "Customer returned after resolution; earlier conversation linked";
+            case "CASE_CONTINUED_IN" -> "Customer returned; conversation continues in a new Case";
             case "CASE_WAITING_TIMEOUT" -> "Waiting period expired";
             default -> action.replace('_', ' ').toLowerCase(Locale.ROOT);
         };

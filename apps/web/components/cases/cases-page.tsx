@@ -182,6 +182,12 @@ function CaseWorkspace({
   const latestMessageId = messages.findLast((message) => message.kind !== "internal_note")?.id
 
   const counts = casesQuery.data?.pages[0]?.quickViewCounts
+  // DEC-INBOX-HEADER-TOTAL-001: in separated mode the "Chats" header and the rail
+  // show the total over every platform; quick tabs stay scoped to the active one.
+  const totalCount = (key: InboxQuickView | "unread") => {
+    const parts = [counts?.[key], ...(separated ? platformCounts.map((query) => query.data?.quickViewCounts?.[key]) : [])]
+    return parts.some((part) => part === undefined) ? undefined : parts.reduce<number>((sum, part) => sum + (part ?? 0), 0)
+  }
   const attentionRefresh = casesQuery.data?.pages[0]?.attentionRefreshInMs
   const { refetch: refreshQueue, dataUpdatedAt: queueUpdatedAt } = casesQuery
   useEffect(() => {
@@ -196,11 +202,12 @@ function CaseWorkspace({
 
   // The rail badge shows the unfiltered queue; filtered counts are not reported.
   const unfiltered = !serverSearch && !advancedFilters.length && !statusFilter && !ownerFilter && (separated || !providerFilter)
-  const reportUnassigned = shell?.reportUnassignedCases
+  const reportUnread = shell?.reportUnreadCases
+  const unreadTotal = unfiltered ? totalCount("unread") : undefined
   useEffect(() => {
-    if (unfiltered && counts) reportUnassigned?.(counts.unassigned)
-  }, [unfiltered, counts, reportUnassigned])
-  useEffect(() => () => reportUnassigned?.(undefined), [reportUnassigned])
+    if (unreadTotal !== undefined) reportUnread?.(unreadTotal)
+  }, [unreadTotal, reportUnread])
+  useEffect(() => () => reportUnread?.(undefined), [reportUnread])
 
   useEffect(() => {
     const timer = window.setTimeout(() => setServerSearch(search.trim()), 250)
@@ -285,7 +292,7 @@ function CaseWorkspace({
               <PanelLeft />
             </Button>
             <h1 className="usi-h1">{t("Czaty")}</h1>
-            <span aria-label={t("Liczba spraw")} className="h-[21px] rounded-[11px] border border-border bg-surface2 px-2 text-[11.5px] font-semibold leading-[19px] text-ink2 tabular-nums">{counts?.[quickFilter] ?? "—"}</span>
+            <span aria-label={t("Liczba spraw")} className="h-[21px] rounded-[11px] border border-border bg-surface2 px-2 text-[11.5px] font-semibold leading-[19px] text-ink2 tabular-nums" data-header-count>{totalCount(quickFilter) ?? "—"}</span>
             <NotificationBell onSelect={onOpenCase} />
             <button
               type="button"
@@ -361,7 +368,7 @@ function CaseWorkspace({
                     {!separated && <FilterSelect label={t("Dostawca")} value={providerFilter} onChange={(value) => {
                       setProviderFilter(value as typeof providerFilter)
                       onProviderChange(value ? value as Channel : undefined)
-                    }} options={[{ value: "slack", label: "Slack" }, { value: "teams", label: "Teams" }, { value: "telegram", label: "Telegram" }]} />}
+                    }} options={[{ value: "slack", label: "Slack" }, { value: "teams", label: "Teams" }, { value: "telegram", label: "Telegram" }, { value: "email", label: "E-mail" }]} />}
                     <FilterSelect label={t("Właściciel")} value={ownerFilter} onChange={setOwnerFilter} options={(filterOptions.data?.owners ?? []).map((item) => ({ value: item.id, label: item.name }))} />
                   </div>
                   <button type="button" disabled={markResolvedRead.isPending || (separated && !activeProvider)} onClick={() => { if (window.confirm(listQuery.provider ? t("Potwierdź oznaczenie wszystkich rozwiązanych spraw z platformy {{platform}} jako przeczytane.", { platform: providerLabel(listQuery.provider) }) : t("Potwierdź oznaczenie wszystkich rozwiązanych spraw jako przeczytane."))) markResolvedRead.mutate(listQuery.provider) }} className="usi-mi mt-1.5 !text-link">{t("Oznacz rozwiązane jako przeczytane")}</button>
@@ -370,7 +377,8 @@ function CaseWorkspace({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-1.5" role="group" aria-label={t("Szybkie filtry")}>
+          {separated && activeProvider && <p data-quick-view-platform={activeProvider} className="usi-lbl -mb-1.5">{t("Widoki platformy {{platform}}", { platform: providerLabel(activeProvider) })}</p>}
+          <div className="grid grid-cols-2 gap-1.5" role="group" aria-label={separated && activeProvider ? t("Szybkie filtry · {{platform}}", { platform: providerLabel(activeProvider) }) : t("Szybkie filtry")}>
             {quickViews.map(([view, label]) => (
               <QuickFilterButton key={view} label={t(label)} descriptionId={"quick-view-count-" + view} active={quickFilter === view} onClick={() => setQuickFilter(view)}>
                 {t(label)} <span data-count data-count-tone={view === "sla" && counts?.sla ? "bad" : undefined} id={"quick-view-count-" + view} data-quick-view-count={view}>{counts?.[view] ?? "—"}</span>

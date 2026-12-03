@@ -6,11 +6,24 @@ export function localSnoozeDateTime(value: Date): string {
   return new Date(value.getTime() - offset).toISOString().slice(0, 19)
 }
 
-/** Tomorrow/next week preserve local clock time across DST rather than adding 24h. */
-export function snoozeCalendarDeadline(now: Date, days: number): string {
+export const snoozeBusinessPresets = ["TOMORROW", "NEXT_WEEK"] as const
+export type SnoozeBusinessPreset = (typeof snoozeBusinessPresets)[number]
+
+/**
+ * Local preview of a business preset over Monday-Friday 09:00 opening hours.
+ * The API resolves the authoritative deadline from the organisation calendar;
+ * this helper backs the mock adapter and never decides a production deadline.
+ */
+export function businessPresetDeadline(now: Date, preset: SnoozeBusinessPreset, openingHour = 9): Date {
   const deadline = new Date(now)
-  deadline.setDate(deadline.getDate() + days)
-  return localSnoozeDateTime(deadline)
+  deadline.setHours(openingHour, 0, 0, 0)
+  if (preset === "NEXT_WEEK") {
+    deadline.setDate(deadline.getDate() + (((8 - deadline.getDay()) % 7) || 7))
+    return deadline
+  }
+  do deadline.setDate(deadline.getDate() + 1)
+  while (deadline.getDay() === 0 || deadline.getDay() === 6)
+  return deadline
 }
 
 export function validCustomSnooze(value: string, now: number): boolean {

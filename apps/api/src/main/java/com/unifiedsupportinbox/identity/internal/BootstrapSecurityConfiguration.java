@@ -89,6 +89,7 @@ class BootstrapSecurityConfiguration {
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/auth/invitations/accept",
+                                "/api/v1/auth/credentials/complete",
                                 "/api/v1/auth/password-reset/request",
                                 "/api/v1/auth/password-reset/complete").permitAll()
                         .requestMatchers(HttpMethod.POST, SLACK_EVENTS_PATH).permitAll()

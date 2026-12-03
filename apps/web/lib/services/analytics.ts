@@ -181,20 +181,32 @@ function calculateUserPerformance(
   records: AnalyticsRecord[],
   backlogRecords: AnalyticsRecord[],
   outcomes: ReadonlyMap<string, FirstResponseOutcome>,
+  users: readonly { id: string; fullName: string }[] = [],
+  userId?: string,
 ): UserPerformance[] {
   const owners = new Map<string, AnalyticsRecord[]>()
   const responders = new Map<string, AnalyticsRecord[]>()
+  // Every known agent gets a row, with zeros when they had no work in the period;
+  // a record without a denormalised name still counts under the directory name.
+  const directory = new Map(users.map((user) => [user.id, user.fullName]))
   const names = new Map<string, string>()
+  const remember = (id: string, name?: string | null) => {
+    const resolved = name || directory.get(id)
+    if (resolved) names.set(id, resolved)
+  }
+  // Idle agents are listed only when no single user is selected.
+  for (const user of users) if (!userId || user.id === userId) remember(user.id, user.fullName)
   for (const record of records) {
-    if (record.userId && record.userName && !record.excludedFromUserPerformance) {
-      names.set(record.userId, record.userName)
+    if (record.userId && !record.excludedFromUserPerformance) {
+      remember(record.userId, record.userName)
       owners.set(record.userId, [...(owners.get(record.userId) ?? []), record])
     }
-    if (record.firstResponderId && record.firstResponderName && record.firstResponseAt) {
-      names.set(record.firstResponderId, record.firstResponderName)
+    if (record.firstResponderId && record.firstResponseAt) {
+      remember(record.firstResponderId, record.firstResponderName)
       responders.set(record.firstResponderId, [...(responders.get(record.firstResponderId) ?? []), record])
     }
   }
+  for (const record of backlogRecords) if (record.userId) remember(record.userId, record.userName)
 
   return [...names.entries()]
     .map(([userId, userName]) => {
@@ -438,7 +450,7 @@ export function buildAnalyticsResult(
       clientPerformance: calculateClientPerformance(current.createdRecords, outcomes),
       heatmap: calculateHeatmap(current.createdRecords),
       responseTimeSeries: current.responseTimeSeries,
-      userPerformance: calculateUserPerformance(current.createdRecords, current.backlogRecords, outcomes),
+      userPerformance: calculateUserPerformance(current.createdRecords, current.backlogRecords, outcomes, users, filters.userId),
       currentWork: includeCurrentWork ? current.backlogRecords.map((record) => ({
         id: record.id,
         reference: record.reference ?? record.id,

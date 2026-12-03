@@ -135,6 +135,17 @@ Approved by the explicit 2026-11-29 maintenance request: configurable Thread-bas
 
 **DEC-SLA-OPEN-CALENDAR-001 — owner approved.** The global business calendar applies to every open Case from the moment it is saved: paused response clocks start, running clocks continue, consumed business time and history are preserved. SLA policy snapshots are unchanged. Countdowns show hours and minutes; the progress indicator moves continuously. [Contract](BUSINESS_HOURS_ALL_DAY.md#open-cases-and-calendar-changes).
 
+## QA feedback corrections, 2026-12-03
+
+Owner-approved resolutions of the 2026-12-03 QA feedback. No role, permission, provider scope or Case status changes. [Contract](PRODUCT_CONTRACT.md#owner-approved-qa-feedback-corrections-2026-12-03).
+
+- **DEC-SNOOZE-BUSINESS-PRESETS-001.** Tomorrow and Next week resolve on the server to the next business-hours opening (Monday for Next week) from the organisation calendar. They stay selected as presets.
+- **DEC-NOTE-ANY-VIEWER-001.** Anyone with Case read access may add an internal note without claiming the Case.
+- **DEC-SEARCH-MESSAGE-BODY-001.** Search covers message bodies and notes through trigram indexes. It returns a snippet and includes the searcher's own snoozed Cases. This supersedes the earlier exclusion of full-text search from v1.
+- **DEC-CASE-ORDERING-UNREAD-001.** Unread NEW work comes before other active work. Each bucket orders by the latest message, and the navigation badge counts the viewer's unread Cases.
+- **DEC-CASE-CONTINUATION-HISTORY-001.** A successor Case is linked in Activity on both Cases and shows the earlier conversation read-only.
+- **DEC-INBOX-HEADER-TOTAL-001.** In Separate mode the header and badge total every platform. Quick Views stay scoped to and labelled with the active platform.
+
 ## System e-mail, 2026-12-03
 
 **DEC-SYSTEM-MAIL-001 — owner approved.** ADMIN-only universal SMTP sends password-reset links (self-service and administrator-issued), invitations, test messages and metadata-only SLA/operational alerts to the Case owner, active administrators or fixed addresses. The SMTP password is write-only and encrypted. Links are encrypted while queued and erased afterwards. Delivery uses a durable retried queue outside transactions, with no new role or permission. Not a support channel. [Contract](SYSTEM_MAIL.md).

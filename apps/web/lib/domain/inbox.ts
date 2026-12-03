@@ -90,6 +90,8 @@ export interface InboxCase {
   currentUserRestrictedByIgnore: boolean
   currentUserHasActiveIgnoreVote?: boolean
   lastMessagePreview: string
+  /** Excerpt of the newest message or internal note matching the active search. */
+  searchMatch?: string
   createdAt: string
   updatedAt: string
   sla: {

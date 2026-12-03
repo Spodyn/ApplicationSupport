@@ -93,7 +93,7 @@ class MessageDeliveryRepository {
                     LIMIT 1
                 ) latest ON TRUE
                 WHERE m.id = ?
-                  AND m.kind = 'SUPPORT'
+                  AND m.kind IN ('SUPPORT', 'SYSTEM')
                   AND m.inbound = FALSE
                 FOR UPDATE OF m
                 """, this::mapMessage, messageId).stream().findFirst();
@@ -226,7 +226,7 @@ class MessageDeliveryRepository {
                     ORDER BY attempt_no DESC
                     LIMIT 1
                 ) latest ON TRUE
-                WHERE m.kind = 'SUPPORT'
+                WHERE m.kind IN ('SUPPORT', 'SYSTEM')
                   AND m.inbound = FALSE
                   AND (
                     (m.delivery_status = 'QUEUED'

@@ -12,7 +12,7 @@ const guides = {
       { href: "https://docs.slack.dev/apis/events-api/", label: "Konfiguracja zdarzeń Slack" },
     ],
     permissions: [
-      "Zakresy bota: channels:read, channels:history, groups:read, groups:history, chat:write, files:read i files:write.",
+      "Zakresy bota: channels:read, channels:history, groups:read, groups:history, chat:write, files:read, files:write i users:read.",
       "Po zmianie zakresów zainstaluj aplikację ponownie. Bot musi być członkiem każdego monitorowanego kanału.",
       "Połączenie dodaje, testuje i włącza administrator z uprawnieniem do zarządzania integracjami. Odpowiada właściciel sprawy.",
     ],
@@ -23,7 +23,7 @@ const guides = {
     ],
     steps: [
       "Utwórz klienta w Ustawienia → Klienci. External ID zostaw puste, jeśli nie używasz identyfikatora z innego systemu.",
-      "Utwórz aplikację Slack w odpowiednim workspace. W OAuth & Permissions dodaj zakresy bota channels:read, channels:history, groups:read, groups:history, chat:write, files:read i files:write. Zainstaluj aplikację.",
+      "Utwórz aplikację Slack w odpowiednim workspace. W OAuth & Permissions dodaj zakresy bota channels:read, channels:history, groups:read, groups:history, chat:write, files:read, files:write i users:read. Zainstaluj aplikację.",
       "Przekaż administratorowi serwera wartość Bot User OAuth Token z OAuth & Permissions oraz Signing Secret z Basic Information do zapisania w magazynie sekretów.",
       "W USI wybierz Dodaj Slack. Podaj nazwę połączenia i Workspace ID. Pole team_id jest dostępne w odpowiedzi auth.test.",
       "Skopiuj adres callback z USI do Event Subscriptions w Slacku. Włącz zdarzenia message.channels i message.groups. Zaproś bota do wybranych kanałów.",
