@@ -1134,7 +1134,10 @@ test('internal Case notes stay in USI with independent drafts, realtime and publ
     await expect.poll(observed).toHaveLength(1)
     await expect.poll(async () => (await detail()).workflowStatus).toBe('WAITING_ON_CUSTOMER')
     const waiting = await detail()
-    expect((await command(other, endpoint, {body: 'Non-owner attempt while waiting'})).status()).toBe(403)
+    // DEC-NOTE-ANY-VIEWER-001: any viewer may add an internal note without claiming; it never changes workflow state.
+    const viewerNote = await command(other, endpoint, {body: 'Viewer note while waiting'})
+    expect(viewerNote.status()).toBe(201)
+    expect(await detail()).toMatchObject({owner: waiting.owner, waitingUntil: waiting.waitingUntil, version: waiting.version})
     await noteMode.click()
     const waitingNote = 'Internal note while waiting for the customer'
     await noteDraft.fill(waitingNote)
@@ -1148,7 +1151,8 @@ test('internal Case notes stay in USI with independent drafts, realtime and publ
     await expect.poll(async () => (await detail()).workflowStatus).toBe('OPEN')
     await page.goto('/cases?caseId=' + caseId)
     await page.reload()
-    await expect(rendered(page)).toHaveCount(2)
+    await expect(rendered(page)).toHaveCount(3)
+    await expect(rendered(page).getByText('Viewer note while waiting', {exact: true})).toBeVisible()
     await expect(page.locator('[data-message-kind="support"]').getByText('Public draft retained independently')).toBeVisible()
     await selectLanguage(page, "English", "pl")
     const englishEditor = page.getByRole('group', {name: 'Composer mode'})
@@ -1188,7 +1192,7 @@ test('responsive inbox shares quick-view predicates and preserves the actual rep
   await expect(count('mine')).toHaveText('0')
   await expect(count('sla')).toHaveText('0')
   const listing = await (await page.request.get('/api/v1/cases', {params: {search: admin.externalChannelId, limit: 1}})).json()
-  expect(listing.quickViewCounts).toEqual({all: 1, unassigned: 1, mine: 0, sla: 0})
+  expect(listing.quickViewCounts).toEqual({all: 1, unassigned: 1, mine: 0, sla: 0, unread: 1})
   const caseId = listing.items[0].id
   const checkbox = page.getByRole('checkbox', {name: 'Zaznacz ' + listing.items[0].reference, exact: true})
   await quick('Nieprzypisane').click()

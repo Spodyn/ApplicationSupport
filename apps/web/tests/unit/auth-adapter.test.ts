@@ -81,6 +81,29 @@ describe("auth API adapter", () => {
     expect(new Headers(loginInit.headers).get("X-XSRF-TOKEN")).toBe("e2e-csrf")
   })
 
+  it("completes an invitation or reset through the single credential endpoint after priming CSRF", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: "AUTHENTICATION_REQUIRED", title: "Authentication required", status: 401 }), {
+          status: 401,
+          headers: { "content-type": "application/problem+json" },
+        }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    vi.stubGlobal("fetch", fetchMock)
+
+    await apiCurrentUserRepository.completeCredential({ token: "test-only-reset-link-0123456789", password: "test-only-credential" })
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/v1/auth/me")
+    const init = fetchMock.mock.calls[1]?.[1] as RequestInit
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/v1/auth/credentials/complete")
+    expect(init.method).toBe("POST")
+    expect(init.body).toBe(JSON.stringify({ token: "test-only-reset-link-0123456789", password: "test-only-credential" }))
+    expect(new Headers(init.headers).get("X-XSRF-TOKEN")).toBe("e2e-csrf")
+  })
+
   it("maps a generic 401 to the service-level authentication error", async () => {
     vi.stubGlobal(
       "fetch",
