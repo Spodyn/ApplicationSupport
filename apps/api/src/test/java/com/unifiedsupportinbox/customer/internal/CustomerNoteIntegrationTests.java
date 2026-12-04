@@ -30,6 +30,7 @@ class CustomerNoteIntegrationTests {
     static final org.testcontainers.postgresql.PostgreSQLContainer POSTGRES = TestInfrastructure.postgres();
 
     @Autowired CustomerNoteService notes;
+    @Autowired CustomerUsageService usage;
     @Autowired JdbcTemplate jdbc;
     UsernamePasswordAuthenticationToken agent;
     UsernamePasswordAuthenticationToken colleague;
@@ -98,5 +99,37 @@ class CustomerNoteIntegrationTests {
         assertThat(jdbc.queryForList("SELECT action FROM audit_events WHERE entity_id = ?", String.class, customer))
                 .containsExactly("CUSTOMER_NOTE_UPDATED");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE metadata_json::text LIKE '%poufna%'", Integer.class)).isZero();
+    }
+
+    @Test
+    void usageCountsActiveChannelsAndOpenCasesPerCustomerForAdministratorsOnly() {
+        UUID other = jdbc.queryForObject("INSERT INTO customers(name) VALUES ('Globex') RETURNING id", UUID.class);
+        UUID integration = jdbc.queryForObject("""
+                INSERT INTO integrations (provider, display_name, status, health, workspace_external_id)
+                VALUES ('SLACK', 'Support Slack', 'ENABLED', 'HEALTHY', 'usage') RETURNING id
+                """, UUID.class);
+        UUID active = channel(integration, "C1", customer, true);
+        channel(integration, "C2", customer, true);
+        channel(integration, "C3", customer, false);
+        for (String conversation : List.of("open-1", "open-2", "resolved")) {
+            jdbc.update("""
+                    INSERT INTO cases (customer_id, integration_id, channel_id, provider, external_conversation_id)
+                    VALUES (?, ?, ?, 'SLACK', ?)
+                    """, customer, integration, active, conversation);
+        }
+        jdbc.update("UPDATE cases SET status = 'RESOLVED', resolved_at = now() WHERE external_conversation_id = 'resolved'");
+        var admin = new UsernamePasswordAuthenticationToken("admin", "", List.of(new SimpleGrantedAuthority("ROLE_ADMIN")));
+
+        assertThat(usage.list(admin)).containsExactlyInAnyOrder(
+                new CustomerUsageService.CustomerUsage(customer, 2, 2),
+                new CustomerUsageService.CustomerUsage(other, 0, 0));
+        assertThatThrownBy(() -> usage.list(agent)).isInstanceOf(ApiProblemException.class);
+    }
+
+    private UUID channel(UUID integration, String external, UUID owner, boolean active) {
+        return jdbc.queryForObject("""
+                INSERT INTO channels (integration_id, external_channel_id, name, customer_id, ignored, grouping_strategy, active)
+                VALUES (?, ?, ?, ?, FALSE, 'SLACK_ROOT_THREAD', ?) RETURNING id
+                """, UUID.class, integration, external, "channel-" + external, owner, active);
     }
 }

@@ -26,12 +26,15 @@ class NotificationAdminController {
 
     private final NotificationService notifications;
     private final NotificationDeliveryService deliveries;
+    private final NotificationTestService tests;
 
     NotificationAdminController(
             NotificationService notifications,
-            NotificationDeliveryService deliveries) {
+            NotificationDeliveryService deliveries,
+            NotificationTestService tests) {
         this.notifications = notifications;
         this.deliveries = deliveries;
+        this.tests = tests;
     }
 
     @GetMapping("/destinations")
@@ -68,6 +71,11 @@ class NotificationAdminController {
             return notifications.setDestinationEnabled(actor, id, 0, false);
         }
         return notifications.setDestinationEnabled(actor, id, input.version(), input.enabled());
+    }
+
+    @PostMapping("/destinations/{id}/test")
+    NotificationTestService.TestResult testDestination(@PathVariable UUID id, Authentication actor) {
+        return tests.send(actor, id);
     }
 
     @DeleteMapping("/destinations/{id}")

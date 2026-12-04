@@ -13,29 +13,29 @@ import { inboxStatusLabels } from "@/lib/domain/inbox"
 import { deliveryStatusLabels, slaStateLabels } from "@/lib/domain/labels"
 
 afterEach(() => { localStorage.clear(); document.documentElement.lang = "en" })
-function Probe() { const t = useT(); return <><p>{t("Czaty")}</p><p>{t("Rozwiązane")}</p><LanguageSelector /></> }
+function Probe() { const t = useT(); return <><p>{t("Sprawy")}</p><p>{t("Rozwiązane")}</p><LanguageSelector /></> }
 describe("Polish and English interface catalogs", () => {
   it("switches immediately and remembers the language only for the authenticated account", () => {
     const probe = (accountId: string) => <LanguageProvider initialLanguage="en"><LanguageScope accountId={accountId}><Probe /></LanguageScope></LanguageProvider>
     const view = render(probe("account-a"))
-    expect(screen.getByText("Chats")).toBeInTheDocument()
+    expect(screen.getByText("Cases")).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText("Interface language"), { target: { value: "pl" } })
-    expect(screen.getByText("Czaty")).toBeInTheDocument()
+    expect(screen.getByText("Sprawy")).toBeInTheDocument()
     expect(screen.getByText("Rozwiązane")).toBeInTheDocument()
     expect(browserLanguage()).toBe("pl")
     view.rerender(probe("account-b"))
-    expect(screen.getByText("Chats")).toBeInTheDocument()
+    expect(screen.getByText("Cases")).toBeInTheDocument()
     expect(browserLanguage()).toBe("en")
     view.unmount()
     render(probe("account-a"))
-    expect(screen.getByText("Czaty")).toBeInTheDocument()
+    expect(screen.getByText("Sprawy")).toBeInTheDocument()
     expect(document.documentElement.lang).toBe("pl")
   })
   it("defaults to English and uses isolated language instances", () => {
     expect(language()).toBe("en")
     expect(language("de")).toBe("en")
     const english = createI18n("en"), polish = createI18n("pl")
-    expect(translate("Czaty", undefined, "en")).toBe("Chats")
+    expect(translate("Sprawy", undefined, "en")).toBe("Cases")
     expect(english.language).toBe("en")
     expect(polish.language).toBe("pl")
   })

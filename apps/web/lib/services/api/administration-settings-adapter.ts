@@ -875,4 +875,19 @@ export const apiAdministrationSettingsRepository: AdministrationSettingsReposito
       method: "POST", path: `/api/v1/admin/notifications/deliveries/${encodeURIComponent(id)}/replay`,
     })
   },
+
+  async testNotification(id) {
+    const result = await browserApiTransport.request<{ sent?: boolean; errorCode?: string | null }>({
+      method: "POST", path: `/api/v1/admin/notifications/destinations/${encodeURIComponent(id)}/test`,
+    })
+    return { sent: result?.sent === true, errorCode: result?.errorCode ?? undefined }
+  },
+
+  async customerUsage() {
+    const rows = await browserApiTransport.request<Array<{ customerId?: string; channelCount?: number; openCaseCount?: number }>>({
+      method: "GET", path: "/api/v1/admin/customers/usage",
+    })
+    return (rows ?? []).flatMap((row) => row.customerId
+      ? [{ customerId: row.customerId, channelCount: Number(row.channelCount ?? 0), openCaseCount: Number(row.openCaseCount ?? 0) }] : [])
+  },
 }

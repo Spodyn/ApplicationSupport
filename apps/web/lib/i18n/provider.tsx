@@ -5,7 +5,8 @@ import { I18nextProvider, useTranslation } from "react-i18next"
 import { createI18n, DEFAULT_LANGUAGE, language, translationOptions, type Language } from "./catalog"
 
 type LanguagePreference = {
-  accountId: string | null
+  /** undefined until the first scope activates; null before sign-in. */
+  accountId: string | null | undefined
   selectedLanguage: Language
   activate: (accountId: string | null) => void
   setLanguage: (selected: Language) => void
@@ -13,16 +14,27 @@ type LanguagePreference = {
 
 const LanguageContext = createContext<LanguagePreference | null>(null)
 
-function preferenceKey(accountId: string) {
-  return "usi-language:" + accountId
+function preferenceKey(accountId: string | null) {
+  // Before sign-in the choice made on the login screen is remembered for this browser.
+  return "usi-language:" + (accountId ?? "anonymous")
+}
+
+/** First supported language from the browser settings, e.g. pl-PL → pl. */
+export function preferredBrowserLanguage(languages?: readonly string[]): Language {
+  const candidates = languages ?? (typeof navigator === "undefined" ? [] : navigator.languages?.length ? navigator.languages : [navigator.language])
+  for (const candidate of candidates) {
+    const base = candidate?.toLowerCase().split("-")[0]
+    if (base === "pl" || base === "en") return base
+  }
+  return DEFAULT_LANGUAGE
 }
 
 function readLanguage(accountId: string | null): Language {
-  if (!accountId) return DEFAULT_LANGUAGE
   try {
-    return language(localStorage.getItem(preferenceKey(accountId)) ?? undefined)
+    const stored = localStorage.getItem(preferenceKey(accountId))
+    return stored ? language(stored) : preferredBrowserLanguage()
   } catch {
-    return DEFAULT_LANGUAGE
+    return preferredBrowserLanguage()
   }
 }
 
@@ -33,7 +45,7 @@ function syncDocument(selected: Language) {
 
 export function LanguageProvider({ children, initialLanguage }: { children: ReactNode; initialLanguage: Language }) {
   const [instance] = useState(() => createI18n(initialLanguage))
-  const [accountId, setAccountId] = useState<string | null>(null)
+  const [accountId, setAccountId] = useState<string | null | undefined>(undefined)
   const [selectedLanguage, setSelectedLanguage] = useState(initialLanguage)
 
   useLayoutEffect(() => { syncDocument(selectedLanguage) }, [selectedLanguage])
@@ -51,12 +63,10 @@ export function LanguageProvider({ children, initialLanguage }: { children: Reac
   }, [accountId, applyLanguage])
 
   const setLanguage = (selected: Language) => {
-    if (accountId) {
-      try {
-        localStorage.setItem(preferenceKey(accountId), selected)
-      } catch {
-        // The current interface can still switch if browser storage is unavailable.
-      }
+    try {
+      localStorage.setItem(preferenceKey(accountId ?? null), selected)
+    } catch {
+      // The current interface can still switch if browser storage is unavailable.
     }
     applyLanguage(selected)
   }

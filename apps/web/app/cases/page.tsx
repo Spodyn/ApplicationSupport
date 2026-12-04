@@ -3,8 +3,8 @@ import { CasesPage } from "@/components/cases/cases-page"
 export default async function CasesRoute({
   searchParams,
 }: {
-  searchParams: Promise<{ caseId?: string }>
+  searchParams: Promise<{ caseId?: string; customerId?: string }>
 }) {
-  const { caseId } = await searchParams
-  return <CasesPage initialCaseId={caseId} />
+  const { caseId, customerId } = await searchParams
+  return <CasesPage initialCaseId={caseId} initialCustomerId={customerId} />
 }

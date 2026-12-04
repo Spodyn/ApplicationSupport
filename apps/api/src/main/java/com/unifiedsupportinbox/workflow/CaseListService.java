@@ -57,12 +57,23 @@ class CaseListService {
     @Transactional(readOnly = true)
     CaseListPage list(UUID userId, String cursor, Integer requestedLimit,
             CaseListView requestedView, CaseListFilter filter, QuickView requestedQuickView) {
+        return list(userId, cursor, requestedLimit, requestedView, filter, requestedQuickView, CaseListSort.PRIORITY);
+    }
+
+    /**
+     * DEC-SCREEN-REVIEW-P2-001 (#17): {@code SLA_DUE} orders every non-resolved Case by its nearest SLA deadline,
+     * ignoring the priority buckets; Cases without a deadline and resolved Cases follow.
+     */
+    @Transactional(readOnly = true)
+    CaseListPage list(UUID userId, String cursor, Integer requestedLimit,
+            CaseListView requestedView, CaseListFilter filter, QuickView requestedQuickView, CaseListSort requestedSort) {
         requireEligibleUser(userId);
+        CaseListSort sort = requestedSort == null ? CaseListSort.PRIORITY : requestedSort;
         QuickView quickView = requestedQuickView == null ? QuickView.ALL : requestedQuickView;
         CaseListView view = requestedView == null ? CaseListView.ACTIVE : requestedView;
         CaseListFilter applied = filter == null ? CaseListFilter.empty() : filter;
         int limit = ApiV1Conventions.pageSize(requestedLimit);
-        CursorPosition position = cursor == null ? null : cursors.decode(cursor, scope(userId, view, applied, quickView));
+        CursorPosition position = cursor == null ? null : cursors.decode(cursor, scope(userId, view, applied, quickView, sort));
         if (position != null && !anchorStillVisible(userId, view, applied.search() != null, position)) {
             throw new InvalidCursorException(InvalidCursorException.Reason.SCOPE_MISMATCH);
         }
@@ -195,7 +206,9 @@ class CaseListService {
                     FROM views
                 ), ranked AS (
                     SELECT views.*,
-                           CASE WHEN workflow_status = 'RESOLVED' THEN 5
+                           CASE WHEN ?::varchar = 'SLA_DUE'
+                                    THEN CASE WHEN workflow_status = 'RESOLVED' THEN 1 ELSE 0 END
+                                WHEN workflow_status = 'RESOLVED' THEN 5
                                 WHEN sla_state = 'BREACHED' THEN 0
                                 WHEN sla_state IN ('WARNING', 'FOLLOW_UP_DUE') THEN 1
                                 WHEN workflow_status = 'WAITING_ON_CUSTOMER' THEN 4
@@ -251,7 +264,7 @@ class CaseListService {
                 applied.search(), searchPattern(applied.search()), searchPattern(applied.search()),
                 searchPattern(applied.search()), searchPattern(applied.search()), searchPattern(applied.search()),
                 searchPattern(applied.search()), searchPattern(applied.search()),
-                applied.actionableQueue(), userId, applied.slaAttention(), quickView.name(),
+                applied.actionableQueue(), userId, applied.slaAttention(), sort.name(), quickView.name(),
                 position == null ? null : position.id(),
                 position == null ? null : OffsetDateTime.ofInstant(position.sortValue(), java.time.ZoneOffset.UTC),
                 position == null ? null : position.id(), limit + 1);
@@ -262,7 +275,7 @@ class CaseListService {
         String next = hasMore
                 ? cursors.encode(
                         new CursorPosition(page.getLast().sortAt(), page.getLast().id()),
-                        scope(userId, view, applied, quickView))
+                        scope(userId, view, applied, quickView, sort))
                 : null;
         return new CaseListPage(page, next, rows.getFirst().counts(), rows.getFirst().nextAttentionAt(), rows.getFirst().observedAt());
     }
@@ -329,9 +342,11 @@ class CaseListService {
         return search == null ? null : "%" + search + "%";
     }
 
-    private static String scope(UUID userId, CaseListView view, CaseListFilter filter, QuickView quickView) {
+    private static String scope(UUID userId, CaseListView view, CaseListFilter filter, QuickView quickView,
+            CaseListSort sort) {
         String scope = "case-list:" + userId + ":" + view.name() + ":" + filter.scopeToken();
-        return quickView == QuickView.ALL ? scope : scope + ":" + quickView.name();
+        scope = quickView == QuickView.ALL ? scope : scope + ":" + quickView.name();
+        return sort == CaseListSort.PRIORITY ? scope : scope + ":sort-" + sort.name();
     }
 
     enum QuickView { UNASSIGNED, MINE, SLA, ALL }

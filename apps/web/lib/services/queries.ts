@@ -501,6 +501,13 @@ export function useAdministrationSettings() {
   })
 }
 
+export function useCustomerUsage() {
+  return useQuery({
+    queryKey: [...queryKeys.administrationSettings(), "customer-usage"],
+    queryFn: () => serviceRegistry.administrationSettings.customerUsage(),
+  })
+}
+
 export function useAdministrationSettingsActions() {
   const queryClient = useQueryClient()
   const invalidate = () =>
@@ -589,6 +596,9 @@ export function useAdministrationSettingsActions() {
     mutationFn: (id: string) => serviceRegistry.administrationSettings.replayNotificationDelivery(id),
     onSuccess: invalidate,
   })
+  const testNotification = useMutation({
+    mutationFn: (id: string) => serviceRegistry.administrationSettings.testNotification(id),
+  })
 
   return {
     saveSection,
@@ -607,6 +617,7 @@ export function useAdministrationSettingsActions() {
     deactivateCustomer,
     toggleNotification,
     replayNotificationDelivery,
+    testNotification,
   }
 }
 

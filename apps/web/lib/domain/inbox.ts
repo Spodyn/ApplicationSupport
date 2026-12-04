@@ -14,9 +14,11 @@ export const inboxStatuses = [
   "resolved",
 ] as const
 
+// DEC-SCREEN-REVIEW-P2-001 (#28): the same words as the Case badge (inboxStatusLabels), so the inbox filter and
+// Statistics name a status the way the Case list does.
 export const inboxWorkflowStatusLabels = {
   NEW: "Nowe",
-  OPEN: "Otwarte",
+  OPEN: "W trakcie weryfikacji",
   WAITING_ON_CUSTOMER: "Oczekuje na klienta",
   RESOLVED: "Rozwiązane",
 } as const

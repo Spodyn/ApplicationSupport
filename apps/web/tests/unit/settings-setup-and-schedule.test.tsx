@@ -12,6 +12,9 @@ vi.mock("@/lib/services/queries", () => ({
   useIntegrationResyncActions: () => new Proxy({}, { get: () => ({ isPending: false, mutateAsync: fixture.save }) }),
   useTelegramAccountAvailability: () => ({ data: { available: false, credentialsConfigured: false } }),
   useProviderSetup: () => ({ data: [] }),
+  useMailNotificationRules: () => ({ data: [], isError: false, refetch: vi.fn() }),
+  useMailActions: () => new Proxy({}, { get: () => ({ isPending: false, mutateAsync: vi.fn() }) }),
+  useCustomerUsage: () => ({ data: [] }),
 }))
 
 const weekdays = (start: string, end: string, extra: Partial<WorkScheduleSettings["days"][number]> = {}): WorkScheduleSettings["days"] =>

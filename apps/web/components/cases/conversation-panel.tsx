@@ -12,8 +12,10 @@ import { useT } from "@/lib/i18n/provider"
 import { cn } from "@/lib/utils"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { InitialsAvatar } from "@/components/design-system/initials-avatar"
+import { notify } from "@/components/design-system/notify"
 import { channelLabels } from "@/lib/domain/labels"
 import type { ReplyContext } from "@/lib/domain/saved-replies"
+import { useSendShortcut } from "@/lib/services/send-shortcut"
 import { useInboxDraft } from "./inbox-drafts"
 import { SnoozeOptions } from "./snooze-options"
 import { MessageTimeline } from "./message-timeline"
@@ -64,7 +66,7 @@ export function ConversationPanel({
   const setFiles = (files: File[]) => updateDraft({ files, submission: undefined })
   const [noteError, setNoteError] = useState<Error | null>(null)
   const [sendError, setSendError] = useState<Error | null>(null)
-  const [actionDialog, setActionDialog] = useState<"ignore" | "resolve" | "snooze" | "reopen" | "admin" | null>(null)
+  const [actionDialog, setActionDialog] = useState<"ignore" | "resolve" | "snooze" | "reopen" | "admin" | "force" | null>(null)
   const [actionText, setActionText] = useState("")
   const [resolutionCategory, setResolutionCategory] = useState("")
   const [snoozeUntil, setSnoozeUntil] = useState(() => localSnoozeDateTime(new Date(Date.now() + 60 * 60_000)))
@@ -86,9 +88,12 @@ export function ConversationPanel({
   const canResolve = Boolean(record?.availableActions?.includes("RESOLVE"))
   const canReopen = Boolean(record?.availableActions?.includes("REOPEN"))
   const canSnooze = Boolean(record?.availableActions?.includes("SNOOZE"))
-  const canAdmin = Boolean(record?.availableActions?.some((action) => ["ASSIGN", "REASSIGN", "UNASSIGN", "FORCE_RESOLVE"].includes(action)))
+  // P2 #24 (DEC-SCREEN-REVIEW-P2-001): reassignment and force resolve are two separate admin actions with their own dialogs.
+  const canReassign = Boolean(record?.availableActions?.some((action) => ["ASSIGN", "REASSIGN", "UNASSIGN"].includes(action)))
+  const canForceResolve = Boolean(record?.availableActions?.includes("FORCE_RESOLVE"))
   const assignees = useInboxAssignees(record?.id, actionDialog === "admin")
   const { data: currentUser } = useCurrentUser()
+  const sendShortcut = useSendShortcut(currentUser?.id)
   const canManageIntegrations = currentUser?.role === "admin" && currentUser.effectivePermissions.includes("manage_integrations")
   const availableAssignees = (assignees.data ?? []).filter((agent) => agent.eligible && agent.id !== record?.owner?.id)
   const validAssignee = availableAssignees.some((agent) => agent.id === assigneeId)
@@ -276,9 +281,14 @@ export function ConversationPanel({
           <button type="button" onClick={onBack} className="usi-btn usi-btn-g usi-btn-i size-8 md:hidden" aria-label={t("Wróć do listy")}><ArrowLeft className="size-4" aria-hidden="true" /></button>
           <div className="min-w-0 flex-1 basis-40">
             <h2 ref={conversationTitleRef} tabIndex={-1} className="usi-h2 truncate">{item.source}</h2>
-            <div className="mt-px flex min-w-0 items-center gap-1.5 text-xs text-ink2">
-              {company && <><span className="truncate">{company}</span><span aria-hidden="true" className="text-muted-foreground">·</span></>}
-              <span className="truncate">{item.platform === "slack" ? "Slack" : item.platform === "teams" ? "Teams" : "Telegram"} · <span className="usi-ref">{item.reference}</span></span>
+            {/* Wraps instead of truncating: customer, Case number and owner are what the agent looks for. */}
+            <div className="mt-px flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-ink2">
+              {company && <><span className="[overflow-wrap:anywhere]">{company}</span><span aria-hidden="true" className="text-muted-foreground">·</span></>}
+              <span>{channelLabels[item.platform]}</span>
+              <span aria-hidden="true" className="text-muted-foreground">·</span>
+              <button type="button" data-case-reference className="usi-ref rounded hover:text-foreground" title={t("Kopiuj numer sprawy")}
+                aria-label={t("Kopiuj numer sprawy {{reference}}", { reference: item.reference })}
+                onClick={() => { void navigator.clipboard?.writeText(item.reference).then(() => notify.success(t("Skopiowano numer sprawy."))).catch(() => undefined) }}>{item.reference}</button>
               {record && <><span aria-hidden="true" className="text-muted-foreground">·</span>
                 <span data-case-owner={owner?.id ?? "unassigned"} className="inline-flex min-w-0 items-center gap-1" title={t("Właściciel sprawy")}>
                   {owner ? <><InitialsAvatar name={owner.fullName} size={16} tone={owner.id === currentUser?.id ? "me" : "soft"} />
@@ -296,12 +306,16 @@ export function ConversationPanel({
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
           <button type="button" onClick={() => workflow.claim.mutate()} disabled={!canClaim || workflow.claim.isPending} aria-busy={workflow.claim.isPending} className="usi-btn usi-btn-sm"><UserRound className="size-4" aria-hidden="true" />{workflow.claim.isPending ? t("Przejmowanie…") : t("Przejmij")}</button>
           <button type="button" onClick={() => record?.snoozedForCurrentUserUntil ? workflow.cancelSnooze.mutate() : setActionDialog("snooze")} disabled={workflow.cancelSnooze.isPending || (!record?.snoozedForCurrentUserUntil && !canSnooze)} className="usi-btn usi-btn-sm"><AlarmClock className="size-4" aria-hidden="true" />{record?.snoozedForCurrentUserUntil ? t("Anuluj odłożenie") : t("Odłóż")}</button>
-          <button type="button" onClick={() => setActionDialog("ignore")} disabled={!canIgnore} className="usi-btn usi-btn-sm"><ThumbsDown className="size-4" aria-hidden="true" /> {t(record?.currentUserHasActiveIgnoreVote ? "Głos oddany" : "Ignoruj")} {record ? `${record.ignoreVotes.current}/2` : ""}</button>
+          <button type="button" onClick={() => setActionDialog("ignore")} disabled={!canIgnore} className="usi-btn usi-btn-sm"
+            title={t("Sprawa zostanie zignorowana, gdy zagłosuje wymagana liczba osób. Zignorowana sprawa nie liczy się do SLA.")}><ThumbsDown className="size-4" aria-hidden="true" /> {record
+            ? t(record.currentUserHasActiveIgnoreVote ? "Głos oddany ({{current}} z {{required}})" : "Zgłoś do zignorowania ({{current}} z {{required}})", { current: record.ignoreVotes.current, required: record.ignoreVotes.required })
+            : t("Zgłoś do zignorowania")}</button>
           <button type="button" onClick={() => setActionDialog("resolve")} disabled={!canResolve} className="usi-btn usi-btn-sm usi-btn-p"><Check className="size-4" aria-hidden="true" strokeWidth={2} /> {t("Rozwiąż")}</button>
           {canReopen && <button type="button" onClick={() => setActionDialog("reopen")} className="usi-btn usi-btn-sm usi-btn-soft">
             <RotateCcw className="size-3.5" aria-hidden="true" />{t("Cofnij rozwiązanie")}
           </button>}
-          {canAdmin && <button type="button" onClick={() => setActionDialog("admin")} className="usi-btn usi-btn-sm usi-btn-adm"><ShieldCheck className="size-[15px]" aria-hidden="true" />{t("Administruj")}</button>}
+          {canReassign && <button type="button" onClick={() => setActionDialog("admin")} className="usi-btn usi-btn-sm usi-btn-adm"><ShieldCheck className="size-[15px]" aria-hidden="true" />{t("Przypisz innemu agentowi…")}</button>}
+          {canForceResolve && <button type="button" onClick={() => setActionDialog("force")} className="usi-btn usi-btn-sm usi-btn-adm"><ShieldCheck className="size-[15px]" aria-hidden="true" />{t("Wymuś rozwiązanie…")}</button>}
         </div>
         {record?.snoozedForCurrentUserUntil && <p className="mt-2 text-xs text-ink2" data-active-snooze>
           <SnoozeTime until={record.snoozedForCurrentUserUntil} from={record.snoozedForCurrentUserAt} />
@@ -348,7 +362,7 @@ export function ConversationPanel({
           : t("Odpowiedź na wiadomość od {{author}}", { author: quoted.sender })}
         onModeChange={setNoteMode} onDraftChange={setDraft} onNoteChange={setNoteDraft} onAddFiles={addFiles}
         onRemoveFile={(index) => { setFiles(files.filter((_, itemIndex) => itemIndex !== index)); setSendError(null) }}
-        onSend={() => void send()} savedReplies={{
+        onSend={() => void send()} sendShortcut={sendShortcut} savedReplies={{
           platform: item.platform,
           context: replyContext,
           onInsert: (body, markdown) => updateDraft({ body, submission: undefined, markdown: markdown || Boolean(savedDraft.markdown && body.trim()) }),
@@ -356,16 +370,17 @@ export function ConversationPanel({
 
       <Dialog open={Boolean(actionDialog)} onOpenChange={(open) => { if (!open && !actionPending) closeDialog() }}>
         <DialogContent showCloseButton={false} className="conversation-panel sm:max-w-md">
-          <DialogTitle>{actionDialog === "ignore" ? t("Głos ignorowania") : actionDialog === "resolve" ? t("Rozwiąż sprawę") : actionDialog === "snooze" ? t("Odłóż sprawę") : actionDialog === "reopen" ? t("Cofnij rozwiązanie") : t("Administracja sprawą")}</DialogTitle>
+          <DialogTitle>{actionDialog === "ignore" ? t("Głos ignorowania") : actionDialog === "resolve" ? t("Rozwiąż sprawę") : actionDialog === "snooze" ? t("Odłóż sprawę") : actionDialog === "reopen" ? t("Cofnij rozwiązanie") : actionDialog === "force" ? t("Wymuś rozwiązanie sprawy") : t("Przypisz innemu agentowi")}</DialogTitle>
           <div className="min-w-0">
             {actionDialog === "reopen" && <p className="text-[13px] text-ink2">{t("Sprawa wróci do kolejki. Jeśli ten wątek ma już aktywną sprawę, otworzy się ona.")}</p>}
             {actionDialog === "ignore" && <textarea autoFocus value={actionText} onChange={(event) => setActionText(event.target.value)} className="usi-textarea h-24" placeholder={t("Powód (opcjonalnie)")} />}
-            {(actionDialog === "resolve" || actionDialog === "admin") && <label className="block text-xs text-muted-foreground">{t("Kategoria rozwiązania")}<select value={resolutionCategory} onChange={(event) => setResolutionCategory(event.target.value)} className="usi-textarea mt-1 !py-1.5"><option value="">{t("Bez kategorii")}</option><option value="SOLVED">{t("Rozwiązane")}</option><option value="NO_ACTION_REQUIRED">{t("Brak wymaganej akcji")}</option><option value="DUPLICATE">{t("Duplikat")}</option><option value="OTHER">{t("Inne")}</option></select></label>}
+            {actionDialog === "force" && <p className="mb-3 text-[13px] text-ink2">{t("Sprawa zostanie rozwiązana bez udziału przypisanego agenta. Akcja trafi do dziennika audytu.")}</p>}
+            {(actionDialog === "resolve" || actionDialog === "force") && <label className="block text-xs text-muted-foreground">{t("Kategoria rozwiązania")}<select value={resolutionCategory} onChange={(event) => setResolutionCategory(event.target.value)} className="usi-textarea mt-1 !py-1.5"><option value="">{t("Bez kategorii")}</option><option value="SOLVED">{t("Rozwiązane")}</option><option value="NO_ACTION_REQUIRED">{t("Brak wymaganej akcji")}</option><option value="DUPLICATE">{t("Duplikat")}</option><option value="OTHER">{t("Inne")}</option></select></label>}
             {actionDialog === "snooze" && <SnoozeOptions minutes={snoozeMinutes} preset={snoozePreset} until={snoozeUntil}
               onMinutes={(minutes) => { setSnoozeMinutes(minutes); setSnoozePreset(null); workflowActionKey.current = null }}
               onPreset={(preset) => { setSnoozeMinutes(null); setSnoozePreset(preset); workflowActionKey.current = null }}
               onCustom={(until) => { setSnoozeMinutes(null); setSnoozePreset(null); setSnoozeUntil(until); workflowActionKey.current = null }} />}
-            {actionDialog === "admin" && <label className="mt-3 block text-xs text-muted-foreground">{t("Agent")}<select value={validAssignee ? assigneeId : ""} onChange={(event) => setAssigneeId(event.target.value)} className="usi-textarea mt-1 !py-1.5"><option value="">{t("Wybierz agenta")}</option>{availableAssignees.map((agent) => <option key={agent.id} value={agent.id}>{agent.displayName}{agent.ignoreWeight === 2 ? t(" · głos ignorowania ×2") : ""}</option>)}</select></label>}
+            {actionDialog === "admin" && <label className="block text-xs text-muted-foreground">{t("Agent")}<select value={validAssignee ? assigneeId : ""} onChange={(event) => setAssigneeId(event.target.value)} className="usi-textarea mt-1 !py-1.5"><option value="">{t("Wybierz agenta")}</option>{availableAssignees.map((agent) => <option key={agent.id} value={agent.id}>{agent.displayName}{agent.ignoreWeight === 2 ? t(" · głos ignorowania ×2") : ""}</option>)}</select></label>}
             {actionError && <p role="alert" className="mt-3 text-[13px] text-destructive">{userError(actionError)}</p>}
           </div>
           <div data-case-action-region aria-busy={actionPending} className="flex flex-wrap justify-end gap-2">
@@ -374,8 +389,8 @@ export function ConversationPanel({
               {record?.availableActions?.includes("ASSIGN") && <button type="button" onClick={() => void performAdminAction("assign")} disabled={actionPending || !validAssignee} className="usi-btn usi-btn-p">{t("Przypisz")}</button>}
               {record?.availableActions?.includes("REASSIGN") && <button type="button" onClick={() => void performAdminAction("reassign")} disabled={actionPending || !validAssignee} className="usi-btn usi-btn-p">{t("Przypisz ponownie")}</button>}
               {record?.availableActions?.includes("UNASSIGN") && <button type="button" onClick={() => void performAdminAction("unassign")} disabled={actionPending} className="usi-btn !text-[var(--usi-rkt)]">{t("Cofnij przypisanie")}</button>}
-              {record?.availableActions?.includes("FORCE_RESOLVE") && <button type="button" onClick={() => void performAdminAction("forceResolve")} disabled={actionPending} className="usi-btn usi-btn-danger">{t("Wymuś rozwiązanie")}</button>}
-            </> : <button type="button" onClick={() => void performAction()} disabled={actionPending} className="usi-btn usi-btn-p">{actionPending ? t("Zapisywanie…") : actionDialog === "reopen" ? t("Cofnij rozwiązanie") : t("Zatwierdź")}</button>}
+            </> : actionDialog === "force" ? <button type="button" onClick={() => void performAdminAction("forceResolve")} disabled={actionPending} className="usi-btn usi-btn-danger">{actionPending ? t("Zapisywanie…") : t("Wymuś rozwiązanie")}</button>
+            : <button type="button" onClick={() => void performAction()} disabled={actionPending} className="usi-btn usi-btn-p">{actionPending ? t("Zapisywanie…") : actionDialog === "reopen" ? t("Cofnij rozwiązanie") : t("Zatwierdź")}</button>}
           </div>
         </DialogContent>
       </Dialog>

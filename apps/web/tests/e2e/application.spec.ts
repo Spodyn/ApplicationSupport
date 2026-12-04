@@ -111,7 +111,7 @@ for (const english of [true, false]) {
     let votes = 0
     await page.route(`**/api/v1/cases/${caseId}/ignore`, async route => { votes++; await route.abort() })
     await page.goto(`/cases?caseId=${caseId}`)
-    const button = page.getByRole("button", {name: english ? "Vote recorded 1/2" : "Głos oddany 1/2", exact: true})
+    const button = page.getByRole("button", {name: english ? "Vote recorded (1 of 2)" : "Głos oddany (1 z 2)", exact: true})
     await expect(button).toBeDisabled()
     await page.reload()
     await expect(button).toBeDisabled()
@@ -133,6 +133,8 @@ for (const english of [true, false]) {
       ],
     } }))
     await page.goto("/statistics")
+    await expect(page.locator("[data-statistics-overview] [data-metric]")).toHaveCount(4)
+    await page.getByRole("tab", { name: english ? "Details" : "Szczegóły", exact: true }).click()
     const legends = page.locator("[data-chart-legend]")
     for (const label of english ? ["Created", "Resolved", "Average", "Median / P50"] : ["Utworzone", "Rozwiązane", "Średnia", "Mediana / P50"]) {
       await expect(legends.getByText(label, { exact: true }).first()).toBeVisible()
@@ -822,6 +824,8 @@ async function preparePage(page: Page, initiallyAuthenticated = true, options: {
   return { externalRequests, sends, replyTargets, uploads, retries, historyBefore, supportMessages }
 }
 
+// Cards name the deadline in plain words; the FRT/NRT abbreviation is only in the hover title.
+const deadlineLabel = { FRT: /Pierwsza odpowiedź|First response/, NRT: /Kolejna odpowiedź|Next response/ } as const
 for (const [kind, warningSeconds] of [["FRT", 225], ["NRT", 450]] as const) {
   test(`${kind} countdown ticks to the warning and pauses outside business hours`, async ({ page }) => {
     const observed = Date.parse("2026-11-23T10:59:54Z")
@@ -842,7 +846,7 @@ for (const [kind, warningSeconds] of [["FRT", 225], ["NRT", 450]] as const) {
     await preparePage(page, true, { english: true, operationalDeadline: deadline })
     await page.goto("/cases")
     const tile = page.locator(`button[data-case-id="${caseId}"]`).locator("[data-sla-countdown]")
-    await expect(tile).toContainText(kind)
+    await expect(tile).toContainText(deadlineLabel[kind])
     const browserNow = await page.evaluate(() => Date.now())
     await page.clock.pauseAt(browserNow + 500)
     // Unanswered refreshes keep this observation, so only the browser clock can move it.
@@ -913,7 +917,7 @@ for (const kind of ["FRT", "NRT"] as const) {
         page.getByRole("complementary", { name: english ? "Case details" : "Szczegóły sprawy" })]
         .map(surface => surface.locator("[data-sla-countdown]"))
       for (const badge of badges) {
-        await expect(badge).toContainText(kind)
+        await expect(badge).toContainText(deadlineLabel[kind])
         await expect(badge).toContainText("42")
       }
       const browserNow = await page.evaluate(() => Date.now())
@@ -1097,7 +1101,7 @@ async function prepareSettingsApi(page: Page, options: { forbidden?: boolean; pr
 }
 
 const smokeRoutes = [
-  { path: "/cases", heading: "Czaty" },
+  { path: "/cases", heading: "Sprawy" },
   { path: "/statistics", heading: "Statystyki" },
   { path: "/users", heading: "Użytkownicy" },
   { path: "/settings", heading: "Ustawienia" },
@@ -1127,7 +1131,7 @@ for (const english of [true, false]) {
     await expect(defaults).toContainText(english?"Thread-based":"Wątki")
     await defaults.click();await page.getByRole("option",{name:english?"Channel-based":"Cały kanał",exact:true}).click()
     await expect(defaults).toContainText(english?"Channel-based":"Cały kanał")
-    await expect(page.getByText(english?/One active Case per channel/:/Jeden aktywny Case na kanał/)).toBeVisible()
+    await expect(page.getByText(english?/One active Case per channel/:/Jedna aktywna sprawa na kanał/)).toBeVisible()
     await page.reload();await page.getByRole("tab",{name:english?"Integrations":"Integracje",exact:true}).click()
     await expect(defaults).toContainText(english?"Channel-based":"Cały kanał")
     await page.getByRole("tab",{name:english?"Channels":"Kanały",exact:true}).click()
@@ -1304,7 +1308,7 @@ test("niezalogowany użytkownik trafia na login i może utworzyć sesję", async
   await page.getByRole("button", { name: "Sign in" }).click()
 
   await expect(page).toHaveURL(/\/cases$/)
-  await expect(page.getByRole("heading", { level: 1, name: "Czaty" })).toBeVisible()
+  await expect(page.getByRole("heading", { level: 1, name: "Sprawy" })).toBeVisible()
   expect(externalRequests).toEqual([])
 })
 
@@ -1762,12 +1766,12 @@ test("Settings disables Telegram monitoring only for chats selected by the admin
 
   await page.goto("/settings")
   await page.getByRole("tab", { name: "Channels", exact: true }).click()
-  const chatSearch = page.getByRole("textbox", { name: "Search Telegram chats" })
+  const chatSearch = page.getByRole("textbox", { name: "Search channels" })
   await chatSearch.fill("customer")
-  await page.getByRole("checkbox", { name: "Select visible Telegram chats" }).check()
+  await page.getByRole("checkbox", { name: "Select visible channels" }).check()
   await page.getByRole("button", { name: "Disable monitoring for selected", exact: true }).click()
   const confirmation = page.getByRole("alertdialog")
-  await expect(confirmation).toContainText("Selected Telegram chats: 1")
+  await expect(confirmation).toContainText("Selected channels: 1")
   await confirmation.getByRole("button", { name: "Confirm" }).click()
   await expect(page.getByRole("row", { name: /Customer support/ }).locator("[data-channel-state]")).toHaveText("Monitoring disabled")
   await chatSearch.clear()
@@ -1856,7 +1860,7 @@ test("mobilny widok czatów przechodzi z listy do rozmowy i wraca", async ({ pag
   const { externalRequests } = await preparePage(page)
   await page.goto("/cases")
 
-  const chatList = page.getByRole("region", { name: "Lista czatów" })
+  const chatList = page.getByRole("region", { name: "Lista spraw" })
   await expect(chatList).toBeVisible()
   await page.locator(`button[data-case-id="${caseId}"]`).click()
 
@@ -1879,14 +1883,14 @@ test("language switches immediately, survives reload and leaves customer and pro
   await languageMenu.focus()
   await page.keyboard.press("ArrowRight")
   await page.getByRole("menuitemradio", { name: "English", exact: true }).click()
-  await expect(page.getByRole("heading", { name: "Chats", exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Cases", exact: true })).toBeVisible()
   await expect(page.getByRole("region", { name: "Conversation Nowe" })).toBeVisible()
   await expect(page.getByText("Rozwiązane — treść klienta", { exact: true })).toBeVisible()
   await expect(page.locator(`button[data-case-id="${caseId}"] span[title="#new-channel"]`)).toHaveText("#new-channel")
   await expect(page.getByRole("complementary", { name: "Case details" }).getByText("Nowe", { exact: true })).toBeVisible()
   await page.reload()
   await expect(page.locator("html")).toHaveAttribute("lang", "en")
-  await expect(page.getByRole("heading", { name: "Chats", exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Cases", exact: true })).toBeVisible()
   await page.getByRole("link", { name: "Settings", exact: true }).click()
   await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible()
   await expect(page.getByRole("tab", { name: "Integrations", exact: true })).toBeVisible()
@@ -1997,7 +2001,7 @@ for (const width of [1440, 820, 390, 320]) {
   })
 }
 
-test("Case filters omit customer/channel, retain SLA filtering and buttons show hover and focus feedback", async ({ page }) => {
+test("Case filters offer customer/channel, keep quick views out of the panel, retain SLA filtering and buttons show hover and focus feedback", async ({ page }) => {
   await preparePage(page)
   const queries: string[] = []
   page.on("request", (request) => { const url = new URL(request.url()); if(url.pathname === "/api/v1/cases") queries.push(url.search) })
@@ -2010,8 +2014,10 @@ test("Case filters omit customer/channel, retain SLA filtering and buttons show 
   await page.getByRole("button", {name:"Wszystkie",exact:true}).click()
   await expect(sla).toHaveAttribute("aria-pressed", "false")
   await page.getByRole("button", {name:"Filtry",exact:true}).click()
-  await expect(page.getByLabel("Klient", {exact:true})).toHaveCount(0)
-  await expect(page.getByLabel("Kanał", {exact:true})).toHaveCount(0)
+  // DEC-SCREEN-REVIEW-P2-001 supersedes the earlier "no customer/channel filter" rule.
+  await expect(page.getByLabel("Klient", {exact:true})).toBeVisible()
+  await expect(page.getByLabel("Kanał", {exact:true})).toBeVisible()
+  await expect(page.locator(".usi-menu").getByRole("button", {name:"Moje",exact:true})).toHaveCount(0)
   await expect(page.getByLabel("Dostawca", {exact:true})).toBeVisible()
   await page.keyboard.press("Escape")
   const button = page.getByRole("region", {name:"Rozmowa Slack Test Customer"}).getByRole("button", {name:"Przejmij",exact:true})
@@ -2030,7 +2036,7 @@ for (const width of [1440, 390]) {
     await page.locator(`button[data-case-id="${caseId}"]`).click()
     const panel = page.getByRole("region", {name: "Rozmowa Slack Test Customer"})
     await panel.getByRole("button", {name: "Przejmij", exact: true}).click()
-    for (const name of ["Rozwiąż", "Administruj"]) {
+    for (const name of ["Rozwiąż", "Przypisz innemu agentowi…"]) {
       const button = panel.getByRole("button", {name, exact: true})
       await expect(button).toBeEnabled()
       const resting = await button.evaluate(node => getComputedStyle(node).boxShadow)
@@ -2388,7 +2394,8 @@ test("Settings configures system e-mail with a write-only password, a test send 
   })
 
   await page.goto("/settings?tab=mail")
-  await expect(page.getByRole("heading", { name: "E-mail (SMTP)" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "System mail (SMTP)" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Add rule" })).toHaveCount(0)
   await page.getByRole("radio", { name: "Microsoft 365" }).click()
   await expect(page.getByLabel("SMTP server")).toHaveValue("smtp.office365.com")
   await page.getByLabel("Username").fill("support@acme.test")
@@ -2407,6 +2414,8 @@ test("Settings configures system e-mail with a write-only password, a test send 
   await expect(page.getByText("Test message sent")).toBeVisible()
   expect(writes[1]).toEqual({ path: "/api/v1/admin/mail/test", body: { recipient: null } })
 
+  // E-mail rules sit with the channel notification targets (DEC-SCREEN-REVIEW-P2-001).
+  await page.goto("/settings?tab=notifications")
   await page.getByRole("button", { name: "Add rule" }).click()
   const dialog = page.getByRole("dialog", { name: "Add e-mail rule" })
   await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("SLA breach")

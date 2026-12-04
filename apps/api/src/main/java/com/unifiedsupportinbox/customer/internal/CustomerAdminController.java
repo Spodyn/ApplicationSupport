@@ -22,14 +22,21 @@ import org.springframework.web.bind.annotation.RestController;
 class CustomerAdminController {
 
     private final CustomerService customers;
+    private final CustomerUsageService usage;
 
-    CustomerAdminController(CustomerService customers) {
+    CustomerAdminController(CustomerService customers, CustomerUsageService usage) {
         this.customers = customers;
+        this.usage = usage;
     }
 
     @GetMapping
     List<CustomerView> list(Authentication actor) {
         return customers.list(actor);
+    }
+
+    @GetMapping("/usage")
+    List<CustomerUsageService.CustomerUsage> usage(Authentication actor) {
+        return usage.list(actor);
     }
 
     @PostMapping

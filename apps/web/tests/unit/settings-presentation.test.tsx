@@ -14,6 +14,9 @@ vi.mock("@/lib/services/queries", () => ({
   }),
   useTelegramAccountAvailability: () => ({ data: { available: false, credentialsConfigured: false } }),
   useProviderSetup: () => ({data: []}),
+  useMailNotificationRules: () => ({ data: [], isError: false, refetch: vi.fn() }),
+  useMailActions: () => new Proxy({}, { get: () => ({ isPending: false, mutateAsync: vi.fn() }) }),
+  useCustomerUsage: () => ({ data: [] }),
 }))
 
 function settings(): AdministrationSettings {
@@ -68,9 +71,9 @@ describe("Settings shows authoritative names and valid configuration choices", (
     open(language)
     fireEvent.click(screen.getByRole("tab", {name: language === "en" ? "Channels" : "Kanały"}))
     const panel = await screen.findByRole("tabpanel", {name: language === "en" ? "Channels" : "Kanały"})
-    const mapped = within(panel).getByRole("row", {name: /^Microsoft Teams/})
+    const mapped = within(panel).getByRole("row", {name: /Microsoft Teams/})
     expect(within(mapped).getByRole("combobox", {name: `${language === "en" ? "Customer" : "Klient"}: mapped-channel`})).toHaveTextContent("Customer display name")
-    const unmapped = within(panel).getByRole("row", {name: /^Slack/})
+    const unmapped = within(panel).getByRole("row", {name: /Slack/})
     expect(within(unmapped).getByRole("combobox")).toHaveTextContent(language === "en" ? "Unassigned" : "Nie przypisano")
     expect(panel).not.toHaveTextContent(/real-customer-id|__unmapped__/)
   })
@@ -80,8 +83,8 @@ describe("Settings shows authoritative names and valid configuration choices", (
     open()
     fireEvent.click(screen.getByRole("tab", {name: "Channels"}))
     const panel = await screen.findByRole("tabpanel", {name: "Channels"})
-    expect(within(panel).getByRole("row", {name: /^Microsoft Teams/})).toHaveTextContent("Customer display name")
-    fireEvent.click(within(panel).getByRole("row", {name: /^Microsoft Teams/}).querySelector("button")!)
+    expect(within(panel).getByRole("row", {name: /Microsoft Teams/})).toHaveTextContent("Customer display name")
+    fireEvent.click(within(panel).getByRole("row", {name: /Microsoft Teams/}).querySelector("button")!)
     expect(screen.queryByRole("option", {name: "Customer display name"})).not.toBeInTheDocument()
   })
 

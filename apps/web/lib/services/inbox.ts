@@ -43,6 +43,8 @@ export interface InboxListQuery {
   provider?: "slack" | "teams" | "telegram" | "email"
   ownerId?: string
   search?: string
+  /** DEC-SCREEN-REVIEW-P2-001 (#17): "sla_due" orders active Cases by the nearest SLA deadline. */
+  sort?: "priority" | "sla_due"
 }
 
 export interface InboxAssignee {

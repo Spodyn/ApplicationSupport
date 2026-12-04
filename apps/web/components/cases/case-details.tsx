@@ -34,7 +34,7 @@ export function CaseDetails({ item, record, activity, items, contactName, curren
           <p className="mt-0.5 text-xs leading-normal opacity-90">
             {item.slaDueAt && <span>{t("Termin {{time}}", { time: compactTimeLabel(item.slaDueAt) })}</span>}
             {record?.sla.operational?.businessIntervals && <>{" · "}<span>{t("godziny pracy")}</span></>}
-            {breached && <>{item.slaDueAt ? " · " : ""}<span>{t("Historyczne przekroczenie SLA")}</span></>}
+            {breached && <>{item.slaDueAt ? " · " : ""}<span data-sla-breach-note>{item.terminal ? t("Termin SLA w tej sprawie został przekroczony.") : t("Termin SLA był już raz przekroczony; obowiązuje nowy termin.")}</span></>}
           </p>
         )}
       </div>
@@ -131,5 +131,5 @@ export function ActivityDescription({ event }: { event: InboxActivity }) {
   if (event.action === "CASE_SNOOZE" && event.snoozedUntil) {
     return <SnoozeTime until={event.snoozedUntil} from={event.snoozedAt} />
   }
-  return <>{t(event.label)} · {event.author ?? t("System")}{event.historicalSlaBreach && <> · {t("Historyczne przekroczenie SLA")}</>}{event.snoozedUntil && <> · <SnoozeTime until={event.snoozedUntil} from={event.snoozedAt} /></>}</>
+  return <>{t(event.label)} · {event.author ?? t("System")}{event.historicalSlaBreach && <> · {t("po terminie SLA")}</>}{event.snoozedUntil && <> · <SnoozeTime until={event.snoozedUntil} from={event.snoozedAt} /></>}</>
 }

@@ -4247,6 +4247,176 @@
         "live": "NOT TESTED",
         "note": "No live provider acceptance is claimed."
       }
+    },
+    {
+      "id": "CASE_SHORTCUTS",
+      "feature": "Keyboard shortcuts and next Case after resolve on the Cases screen",
+      "status": "IMPLEMENTED",
+      "risk": "LOW",
+      "expected": "J/K move the selection, R opens the reply, N the internal note, E resolves and ? opens the cheat sheet; shortcuts ignore typing targets, dialogs and modifier keys, only run server-offered actions, and resolving opens the next non-terminal Case in the list",
+      "tests": [
+        "apps/web/tests/unit/shortcuts.test.ts"
+      ],
+      "gap": "Key mapping and typing-target rules are unit tested; the end-to-end keyboard flow is not a separate browser scenario",
+      "sources": [
+        "apps/web/lib/domain/shortcuts.ts",
+        "apps/web/components/cases/cases-page.tsx",
+        "apps/web/components/cases/shortcut-cheat-sheet.tsx"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "CASE_SHORTCUTS-POSITIVE",
+          "expected": "J/K, R, N, E and ? map to their actions on the Cases screen"
+        },
+        "negative": {
+          "id": "CASE_SHORTCUTS-NEGATIVE",
+          "expected": "Keys typed in a field, inside a dialog or with Ctrl/Alt/Meta do nothing"
+        },
+        "boundary": {
+          "id": "CASE_SHORTCUTS-BOUNDARY",
+          "expected": "After resolving the last open Case no next Case is opened"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/web/tests/unit/shortcuts.test.ts",
+          "identifier": "apps/web/tests/unit/shortcuts.test.ts",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "3a952d1527d5dfc5b0b661635a25a6cc015aef38",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "No live provider acceptance is claimed."
+      }
+    },
+    {
+      "id": "SCREEN_REVIEW_P2",
+      "feature": "Screen-review P2 fixes: SLA-deadline sorting, inbox filters, admin actions, statistics overview, notifications test alert, channel and customer settings, business hours, bilingual out-of-office, SLA units",
+      "status": "IMPLEMENTED",
+      "risk": "MEDIUM",
+      "expected": "sort=SLA_DUE orders active Cases by nearest deadline with its own cursor scope; customer/channel filters and the customerId deep link narrow the inbox; reassignment and force resolve are separate dialogs; SLA breaches read as one sentence; Statistics open on a four-number overview with inbox status names; a notification destination receives a synthetic audited test alert outside any transaction and failures are reported; customers show active channel and open Case counts to administrators only; business hours offer all IANA zones, Polish holidays, date-range exceptions and copying Monday; the out-of-office editor maps Polish variables to the canonical template and renders an English date; SLA fields convert minutes, hours and days",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseListServiceIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/notification/internal/NotificationDeliveryWorkerIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/customer/internal/CustomerNoteIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/ooo/internal/OutOfOfficeRenderTests.java",
+        "apps/web/tests/unit/schedule-helpers.test.ts",
+        "apps/web/tests/unit/out-of-office.test.ts",
+        "apps/web/tests/unit/duration-units.test.ts",
+        "apps/web/tests/unit/settings-presentation.test.tsx",
+        "apps/web/tests/e2e/application.spec.ts",
+        "apps/web/tests/fullstack/workflows.spec.ts"
+      ],
+      "gap": "No production notification provider adapter exists yet, so a real test alert reports PROVIDER_UNAVAILABLE; items 26 and 37 await an owner decision; the organisation-language part of item 14 has no setting to follow",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/workflow/CaseListService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/notification/internal/NotificationTestService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/customer/internal/CustomerUsageService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/ooo/internal/OutOfOfficeService.java",
+        "apps/web/components/settings/administration-settings-page.tsx",
+        "apps/web/components/cases/conversation-panel.tsx",
+        "apps/web/app/statistics/page.tsx"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "SCREEN_REVIEW_P2-POSITIVE",
+          "expected": "Nearest-deadline sorting pages across priority buckets; a test alert reaches the fake provider without queueing a delivery; holidays and a date range become closed exceptions"
+        },
+        "negative": {
+          "id": "SCREEN_REVIEW_P2-NEGATIVE",
+          "expected": "A priority cursor is rejected for the SLA_DUE scope; non-administrators cannot read customer usage or send test alerts; unknown out-of-office variables block saving"
+        },
+        "boundary": {
+          "id": "SCREEN_REVIEW_P2-BOUNDARY",
+          "expected": "Resolved Cases sort last under SLA_DUE; a 31-day range is the longest accepted; 90 minutes stays in minutes while 120 shows as 2 hours"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseListServiceIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseListServiceIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/notification/internal/NotificationDeliveryWorkerIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/notification/internal/NotificationDeliveryWorkerIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/customer/internal/CustomerNoteIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/customer/internal/CustomerNoteIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/ooo/internal/OutOfOfficeRenderTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/ooo/internal/OutOfOfficeRenderTests.java",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/schedule-helpers.test.ts",
+          "identifier": "apps/web/tests/unit/schedule-helpers.test.ts",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/out-of-office.test.ts",
+          "identifier": "apps/web/tests/unit/out-of-office.test.ts",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/duration-units.test.ts",
+          "identifier": "apps/web/tests/unit/duration-units.test.ts",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/settings-presentation.test.tsx",
+          "identifier": "apps/web/tests/unit/settings-presentation.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "apps/web/tests/e2e/application.spec.ts",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/fullstack/workflows.spec.ts",
+          "identifier": "apps/web/tests/fullstack/workflows.spec.ts",
+          "layer": "fullstack",
+          "ci": "fullstack",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "3a952d1527d5dfc5b0b661635a25a6cc015aef38",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "No live provider acceptance is claimed."
+      }
     }
   ],
   "schemaVersion": 2,

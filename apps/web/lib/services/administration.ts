@@ -84,6 +84,10 @@ export interface AdministrationSettingsRepository {
   deactivateCustomer(id: string): Promise<ManagedCustomer>
   toggleNotification(id: string, enabled: boolean): Promise<void>
   replayNotificationDelivery(id: string): Promise<void>
+  /** Sends one synthetic test alert to a saved destination (DEC-SCREEN-REVIEW-P2-001 #46). */
+  testNotification(id: string): Promise<{ sent: boolean; errorCode?: string }>
+  /** Active channels and open Cases per customer for Settings → Customers (DEC-SCREEN-REVIEW-P2-001 #38). */
+  customerUsage(): Promise<Array<{ customerId: string; channelCount: number; openCaseCount: number }>>
 }
 
 let usersState = structuredClone(mockAdministrationUsers)
@@ -408,5 +412,17 @@ export const mockAdministrationSettingsRepository: AdministrationSettingsReposit
 
   async replayNotificationDelivery() {
     throw new Error(t("Ponowienie dostawy jest dostępne wyłącznie przez API."))
+  },
+
+  async testNotification() {
+    return delay({ sent: true })
+  },
+
+  async customerUsage() {
+    return delay(settingsState.customers.map((customer) => ({
+      customerId: customer.id,
+      channelCount: settingsState.channels.filter((channel) => channel.customerId === customer.id && channel.active).length,
+      openCaseCount: 0,
+    })))
   },
 }

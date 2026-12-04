@@ -18,7 +18,7 @@ export interface NavItem {
 /** Główna nawigacja aplikacji (lewa listwa). */
 export const navItems: NavItem[] = [
   {
-    label: "Czaty",
+    label: "Sprawy",
     href: "/cases",
     icon: MessageCircleMore,
     description: "Wszystkie rozmowy ze wszystkich kanałów",

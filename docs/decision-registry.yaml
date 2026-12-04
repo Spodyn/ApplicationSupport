@@ -446,7 +446,7 @@ decisions:
       composer_enter_sends_shift_enter_newline: true
       ime_and_duplicate_send_protection: true
       sla_shortcut_arrow: false
-      inbox_customer_channel_filter_controls: false
+      inbox_customer_channel_filter_controls: false  # superseded 2026-12-04 by DEC-SCREEN-REVIEW-P2-001 (customer and channel filters in the filter panel)
       wrap_long_conversation_messages: true
       accessible_button_interaction_feedback: true
 
@@ -696,6 +696,21 @@ decisions:
     date: '2026-12-04'
     source: [OWNER_ROADMAP_2026_12_DECISIONS]
     rule: The Case details panel shows "Poprzednie zgłoszenia tego klienta" — the customer's other Cases from every channel with channel, date, status and the first line, each opening its Case — read through the existing server-filtered case list and its visibility rules. Each customer has one team note of up to 2000 characters. Like internal Case notes (DEC-NOTE-ANY-VIEWER-001), every authenticated user may read and edit it; edits use an optimistic version, record who changed it and when, and are audited without the note text. This is context, not a CRM; roles, permissions and workflow are unchanged.
+    canonical_docs: [PRODUCT_CONTRACT.md]
+
+  - id: DEC-SHORTCUTS-001
+    status: owner-approved
+    date: '2026-12-04'
+    source: [OWNER_ROADMAP_2026_12_DECISIONS]
+    rule: The Cases screen has keyboard shortcuts J/K (next/previous Case in the list), R (reply), N (internal note), E (resolve) and ? (cheat sheet). They never fire while typing in a field, a dialog or with a modifier key, and only run actions the server already offers for the Case. After resolving, the next non-terminal Case in the current list opens. Roles, permissions and workflow are unchanged.
+    canonical_docs: [PRODUCT_CONTRACT.md]
+
+  - id: DEC-SCREEN-REVIEW-P2-001
+    status: owner-approved
+    date: '2026-12-04'
+    source: [OWNER_ROADMAP_2026_12_DECISIONS]
+    supersedes: [DEC-UX-PRESENTATION-001.inbox_customer_channel_filter_controls]
+    rule: Screen-review P2 fixes. Sign-in language follows the browser before an account choice exists and is remembered per account. FRT/NRT read "Pierwsza/Kolejna odpowiedź za/spóźniona o". One vocabulary (sprawa, rozmowa). The inbox can sort by nearest SLA deadline (sort=SLA_DUE, a separate cursor scope) and filter by customer and channel; quick views are not repeated in the filter panel. The conversation header wraps instead of truncating, the reference is a copy button, the ignore button reads "Zgłoś do zignorowania (n z m)" with an explanation, the composer grows with its text and Ctrl+Enter sending is an optional per-user preference (Enter stays the default). Administrators get two separate actions, reassignment and force resolve. Case details state SLA breaches in one plain sentence. Statistics open on an overview with four numbers and use the inbox status names. Notifications holds channel targets and e-mail rules together; the SMTP tab is "Poczta systemowa". Notification targets are picked from discovered channels and can receive a synthetic test alert (no Case data, provider call outside a transaction, audited). Channels have search, platform and state filters and bulk monitoring for every platform. Customers show active channel and open Case counts. Business hours offer every IANA time zone, one-click Polish public holidays, date-range exceptions (up to 31 days) and copying Monday to weekdays. The out-of-office editor uses Polish variable names inserted at the cursor and an optional English version sent after the Polish one in the same message (next_opening_date_en renders the English date). SLA fields take min/godz./dni units and are grouped into customer deadlines and team reminders. Empty tables say what to do next. Roles, permissions, workflow statuses and SLA calculation are unchanged. Items 26 (team chat and @mentions) and 37 (channels without a customer) remain owner decisions.
     canonical_docs: [PRODUCT_CONTRACT.md]
 
 technical_resolutions:

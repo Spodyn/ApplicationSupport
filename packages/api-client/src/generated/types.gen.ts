@@ -439,6 +439,11 @@ export type ApiNotificationRuleView = {
   "updatedAt"?: string
 }
 
+export type ApiNotificationTestServiceTestResult = {
+  "sent": boolean
+  "errorCode"?: string | null
+}
+
 export type ApiOrganizationSettingsControllerGeneralInput = {
   "organizationName"?: string
   "interfaceLanguage"?: string

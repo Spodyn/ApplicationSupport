@@ -109,11 +109,11 @@ test('Ignore retries are idempotent while current votes and a second voter synch
     const path = '/api/v1/cases/' + id
     await Promise.all([page, mirror, other].map(tab => tab.goto('/cases?caseId=' + id)))
     await expect.poll(() => frames.some(frame => frame.startsWith('CONNECTED'))).toBe(true)
-    await expect(other.getByRole('button', {name: 'Ignore 0/2', exact: true})).toBeEnabled()
-    await page.getByRole('button', {name: 'Ignore 0/2', exact: true}).click()
+    await expect(other.getByRole('button', {name: 'Report for ignoring (0 of 2)', exact: true})).toBeEnabled()
+    await page.getByRole('button', {name: 'Report for ignoring (0 of 2)', exact: true}).click()
     await page.getByRole('button', {name: 'Confirm', exact: true}).click()
-    await expect(mirror.getByRole('button', {name: 'Vote recorded 1/2', exact: true})).toBeDisabled({timeout: 2_000})
-    await expect(other.getByRole('button', {name: 'Ignore 1/2', exact: true})).toBeEnabled()
+    await expect(mirror.getByRole('button', {name: 'Vote recorded (1 of 2)', exact: true})).toBeDisabled({timeout: 2_000})
+    await expect(other.getByRole('button', {name: 'Report for ignoring (1 of 2)', exact: true})).toBeEnabled()
     const before = await (await page.request.get(path)).json()
     const history = (await (await page.request.get(path + '/activity')).json()).items
     const results = await Promise.all([command(page, path + '/ignore', {}), command(page, path + '/ignore', {})])
@@ -125,10 +125,10 @@ test('Ignore retries are idempotent while current votes and a second voter synch
     expect((await command(page, path + '/claim', undefined)).status()).toBe(409)
     expect((await page.request.post(path + '/ignore', {data: {}})).status()).toBe(403)
     await mirror.reload()
-    await expect(mirror.getByRole('button', {name: 'Vote recorded 1/2', exact: true})).toBeDisabled()
+    await expect(mirror.getByRole('button', {name: 'Vote recorded (1 of 2)', exact: true})).toBeDisabled()
     expect((await command(other, path + '/ignore', {})).status()).toBe(200)
-    await expect(mirror.getByRole('button', {name: 'Vote recorded 2/2', exact: true})).toBeDisabled({timeout: 2_000})
-    await expect(other.getByRole('button', {name: 'Vote recorded 2/2', exact: true})).toBeDisabled()
+    await expect(mirror.getByRole('button', {name: 'Vote recorded (2 of 2)', exact: true})).toBeDisabled({timeout: 2_000})
+    await expect(other.getByRole('button', {name: 'Vote recorded (2 of 2)', exact: true})).toBeDisabled()
     const terminal = await (await page.request.get(path)).json()
     expect(terminal).toMatchObject({status: 'IGNORED', ignoreScore: 2, version: before.version + 1})
     expect((await command(page, path + '/ignore', {})).status()).toBe(200)
@@ -631,7 +631,7 @@ test.describe('closed calendar', () => {
       const badges = [page.locator(`button[data-case-id="${caseId}"]`),
         page.getByRole('region', {name: /^Conversation /}), page.getByRole('complementary', {name: 'Case details'})]
         .map(surface => surface.locator('[data-sla-countdown]'))
-      for (const badge of badges) await expect(badge).toContainText(kind)
+      for (const badge of badges) await expect(badge).toContainText(kind === 'FRT' ? /Pierwsza odpowiedź|First response/ : /Kolejna odpowiedź|Next response/)
       for (const badge of badges) await expect(badge).toContainText('overdue')
       // A visible reminder proves persistence, not receipt of every coalesced Case
       // hint. Observe the real read acknowledgement and committed signals first.
@@ -755,6 +755,7 @@ test('shared countdown changes without requests and follow-up expiry reaches onl
   await statsPage.goto('/statistics')
   await statsPage.getByRole('combobox', {name: 'Właściciel sprawy', exact: true}).click()
   await statsPage.getByRole('option', {name: owner.displayName, exact: true}).click()
+  await statsPage.getByRole('tab', {name: 'Szczegóły', exact: true}).click()
   const statistic = (label: string) => statsPage.locator('dl > div')
     .filter({has: statsPage.getByText(label, {exact: true})}).locator('dd')
   const historicalLabel = 'Sprawy z historycznym naruszeniem SLA odpowiedzi'
@@ -1205,7 +1206,7 @@ test('responsive inbox shares quick-view predicates and preserves the actual rep
   const card = caseRow()
   await expect(card).toContainText('Kasia Nowak')
   const conversation = page.getByRole('region', {name: /^Rozmowa /})
-  const queue = page.getByRole('region', {name: 'Lista czatów'})
+  const queue = page.getByRole('region', {name: 'Lista spraw'})
   const details = page.getByRole('complementary', {name: 'Szczegóły sprawy'})
   const toggle = page.getByRole('button', {name: 'Szczegóły sprawy', exact: true})
   await card.click()
@@ -1360,7 +1361,7 @@ test('Case ownership follows Claim, Assign, Reassign and Unassign across two ses
     await expect(b.getByLabel('Liczba spraw')).toHaveText('1')
     await expect(b.locator('[data-quick-view-count="mine"]')).toHaveText('1')
     const adminPath = `/api/v1/admin/cases/${caseId}`
-    await page.getByRole('button', {name: 'Administruj', exact: true}).click()
+    await page.getByRole('button', {name: 'Przypisz innemu agentowi…', exact: true}).click()
     const dialog = page.getByRole('dialog')
     const target = dialog.getByLabel('Agent')
     await expect(target.locator('option').filter({hasText: admin.displayName})).toHaveCount(1)
@@ -1511,7 +1512,7 @@ test('Snooze history is personal and timezone-aware while SLA follows workflow',
     await expect(a.getByLabel('Liczba spraw')).toHaveText(String(beforeCount - 1))
     await a.getByRole('button', {name: 'Wszystkie', exact: true}).click()
     await expect(tile).not.toHaveAttribute('data-tone', 'breached')
-    await expect(details(a).getByText('Historyczne przekroczenie SLA')).toBeVisible()
+    await expect(details(a).getByText('Termin SLA w tej sprawie został przekroczony.')).toBeVisible()
     expect((await slaOf()).state).toBe('BREACHED')
   } finally {
     await Promise.all(contexts.map(context => context.close()))
@@ -1857,22 +1858,22 @@ test('English starts clean and the profile language follows each account in the 
   const hydrationErrors: string[] = []
   page.on('pageerror', error => hydrationErrors.push(error.message))
   await login(page, a.email, true)
-  await expect(page.getByRole('heading', {name: 'Chats'})).toBeVisible()
+  await expect(page.getByRole('heading', {name: 'Cases'})).toBeVisible()
   await selectLanguage(page, 'Polski', 'en')
   await page.reload()
-  await expect(page.getByRole('heading', {name: 'Czaty'})).toBeVisible()
+  await expect(page.getByRole('heading', {name: 'Sprawy'})).toBeVisible()
   await page.getByRole('button', {name: /Otwórz menu profilu:/}).click()
   await page.getByRole('menuitem', {name: 'Wyloguj się'}).click()
   await expect(page).toHaveURL(/\/login$/)
 
   await login(page, b.email, true)
-  await expect(page.getByRole('heading', {name: 'Chats'})).toBeVisible()
+  await expect(page.getByRole('heading', {name: 'Cases'})).toBeVisible()
   await selectLanguage(page, 'English', 'en')
   await page.getByRole('button', {name: /Open profile menu:/}).click()
   await page.getByRole('menuitem', {name: 'Sign out'}).click()
   await expect(page).toHaveURL(/\/login$/)
   await login(page, a.email, true)
-  await expect(page.getByRole('heading', {name: 'Czaty'})).toBeVisible()
+  await expect(page.getByRole('heading', {name: 'Sprawy'})).toBeVisible()
 
   await page.setViewportSize({width: 390, height: 840})
   await page.getByRole('button', {name: 'Przełącz panel boczny'}).click()

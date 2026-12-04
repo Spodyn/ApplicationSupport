@@ -276,6 +276,7 @@ export function createApiInboxRepository(transport: ApiTransport): InboxReposito
         provider: query.provider?.toUpperCase() as CaseListItem["provider"] | undefined,
         ownerId: query.ownerId,
         search: query.search,
+        sort: query.sort === "sla_due" ? "SLA_DUE" : undefined,
       })
       return {
         items: page.items.map(mapCaseListItem), nextCursor: page.nextCursor ?? undefined, quickViewCounts: page.quickViewCounts,

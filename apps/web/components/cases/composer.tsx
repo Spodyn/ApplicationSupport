@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState, type KeyboardEvent, type Ref } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type Ref } from "react"
 import { File as FileIcon, MessageSquareText, Paperclip, Send, TriangleAlert, X } from "lucide-react"
 import type { Channel } from "@/lib/domain/shared"
 import {
@@ -8,6 +8,7 @@ import {
   type ReplyContext, type SavedReply,
 } from "@/lib/domain/saved-replies"
 import { useRecordSavedReplyUse, useSavedReplies } from "@/lib/services/queries"
+import type { SendShortcut } from "@/lib/services/send-shortcut"
 import { useT } from "@/lib/i18n/provider"
 import { userError } from "@/lib/i18n/errors"
 import { cn } from "@/lib/utils"
@@ -30,7 +31,7 @@ function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
 
 export function Composer({
   noteMode, draft, noteDraft, files, canReply, canNote, submitting, hasContent, error, replyTarget,
-  onModeChange, onDraftChange, onNoteChange, onAddFiles, onRemoveFile, onSend, inputRef, savedReplies,
+  onModeChange, onDraftChange, onNoteChange, onAddFiles, onRemoveFile, onSend, inputRef, savedReplies, sendShortcut = "enter",
 }: {
   noteMode: boolean
   draft: string
@@ -53,11 +54,21 @@ export function Composer({
   inputRef?: Ref<HTMLTextAreaElement>
   /** Saved replies for public replies; omitted where templates are not offered. */
   savedReplies?: ComposerSavedReplies
+  /** Personal preference from Preferencje skrzynki. */
+  sendShortcut?: SendShortcut
 }) {
   const t = useT()
   const composing = useRef(false)
   const textarea = useRef<HTMLTextAreaElement | null>(null)
   const canWrite = noteMode ? canNote : canReply
+  const value = noteMode ? noteDraft : draft
+  // Grows with the text up to 40% of the window, then scrolls.
+  useLayoutEffect(() => {
+    const element = textarea.current
+    if (!element) return
+    element.style.height = "auto"
+    element.style.height = `${Math.min(Math.max(element.scrollHeight, 66), Math.round(window.innerHeight * 0.4))}px`
+  }, [value])
   const templatesAvailable = Boolean(savedReplies) && !noteMode && canReply && !submitting
   const [browsing, setBrowsing] = useState(false)
   const [browseQuery, setBrowseQuery] = useState("")
@@ -153,6 +164,8 @@ export function Composer({
           if (event.nativeEvent.isComposing || composing.current || event.nativeEvent.keyCode === 229) return
           if (!browsing && pickerKeys(event)) return
           if (event.key === "Enter" && !event.shiftKey) {
+            const modified = event.ctrlKey || event.metaKey
+            if (sendShortcut === "ctrl_enter" && !modified) return
             event.preventDefault()
             if (!event.repeat) send()
           }
@@ -175,7 +188,7 @@ export function Composer({
         }} value={noteMode ? noteDraft : draft} maxLength={noteMode ? 10000 : undefined} onChange={(event) => {
           if (noteMode) onNoteChange(event.target.value)
           else { onDraftChange(event.target.value); setActiveIndex(0) }
-        }} disabled={!canWrite || submitting} placeholder={canWrite ? t(noteMode ? "Napisz notatkę..." : "Napisz odpowiedź...") : t("Przejmij case, aby odpowiedzieć")} aria-label={t(noteMode ? "Treść notatki" : "Treść odpowiedzi")} className="block h-[66px] w-full resize-none bg-transparent px-3.5 py-[11px] text-sm leading-normal text-foreground !outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed" />
+        }} disabled={!canWrite || submitting} placeholder={canWrite ? t(noteMode ? "Napisz notatkę..." : "Napisz odpowiedź...") : t("Przejmij case, aby odpowiedzieć")} aria-label={t(noteMode ? "Treść notatki" : "Treść odpowiedzi")} className="block h-[66px] max-h-[40vh] w-full resize-none overflow-y-auto bg-transparent px-3.5 py-[11px] text-sm leading-normal text-foreground !outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed" />
         {!noteMode && files.length > 0 && (
           <div className="flex flex-wrap gap-1.5 px-3 pb-1.5">
             {files.map((file, index) => (
@@ -218,7 +231,9 @@ export function Composer({
               <MessageSquareText aria-hidden="true" className="size-[15px]" /> {t("Szablony")}
             </button>
           )}
-          <p id="composer-help" className="hidden min-w-0 truncate text-[11.5px] text-muted-foreground min-[420px]:block">{t(noteMode ? "Enter zapisuje · Shift+Enter dodaje nowy wiersz" : savedReplies ? "Enter wysyła · Shift+Enter nowy wiersz · / szablony" : "Enter wysyła · Shift+Enter dodaje nowy wiersz")}</p>
+          <p id="composer-help" className="hidden min-w-0 truncate text-[11.5px] text-muted-foreground min-[420px]:block">{sendShortcut === "ctrl_enter"
+            ? t(noteMode ? "Ctrl+Enter zapisuje · Enter dodaje nowy wiersz" : "Ctrl+Enter wysyła · Enter dodaje nowy wiersz")
+            : t(noteMode ? "Enter zapisuje · Shift+Enter dodaje nowy wiersz" : savedReplies ? "Enter wysyła · Shift+Enter nowy wiersz · / szablony" : "Enter wysyła · Shift+Enter dodaje nowy wiersz")}</p>
           <button type="button" data-case-action aria-busy={submitting} onClick={send} disabled={!canWrite || !hasContent || submitting || blocked}
             className={cn("usi-btn ml-auto h-9 px-4", noteMode ? "border-transparent bg-[var(--usi-nlb)] text-[var(--usi-bg)]" : "usi-btn-p")}>
             {!submitting && <Send aria-hidden="true" className="size-3.5" />}

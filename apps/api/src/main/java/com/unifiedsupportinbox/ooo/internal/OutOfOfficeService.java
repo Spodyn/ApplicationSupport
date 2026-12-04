@@ -28,8 +28,10 @@ class OutOfOfficeService {
 
     private static final String MANAGE_SCHEDULE = "manage_schedule";
     private static final Pattern VARIABLE = Pattern.compile("\\{\\{([a-z_]+)}}");
-    private static final Set<String> VARIABLES = Set.of("customer_name", "next_opening_date", "next_opening_time", "timezone");
+    private static final Set<String> VARIABLES = Set.of("customer_name", "next_opening_date", "next_opening_date_en", "next_opening_time", "timezone");
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(java.util.Locale.forLanguageTag("pl"));
+    // DEC-SCREEN-REVIEW-P2-001 (#43): the English part of a bilingual message names the date in English.
+    private static final DateTimeFormatter DATE_EN = DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(java.util.Locale.ENGLISH);
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
 
     private final OutOfOfficeRepository policies;
@@ -99,8 +101,9 @@ class OutOfOfficeService {
         ZoneId zone = ZoneId.of(timezone);
         String date = opening == null ? "nieustalono" : DATE.withZone(zone).format(opening);
         String time = opening == null ? "nieustalono" : TIME.withZone(zone).format(opening);
+        String dateEn = opening == null ? "to be confirmed" : DATE_EN.withZone(zone).format(opening);
         return template.replace("{{customer_name}}", customerName == null || customerName.isBlank() ? "kliencie" : customerName.strip())
-                .replace("{{next_opening_date}}", date).replace("{{next_opening_time}}", time).replace("{{timezone}}", timezone);
+                .replace("{{next_opening_date_en}}", dateEn).replace("{{next_opening_date}}", date).replace("{{next_opening_time}}", time).replace("{{timezone}}", timezone);
     }
 
     private static UUID fixedId() { return new UUID(0, 1); }

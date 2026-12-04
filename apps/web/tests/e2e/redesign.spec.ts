@@ -50,6 +50,8 @@ for (const { look, mode } of themes) {
     const state = await prepareDesign(page, { appearance: store })
     for (const screen of screens) {
       await page.goto(screen.path)
+      // The reference statistics screen is the full dashboard, behind the "Details" tab (DEC-SCREEN-REVIEW-P2-001).
+      if (screen.name === "04-statistics") await page.getByRole("tab", { name: "Details", exact: true }).click()
       await expect(screen.ready(page)).toBeVisible()
       await expectTheme(page, look, mode)
       const rail = page.getByRole("navigation", { name: "Main navigation" })
@@ -106,7 +108,7 @@ test("reduced motion stops the sign-in flows and hides the moving packets", asyn
 test("an account without a saved appearance starts in Violet Aura dark and saves nothing on its own", async ({ page }) => {
   const state = await prepareDesign(page)
   await page.goto("/cases")
-  await expect(page.getByRole("heading", { name: "Chats" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Cases" })).toBeVisible()
   await expectTheme(page, "violet", "dark")
   expect(state.appearanceWrites).toEqual([])
 })
@@ -172,7 +174,7 @@ test("each account sees only its own appearance in a shared browser", async ({ p
   await page.getByLabel("Email").fill(agent.email)
   await page.getByLabel("Password").fill("example-only")
   await page.getByRole("button", { name: "Sign in" }).click()
-  await expect(page.getByRole("heading", { name: "Chats" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Cases" })).toBeVisible()
   // The second account has no preference: it gets the default, not the first account's choice.
   await expectTheme(page, "violet", "dark")
   expect(store.has(agent.id)).toBe(false)
@@ -216,7 +218,7 @@ test("changing theme and light mode keeps the open Case, its draft and the filte
   await page.getByRole("link", { name: "Settings", exact: true }).click()
   await page.getByRole("tab", { name: "Personalization" }).click()
   await page.getByRole("radio", { name: "Azure Precision" }).check()
-  await page.getByRole("link", { name: "Chats", exact: true }).click()
+  await page.getByRole("link", { name: "Cases", exact: true }).click()
   await expectTheme(page, "precision", "light")
   await expect(page.getByRole("textbox", { name: "Reply text" })).toHaveValue("Unsent reply survives a theme change")
 })
@@ -234,7 +236,7 @@ test("Personalization is fully translated to Polish", async ({ page }) => {
 test("inbox panels resize with the keyboard within their limits and remember the width", async ({ page }) => {
   await prepareDesign(page)
   await page.goto("/cases")
-  const list = page.getByRole("region", { name: "Chat list" })
+  const list = page.getByRole("region", { name: "Case list" })
   const details = page.getByRole("complementary", { name: "Case details" })
   await expect(details).toBeVisible()
   expect((await list.boundingBox())!.width).toBe(352)
@@ -263,7 +265,7 @@ test("the N shortcut opens notifications and typing keeps the letter", async ({ 
   await expect(search).toHaveValue("n")
   await expect(page.getByText("Support response is overdue")).toHaveCount(0)
   await search.fill("")
-  await page.getByRole("heading", { name: "Chats" }).click()
+  await page.getByRole("heading", { name: "Cases" }).click()
   await page.keyboard.press("n")
   await expect(page.getByText("Support response is overdue")).toBeVisible()
 })

@@ -41,7 +41,7 @@ function readWideInbox() {
 }
 type AdvancedFilter = "mine" | "unassigned" | "sla" | "unread" | "snoozed" | "active" | "terminal"
 
-export function CasesPage({ onlyMine, initialCaseId }: { onlyMine?: boolean; initialCaseId?: string }) {
+export function CasesPage({ onlyMine, initialCaseId, initialCustomerId }: { onlyMine?: boolean; initialCaseId?: string; initialCustomerId?: string }) {
   const t = useT()
   const router = useRouter()
   const pathname = usePathname()
@@ -77,15 +77,17 @@ export function CasesPage({ onlyMine, initialCaseId }: { onlyMine?: boolean; ini
   }
   return <CaseWorkspace onlyMine={onlyMine} separated={separated} providers={providers} activeProvider={activeProvider}
     initialCaseId={!separated || requestedProvider ? requestedCaseId : undefined}
+    initialCustomerId={initialCustomerId}
     onProviderChange={changePlatform} onOpenCase={openCase} />
 }
 
 function CaseWorkspace({
   onlyMine = false,
-  initialCaseId, separated, providers, activeProvider, onProviderChange, onOpenCase,
+  initialCaseId, initialCustomerId, separated, providers, activeProvider, onProviderChange, onOpenCase,
 }: {
   onlyMine?: boolean
   initialCaseId?: string
+  initialCustomerId?: string
   separated: boolean
   providers: Channel[]
   activeProvider?: Channel
@@ -117,6 +119,9 @@ function CaseWorkspace({
   const [statusFilter, setStatusFilter] = useState<InboxWorkflowStatus | "">("")
   const [providerFilter, setProviderFilter] = useState<"slack" | "teams" | "telegram" | "email" | "">("")
   const [ownerFilter, setOwnerFilter] = useState("")
+  const [customerFilter, setCustomerFilter] = useState(initialCustomerId ?? "")
+  const [channelFilter, setChannelFilter] = useState("")
+  const [sortOrder, setSortOrder] = useState<"priority" | "sla_due">("priority")
   const filterMenuRef = useRef<HTMLDivElement>(null)
   const readAttempt = useRef<string | null>(null)
   const listQuery = useMemo<InboxListQuery>(() => ({
@@ -131,8 +136,11 @@ function CaseWorkspace({
     actionableQueue: true,
     provider: separated ? activeProvider : providerFilter || undefined,
     ownerId: ownerFilter || undefined,
+    customerId: customerFilter || undefined,
+    channelId: channelFilter || undefined,
     search: serverSearch || undefined,
-  }), [advancedFilters, ownerFilter, providerFilter, quickFilter, serverSearch, statusFilter, separated, activeProvider])
+    sort: sortOrder === "sla_due" ? "sla_due" : undefined,
+  }), [sortOrder, advancedFilters, ownerFilter, customerFilter, channelFilter, providerFilter, quickFilter, serverSearch, statusFilter, separated, activeProvider])
   const scope = JSON.stringify(listQuery)
   const [selection, setSelection] = useState<{ scope: string; ids: string[] }>({ scope, ids: [] })
   if (selection.scope !== scope) setSelection({ scope, ids: [] })
@@ -203,7 +211,7 @@ function CaseWorkspace({
   const currentUserId = user.data?.id
 
   // The rail badge shows the unfiltered queue; filtered counts are not reported.
-  const unfiltered = !serverSearch && !advancedFilters.length && !statusFilter && !ownerFilter && (separated || !providerFilter)
+  const unfiltered = !serverSearch && !advancedFilters.length && !statusFilter && !ownerFilter && !customerFilter && !channelFilter && (separated || !providerFilter)
   const reportUnread = shell?.reportUnreadCases
   const unreadTotal = unfiltered ? totalCount("unread") : undefined
   useEffect(() => {
@@ -328,14 +336,14 @@ function CaseWorkspace({
           mobileConversationOpen ? "hidden md:flex" : "flex w-full",
         )}
         style={{ "--usi-list-width": `${listPanel.width}px` } as React.CSSProperties}
-        aria-label={t("Lista czatów")}
+        aria-label={t("Lista spraw")}
       >
         <div className="flex shrink-0 flex-col gap-3 px-3.5 pb-3 pt-[18px]">
           <div className="flex min-h-8 flex-wrap items-center gap-[9px]">
             <Button variant="ghost" size="icon-sm" className="lg:hidden" onClick={() => shell?.openMobileNav()} aria-label={t("Przełącz panel boczny")}>
               <PanelLeft />
             </Button>
-            <h1 className="usi-h1">{t("Czaty")}</h1>
+            <h1 className="usi-h1">{t("Sprawy")}</h1>
             <span aria-label={t("Liczba spraw")} className="h-[21px] rounded-[11px] border border-border bg-surface2 px-2 text-[11.5px] font-semibold leading-[19px] text-ink2 tabular-nums" data-header-count>{totalCount(quickFilter) ?? "—"}</span>
             <NotificationBell onSelect={onOpenCase} />
             <button
@@ -384,10 +392,8 @@ function CaseWorkspace({
               </button>
               {filterMenuOpen && (
                 <div className="usi-menu absolute right-0 top-[44px] z-30 w-[min(18rem,calc(100vw-2rem))]">
+                  {/* Moje, Nieprzypisane and SLA are the quick-view tiles; the panel holds only the other filters. */}
                   {([
-                    ["mine", t("Moje")],
-                    ["unassigned", t("Nieprzypisane")],
-                    ["sla", "SLA"],
                     ["unread", t("Nieodczytane")],
                     ["snoozed", t("Odłożone")],
                     ["active", t("Aktywne")],
@@ -408,12 +414,15 @@ function CaseWorkspace({
                     )
                   })}
                   <div className="mt-1.5 grid gap-2 border-t border-border px-2 pt-2.5">
+                    <label className="grid grid-cols-[88px_1fr] items-center gap-2 text-xs text-muted-foreground"><span>{t("Sortowanie")}</span><select aria-label={t("Sortowanie")} data-case-sort value={sortOrder} onChange={(event) => setSortOrder(event.target.value === "sla_due" ? "sla_due" : "priority")} className="h-8 min-w-0 rounded-md border border-line2 bg-[var(--usi-inp)] px-2 text-xs text-foreground"><option value="priority">{t("Priorytet")}</option><option value="sla_due">{t("Najbliższy termin SLA")}</option></select></label>
                     <FilterSelect label={t("Status")} value={statusFilter} onChange={(value) => setStatusFilter(value as InboxWorkflowStatus | "")} options={Object.entries(inboxWorkflowStatusLabels).map(([value, label]) => ({ value, label: t(label) }))} />
                     {!separated && <FilterSelect label={t("Dostawca")} value={providerFilter} onChange={(value) => {
                       setProviderFilter(value as typeof providerFilter)
                       onProviderChange(value ? value as Channel : undefined)
                     }} options={[{ value: "slack", label: "Slack" }, { value: "teams", label: "Teams" }, { value: "telegram", label: "Telegram" }, { value: "email", label: "E-mail" }]} />}
                     <FilterSelect label={t("Właściciel")} value={ownerFilter} onChange={setOwnerFilter} options={(filterOptions.data?.owners ?? []).map((item) => ({ value: item.id, label: item.name }))} />
+                    <FilterSelect label={t("Klient")} value={customerFilter} onChange={setCustomerFilter} options={(filterOptions.data?.customers ?? []).map((item) => ({ value: item.id, label: item.name }))} />
+                    <FilterSelect label={t("Kanał")} value={channelFilter} onChange={setChannelFilter} options={(filterOptions.data?.channels ?? []).map((item) => ({ value: item.id, label: item.name }))} />
                   </div>
                   <button type="button" disabled={markResolvedRead.isPending || (separated && !activeProvider)} onClick={() => { if (window.confirm(listQuery.provider ? t("Potwierdź oznaczenie wszystkich rozwiązanych spraw z platformy {{platform}} jako przeczytane.", { platform: providerLabel(listQuery.provider) }) : t("Potwierdź oznaczenie wszystkich rozwiązanych spraw jako przeczytane."))) markResolvedRead.mutate(listQuery.provider) }} className="usi-mi mt-1.5 !text-link">{t("Oznacz rozwiązane jako przeczytane")}</button>
                 </div>
@@ -465,7 +474,7 @@ function CaseWorkspace({
           {casesQuery.hasNextPage && <button type="button" onClick={() => casesQuery.fetchNextPage()} disabled={casesQuery.isFetchingNextPage} className="usi-btn usi-btn-g usi-btn-sm shrink-0 self-center !text-link">{t("Wczytaj więcej")}</button>}
         </div>
       </section>
-      <ResizeGrip label={t("Zmień szerokość listy czatów")} panel={listPanel} direction={1} className="max-lg:!hidden" />
+      <ResizeGrip label={t("Zmień szerokość listy spraw")} panel={listPanel} direction={1} className="max-lg:!hidden" />
 
       {selectedPresentation ? <ConversationPanel
         key={selectedId}

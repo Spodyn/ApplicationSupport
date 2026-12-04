@@ -80,7 +80,6 @@ export function MailSettingsPanel() {
   return (
     <div className="grid gap-6">
       <SmtpCard key={settings.data.version} data={settings.data} />
-      <RulesCard />
       <DeliveriesCard />
       <p className="text-xs text-muted-foreground">{t("Konfigurację poczty widzi i zmienia wyłącznie Administrator.")}</p>
     </div>
@@ -136,7 +135,7 @@ function SmtpCard({ data }: { data: MailSettings }) {
     || form.enabled !== data.enabled || form.password !== "" || form.clearPassword
 
   return (
-    <SettingsCard title={t("Poczta e-mail (SMTP)")} description={t("Jeden serwer wysyłkowy dla resetu hasła, zaproszeń i powiadomień o SLA.")}
+    <SettingsCard title={t("Poczta systemowa (SMTP)")} description={t("Jeden serwer wysyłkowy dla resetu hasła, zaproszeń i powiadomień o SLA.")}
       actions={<EnabledState enabled={data.enabled} />}>
       <fieldset className="grid gap-2">
         <legend className="mb-1 text-[13px] font-medium">{t("Dostawca")}</legend>
@@ -248,7 +247,11 @@ function SmtpCard({ data }: { data: MailSettings }) {
 
 const blankRule: MailNotificationRule = { name: "", enabled: true, types: ["sla_breached"], recipients: [{ type: "case_owner" }] }
 
-function RulesCard() {
+/**
+ * DEC-SCREEN-REVIEW-P2-001 (#30): e-mail notification rules live in Settings → Notifications next to the channel
+ * targets, so every alert recipient is configured in one place. The SMTP server stays under "Poczta systemowa".
+ */
+export function MailNotificationRules() {
   const t = useT()
   const rules = useMailNotificationRules()
   const actions = useMailActions()

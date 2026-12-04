@@ -1,6 +1,7 @@
 package com.unifiedsupportinbox.notification.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.unifiedsupportinbox.OutboxEventStore;
 import com.unifiedsupportinbox.OutboxRelay;
@@ -74,6 +75,7 @@ class NotificationDeliveryWorkerIntegrationTests {
     @Autowired private NotificationDeliveryRepository repository;
     @Autowired private NotificationDeliveryWorker worker;
     @Autowired private NotificationDeliveryGateway deliveryGateway;
+    @Autowired private NotificationTestService notificationTests;
     @Autowired private OutboxRelay outboxRelay;
     @Autowired private OutboxEventStore outboxStore;
     @Autowired private FakeGateway gateway;
@@ -335,6 +337,34 @@ class NotificationDeliveryWorkerIntegrationTests {
 
         gateway.steps(FakeGateway.Step.permanentFailure("AUTH_FAILED"));
         assertThat(deliveryGateway.deliver(valid).errorCode()).isEqualTo("AUTH_FAILED");
+    }
+
+    @Test
+    void testAlertReachesTheDestinationOutsideATransactionWithoutQueueingAndReportsFailures() {
+        Route route = createRoute("SLACK", "sla_warning", true);
+        int auditBefore = count("audit_events");
+
+        NotificationTestService.TestResult sent = notificationTests.send(admin, route.destination().id());
+
+        assertThat(sent).isEqualTo(new NotificationTestService.TestResult(true, null));
+        assertThat(gateway.lastNotification().eventType()).isEqualTo("TEST_ALERT");
+        assertThat(gateway.lastNotification().targetRef()).isEqualTo("target-slack");
+        assertThat(gateway.lastNotification().payloadJson()).doesNotContain("case");
+        assertThat(gateway.sawDatabaseTransaction()).isFalse();
+        assertThat(count("notification_deliveries")).isZero();
+
+        gateway.steps(FakeGateway.Step.permanentFailure("AUTH_FAILED"));
+        assertThat(notificationTests.send(admin, route.destination().id()))
+                .isEqualTo(new NotificationTestService.TestResult(false, "AUTH_FAILED"));
+        assertThat(count("audit_events")).isEqualTo(auditBefore + 2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE action = 'NOTIFICATION_DESTINATION_TESTED'",
+                Integer.class)).isEqualTo(2);
+
+        Authentication viewer = UsernamePasswordAuthenticationToken.authenticated("viewer@example.invalid", "n/a", List.of());
+        assertThatThrownBy(() -> notificationTests.send(viewer, route.destination().id()))
+                .isInstanceOf(com.unifiedsupportinbox.ApiProblemException.class);
+        assertThatThrownBy(() -> notificationTests.send(admin, UUID.randomUUID()))
+                .isInstanceOf(com.unifiedsupportinbox.ApiProblemException.class);
     }
 
     private Route createRoute(String providerName, String eventType, boolean enabled) {

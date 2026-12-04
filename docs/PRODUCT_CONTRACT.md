@@ -401,3 +401,19 @@ DEC-CUSTOMER-HISTORY-001 adds customer context to the Case details panel:
 - **Customer note:** one team note per customer, up to 2000 characters, for example "klient premium, eskalować do Ani". Every authenticated user can read and edit it, like internal Case notes. Edits are protected by a version, show who changed the note and when, and are audited without the note text.
 
 This is not a CRM: no contacts, pipelines or offers. Roles, permissions and workflow are unchanged.
+
+## Owner-approved keyboard shortcuts (2026-12-04)
+
+DEC-SHORTCUTS-001 adds keyboard shortcuts to the Cases screen: J/K for the next and previous Case, R to reply, N for an internal note, E to resolve and ? for the cheat sheet. They do nothing while the agent is typing, inside a dialog or with a modifier key, and only run actions the server already offers. After resolving, the next open Case in the current list opens. Roles, permissions and workflow are unchanged.
+
+## Owner-approved screen-review P2 fixes (2026-12-04)
+
+DEC-SCREEN-REVIEW-P2-001 applies the P2 items of the screen review:
+
+- **Inbox:** sort by priority (default) or by nearest SLA deadline; filters for customer and channel (this supersedes the earlier decision to hide them); quick views are not repeated in the filter panel.
+- **Conversation:** the header wraps instead of truncating; the Case number is a copy button; "Zgłoś do zignorowania (n z m)" explains the vote; the reply field grows with the text; each user may choose Ctrl+Enter sending, Enter stays the default.
+- **Administration of a Case:** "Przypisz innemu agentowi…" and "Wymuś rozwiązanie…" are separate actions with their own dialogs.
+- **Details and Statistics:** one plain sentence for a missed SLA deadline; Statistics open on an overview with four numbers; status names match the inbox.
+- **Settings:** Notifications holds both channel targets and e-mail rules, and a target can receive a test alert without Case data; the SMTP tab is "Poczta systemowa"; channels can be searched, filtered by platform and monitored in bulk on every platform; customers show active channels and open Cases; business hours offer the full time zone list, Polish public holidays in one click, date-range exceptions and copying Monday to weekdays; the out-of-office message uses Polish variable names and may add an English version after the Polish one in the same message; SLA times take minutes, hours or days and are grouped into customer deadlines and team reminders; empty tables say what to do next.
+
+Items 26 (hiding team chat, @mentions in notes) and 37 (one rule for channels without a customer) still need an owner decision. Roles, permissions, workflow statuses and the SLA calculation are unchanged.
