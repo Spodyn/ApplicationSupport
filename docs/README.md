@@ -38,7 +38,7 @@ Focused documents such as `AUTHENTICATION.md`, `CASE_WORKFLOW.md`, `CASE_GROUPIN
 
 ## Scope
 
-USI v1 is a single-tenant-per-deployment support inbox that unifies Slack, Microsoft Teams and Telegram. E-mail support and AI functionality are deliberately outside v1.
+USI v1 is a single-tenant-per-deployment support inbox that unifies Slack, Microsoft Teams and Telegram. E-mail support and optional AI assistance/translation were added later by owner decision (see [PRODUCT_CONTRACT.md](PRODUCT_CONTRACT.md)).
 
 ## Agent rule
 

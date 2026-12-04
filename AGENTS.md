@@ -104,7 +104,9 @@ Use fake/sandbox providers for automated testing. Actionable Critical/High secur
 - Microsoft Teams: standard channels and group chats; no private/shared channels in v1.
 - Telegram: private chats, groups/supergroups and forum topics; no broadcast channels.
 - E-mail: IMAP/SMTP support mailboxes are owner-approved (DEC-EMAIL-CHANNEL-001, `docs/EMAIL_CHANNEL.md`); OAuth sign-in is a later phase.
-- AI features are outside v1.
+- WhatsApp: WhatsApp Business numbers through Meta Cloud API, text replies within the 24-hour window only, no templates (DEC-WHATSAPP-CHANNEL-001).
+- Discord: server text channels through the organization's bot; no DMs (DEC-DISCORD-CHANNEL-001).
+- AI: only the optional, off-by-default assistance and on-click translation of DEC-AI-GEMINI-001 / DEC-TRANSLATION-001.
 
 Provider-specific API versions/scopes/SDK details may be updated by the agent from current official vendor documentation as long as product scope and security boundaries are preserved.
 

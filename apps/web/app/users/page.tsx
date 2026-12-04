@@ -550,7 +550,7 @@ function UserDialog({
                   })
                 }}
               >
-                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="w-full" aria-label={t("Rola")}><SelectValue>{t(roleLabels[form.role])}</SelectValue></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="USER">{t("Użytkownik")}</SelectItem>
                   <SelectItem value="ADMIN">{t("Administrator")}</SelectItem>
@@ -573,7 +573,7 @@ function UserDialog({
             <Switch id="user-active" checked={form.active} onCheckedChange={(checked) => setForm({ ...form, active: checked })} />
           </div>
 
-          <fieldset className="grid gap-2 rounded-lg border p-3">
+          {form.role === "ADMIN" ? <fieldset className="grid gap-2 rounded-lg border p-3">
             <legend className="px-1 text-sm font-medium">{t("Uprawnienia indywidualne")}</legend>
             <p className="text-xs text-muted-foreground">{t("Uprawnienia administracyjne można nadać wyłącznie roli Administrator. Rola Użytkownik nie uzyskuje dostępu przez indywidualny grant.")}</p>
             <div className="grid gap-2 sm:grid-cols-2">
@@ -583,14 +583,13 @@ function UserDialog({
                     type="checkbox"
                     className="size-4 accent-primary"
                     checked={form.permissions.includes(permission)}
-                    disabled={form.role !== "ADMIN"}
                     onChange={(event) => togglePermission(permission, event.target.checked)}
                   />
                   {t(administrationPermissionLabels[permission])}
                 </label>
               ))}
             </div>
-          </fieldset>
+          </fieldset> : <p className="rounded-lg border p-3 text-xs text-muted-foreground">{t("Rola Użytkownik pracuje w skrzynce bez uprawnień administracyjnych. Aby nadać uprawnienia, zmień rolę na Administrator.")}</p>}
 
           <DialogFooter>
             <DialogClose render={<Button variant="outline" type="button" />}>{t("Anuluj")}</DialogClose>

@@ -44,6 +44,12 @@ A committed Slack manifest is intentionally not part of the USI contract. The
 Slack app configuration is small enough to review directly and this avoids
 turning an exported credential-bearing artifact into repository state.
 
+Since DEC-ONBOARDING-WIZARD-001 the server renders a credential-free manifest
+template (`apps/api/src/main/resources/slack/manifest.template.json`) with this
+instance's OAuth redirect and Events URL. It lists exactly the bot scopes and
+events in sections 2 and 3; change all three together. Exported app configuration
+from Slack's credential screens is still never committed.
+
 ## 2. Configure bot token scopes
 
 Under **OAuth & Permissions** -> **Scopes** -> **Bot Token Scopes**, configure

@@ -7,6 +7,8 @@ import type { AccountAppearance, Appearance } from "@/lib/domain/appearance"
 import { useRealtimeCase } from "@/lib/realtime/realtime-context"
 import { serviceRegistry } from "./registry"
 import { collectMatchingCaseIds } from "./bulk-selection"
+import { deviceEndpoint, disableDevicePush, enableDevicePush } from "./push-device"
+import type { PushPreferences, PushStatus } from "@/lib/domain/push"
 import type {
   InboxIgnoreInput,
   InboxListQuery,
@@ -27,6 +29,10 @@ import type { DirectSendInput } from "./direct-messages"
 import type { AnalyticsFilters } from "@/lib/domain/analytics"
 import type { MailNotificationRule, MailSettingsInput } from "@/lib/domain/mail"
 import type { EmailMailboxInput } from "@/lib/domain/email-mailbox"
+import type { DiscordServerInput, WhatsAppNumberInput } from "@/lib/domain/messaging-channels"
+import type { SavedReplyInput } from "@/lib/domain/saved-replies"
+import type { RoutingCatalog, RoutingRuleInput } from "@/lib/domain/routing"
+import type { AiAdminSettings, AiSettingsInput, CaseTranslations } from "@/lib/domain/ai"
 
 export type AdministrationSectionInput = {
   [K in Exclude<keyof AdministrationSettings, "notificationDeliveries">]: {
@@ -44,6 +50,19 @@ export const queryKeys = {
   mailRules: ["mail", "rules"] as const,
   mailDeliveries: ["mail", "deliveries"] as const,
   emailMailbox: (integrationId: string) => ["email-mailbox", integrationId] as const,
+  whatsAppNumber: (integrationId: string) => ["whatsapp-number", integrationId] as const,
+  discordServer: (integrationId: string) => ["discord-server", integrationId] as const,
+  customerNote: (customerId: string) => ["customer-note", customerId] as const,
+  customerHistory: (customerId: string) => ["support-inbox", "customer-history", customerId] as const,
+  savedReplies: (includeArchived = false) => ["saved-replies", includeArchived ? "all" : "active"] as const,
+  routingRules: () => ["routing-rules"] as const,
+  awayStatus: (accountId: string) => ["away-status", accountId] as const,
+  pushStatus: (accountId: string) => ["push-status", accountId] as const,
+  pushDevice: (accountId: string) => ["push-device", accountId] as const,
+  aiStatus: () => ["ai", "status"] as const,
+  aiSettings: () => ["ai", "settings"] as const,
+  aiInsights: (caseIds: string[]) => ["ai", "insights", ...caseIds] as const,
+  caseTranslations: (caseId: string) => ["ai", "translations", caseId] as const,
   directMessages: () => ["direct-messages"] as const,
   directConversations: (accountId: string) => ["direct-messages", accountId, "list"] as const,
   directConversation: (accountId: string, id: string) => ["direct-messages", accountId, "conversation", id] as const,
@@ -497,6 +516,13 @@ export function useAdministrationSettings() {
   })
 }
 
+export function useCustomerUsage() {
+  return useQuery({
+    queryKey: [...queryKeys.administrationSettings(), "customer-usage"],
+    queryFn: () => serviceRegistry.administrationSettings.customerUsage(),
+  })
+}
+
 export function useAdministrationSettingsActions() {
   const queryClient = useQueryClient()
   const invalidate = () =>
@@ -585,6 +611,9 @@ export function useAdministrationSettingsActions() {
     mutationFn: (id: string) => serviceRegistry.administrationSettings.replayNotificationDelivery(id),
     onSuccess: invalidate,
   })
+  const testNotification = useMutation({
+    mutationFn: (id: string) => serviceRegistry.administrationSettings.testNotification(id),
+  })
 
   return {
     saveSection,
@@ -603,6 +632,7 @@ export function useAdministrationSettingsActions() {
     deactivateCustomer,
     toggleNotification,
     replayNotificationDelivery,
+    testNotification,
   }
 }
 
@@ -690,6 +720,269 @@ export function useTelegramAccount(id: string | undefined) {
   return { state, authorize, discover, disconnect, automatic }
 }
 
+export function useSlackInstallation(enabled: boolean) {
+  return useQuery({ queryKey: ["administration", "slack-installation"], queryFn: () => serviceRegistry.administrationSettings.getSlackInstallation(), enabled })
+}
+
+export function useStartSlackOAuth() {
+  return useMutation({ mutationFn: () => serviceRegistry.administrationSettings.startSlackOAuth() })
+}
+
+export function useCustomerNote(customerId?: string) {
+  return useQuery({
+    queryKey: queryKeys.customerNote(customerId ?? ""),
+    queryFn: () => serviceRegistry.customerNotes.get(customerId!),
+    enabled: Boolean(customerId),
+  })
+}
+
+export function useSaveCustomerNote(customerId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ note, version }: { note: string; version: number }) => serviceRegistry.customerNotes.update(customerId, note, version),
+    onSuccess: (saved) => client.setQueryData(queryKeys.customerNote(customerId), saved),
+    onError: () => client.invalidateQueries({ queryKey: queryKeys.customerNote(customerId) }),
+  })
+}
+
+/** Most recent Cases of one customer across every channel, newest first; the server applies visibility. */
+export function useCustomerHistory(customerId?: string) {
+  return useQuery({
+    queryKey: queryKeys.customerHistory(customerId ?? ""),
+    queryFn: async () => (await serviceRegistry.inbox.list(undefined, { customerId, statusScope: "all" }, 11)).items,
+    enabled: Boolean(customerId),
+    staleTime: 30_000,
+  })
+}
+
+export function useSavedReplies(options: { includeArchived?: boolean; enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: queryKeys.savedReplies(options.includeArchived),
+    queryFn: () => serviceRegistry.savedReplies.list(options.includeArchived),
+    enabled: options.enabled ?? true,
+    staleTime: 60_000,
+  })
+}
+
+export function useSavedReplyMutations() {
+  const client = useQueryClient()
+  const refresh = () => client.invalidateQueries({ queryKey: ["saved-replies"] })
+  const save = useMutation({
+    mutationFn: ({ id, input }: { id?: string; input: SavedReplyInput }) => id
+      ? serviceRegistry.savedReplies.update(id, input)
+      : serviceRegistry.savedReplies.create(input),
+    onSuccess: refresh,
+  })
+  const archive = useMutation({
+    mutationFn: ({ id, archived }: { id: string; archived: boolean }) => serviceRegistry.savedReplies.setArchived(id, archived),
+    onSuccess: refresh,
+  })
+  return { save, archive }
+}
+
+/** Usage counting is best-effort: a failure never blocks the reply the agent is writing. */
+export function useRecordSavedReplyUse() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => serviceRegistry.savedReplies.recordUse(id),
+    onSettled: () => client.invalidateQueries({ queryKey: ["saved-replies"] }),
+  })
+}
+
+/** DEC-ROUTING-RULES-001: routing rules for administrators. */
+export function useRoutingRules(enabled = true) {
+  return useQuery({ queryKey: queryKeys.routingRules(), queryFn: () => serviceRegistry.routing.catalog(), enabled })
+}
+
+export function useRoutingRuleMutations() {
+  const client = useQueryClient()
+  const refresh = () => client.invalidateQueries({ queryKey: queryKeys.routingRules() })
+  const save = useMutation({
+    mutationFn: ({ id, input }: { id?: string; input: RoutingRuleInput }) => id
+      ? serviceRegistry.routing.update(id, input)
+      : serviceRegistry.routing.create(input),
+    onSuccess: refresh,
+  })
+  const remove = useMutation({ mutationFn: (id: string) => serviceRegistry.routing.remove(id), onSuccess: refresh })
+  const reorder = useMutation({
+    mutationFn: (ids: string[]) => serviceRegistry.routing.reorder(ids),
+    onMutate: async (ids) => {
+      await client.cancelQueries({ queryKey: queryKeys.routingRules() })
+      const previous = client.getQueryData<RoutingCatalog>(queryKeys.routingRules())
+      if (previous) client.setQueryData<RoutingCatalog>(queryKeys.routingRules(), {
+        ...previous,
+        rules: ids.flatMap((id, position) => previous.rules.filter((rule) => rule.id === id).map((rule) => ({ ...rule, position }))),
+      })
+      return { previous }
+    },
+    onError: (_error, _ids, context) => { if (context?.previous) client.setQueryData(queryKeys.routingRules(), context.previous) },
+    onSuccess: (catalog) => client.setQueryData(queryKeys.routingRules(), catalog),
+  })
+  return { save, remove, reorder }
+}
+
+/** The signed-in person's "away until"; round-robin routing skips them until then. */
+export function useAwayStatus(accountId?: string) {
+  return useQuery({
+    queryKey: queryKeys.awayStatus(accountId ?? ""),
+    queryFn: () => serviceRegistry.routing.getAway(),
+    enabled: Boolean(accountId),
+  })
+}
+
+export function useSaveAwayStatus(accountId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (until?: string) => serviceRegistry.routing.setAway(until),
+    onSuccess: (until) => {
+      client.setQueryData(queryKeys.awayStatus(accountId), until)
+      void client.invalidateQueries({ queryKey: queryKeys.routingRules() })
+    },
+  })
+}
+
+export function usePushStatus(accountId?: string) {
+  return useQuery({
+    queryKey: queryKeys.pushStatus(accountId ?? ""),
+    queryFn: () => serviceRegistry.push.status(),
+    enabled: Boolean(accountId),
+  })
+}
+
+/** This device's push endpoint (null when it is not subscribed); the browser, not the API, knows it. */
+export function usePushDevice(accountId?: string) {
+  return useQuery({
+    queryKey: queryKeys.pushDevice(accountId ?? ""),
+    queryFn: () => deviceEndpoint(),
+    enabled: Boolean(accountId),
+  })
+}
+
+export function useSavePushPreferences(accountId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (preferences: PushPreferences) => serviceRegistry.push.savePreferences(preferences),
+    onSuccess: (preferences) => client.setQueryData<PushStatus>(queryKeys.pushStatus(accountId), (status) => status && { ...status, preferences }),
+  })
+}
+
+export function usePushDeviceToggle(accountId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: { enable: true; publicKey: string } | { enable: false }) => input.enable
+      ? enableDevicePush(serviceRegistry.push, input.publicKey)
+      : disableDevicePush(serviceRegistry.push).then(() => null),
+    onSuccess: (endpoint) => {
+      client.setQueryData(queryKeys.pushDevice(accountId), endpoint)
+      void client.invalidateQueries({ queryKey: queryKeys.pushStatus(accountId) })
+    },
+  })
+}
+
+/** DEC-AI-GEMINI-001 / DEC-TRANSLATION-001: what AI and translation can do right now; the server decides. */
+export function useAiStatus(enabled = true) {
+  return useQuery({ queryKey: queryKeys.aiStatus(), queryFn: () => serviceRegistry.ai.status(), enabled, staleTime: 60_000 })
+}
+
+export function useAiAdminSettings(enabled = true) {
+  return useQuery({ queryKey: queryKeys.aiSettings(), queryFn: () => serviceRegistry.ai.adminSettings(), enabled })
+}
+
+export function useSaveAiSettings() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: AiSettingsInput) => serviceRegistry.ai.saveSettings(input),
+    onSuccess: (settings) => {
+      client.setQueryData<AiAdminSettings>(queryKeys.aiSettings(), settings)
+      void client.invalidateQueries({ queryKey: queryKeys.aiStatus() })
+    },
+  })
+}
+
+/** Topic and urgency of the listed Cases; unclassified Cases are simply missing. */
+export function useCaseInsights(caseIds: string[], enabled: boolean) {
+  const ids = [...new Set(caseIds)].sort().slice(0, 200)
+  return useQuery({
+    queryKey: queryKeys.aiInsights(ids),
+    queryFn: () => serviceRegistry.ai.insights(ids),
+    enabled: enabled && ids.length > 0,
+    staleTime: 30_000,
+    placeholderData: (previous) => previous,
+  })
+}
+
+/** A daily-limit answer refreshes the status so every AI button shows the limit message. */
+function useAiTextMutation<T>(run: (input: T) => Promise<string>) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: run,
+    onError: () => void client.invalidateQueries({ queryKey: queryKeys.aiStatus() }),
+  })
+}
+
+export function useAiSummary(caseId: string) {
+  return useAiTextMutation<void>(() => serviceRegistry.ai.summary(caseId))
+}
+
+export function useAiReplySuggestion(caseId: string) {
+  return useAiTextMutation((draft: string) => serviceRegistry.ai.replySuggestion(caseId, draft))
+}
+
+export function useCaseTranslations(caseId: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.caseTranslations(caseId ?? ""),
+    queryFn: () => serviceRegistry.ai.caseTranslations(caseId ?? ""),
+    enabled: enabled && Boolean(caseId),
+    staleTime: 30_000,
+  })
+}
+
+export function useTranslateMessage(caseId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (messageId: string) => serviceRegistry.ai.translateMessage(messageId),
+    onSuccess: (translation) => client.setQueryData<CaseTranslations>(queryKeys.caseTranslations(caseId), (current) => current && {
+      ...current, inbound: { ...current.inbound, [translation.messageId]: translation },
+    }),
+    onError: () => void client.invalidateQueries({ queryKey: queryKeys.aiStatus() }),
+  })
+}
+
+/** The reply in the customer's language for review; asked once per text (no automatic retries — each call is billed). */
+export function useTranslationPreview(text: string, targetLanguage: string, enabled: boolean) {
+  const client = useQueryClient()
+  return useQuery({
+    queryKey: ["ai", "translation-preview", targetLanguage, text] as const,
+    queryFn: async () => {
+      try {
+        return await serviceRegistry.ai.previewTranslation(text, targetLanguage)
+      } catch (error) {
+        void client.invalidateQueries({ queryKey: queryKeys.aiStatus() })
+        throw error
+      }
+    },
+    enabled: enabled && Boolean(text.trim()),
+    retry: false,
+    staleTime: Infinity,
+    gcTime: 60_000,
+    refetchOnWindowFocus: false,
+  })
+}
+
+/** Keeps the agent's original next to a reply sent translated. Best-effort: the reply is already sent. */
+export function useRecordTranslationOrigin(caseId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ messageId, originalText, targetLanguage }: { messageId: string; originalText: string; targetLanguage: string }) =>
+      serviceRegistry.ai.recordOrigin(messageId, originalText, targetLanguage),
+    onSettled: () => client.invalidateQueries({ queryKey: queryKeys.caseTranslations(caseId) }),
+  })
+}
+
+export function useEmailProviderDetection() {
+  return useMutation({ mutationFn: (address: string) => serviceRegistry.emailMailboxes.detectProvider(address) })
+}
+
 export function useProviderSetup() {
   return useQuery({ queryKey: ["administration", "provider-setup"], queryFn: () => serviceRegistry.administrationSettings.getProviderSetup(), refetchInterval: 10000 })
 }
@@ -739,6 +1032,70 @@ export function useEmailMailbox(integrationId: string | undefined) {
     queryFn: () => serviceRegistry.emailMailboxes.get(integrationId ?? ""),
     enabled: Boolean(integrationId),
   })
+}
+
+/** DEC-WHATSAPP-CHANNEL-001: one connected WhatsApp Business number. */
+export function useWhatsAppNumber(integrationId: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.whatsAppNumber(integrationId ?? ""),
+    queryFn: () => serviceRegistry.messagingChannels.getWhatsAppNumber(integrationId ?? ""),
+    enabled: Boolean(integrationId),
+  })
+}
+
+export function useWhatsAppNumberActions() {
+  const client = useQueryClient()
+  const refresh = () => client.invalidateQueries({ queryKey: queryKeys.administrationSettings() })
+  const create = useMutation({
+    mutationFn: (input: WhatsAppNumberInput) => serviceRegistry.messagingChannels.createWhatsAppNumber(input),
+    onSuccess: (number) => {
+      client.setQueryData(queryKeys.whatsAppNumber(number.integrationId), number)
+      return refresh()
+    },
+  })
+  const update = useMutation({
+    mutationFn: ({ integrationId, input }: { integrationId: string; input: WhatsAppNumberInput }) =>
+      serviceRegistry.messagingChannels.updateWhatsAppNumber(integrationId, input),
+    onSuccess: (number) => {
+      client.setQueryData(queryKeys.whatsAppNumber(number.integrationId), number)
+      return refresh()
+    },
+  })
+  return { create, update }
+}
+
+/** DEC-DISCORD-CHANNEL-001: one connected Discord server. */
+export function useDiscordServer(integrationId: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.discordServer(integrationId ?? ""),
+    queryFn: () => serviceRegistry.messagingChannels.getDiscordServer(integrationId ?? ""),
+    enabled: Boolean(integrationId),
+  })
+}
+
+export function useDiscordServerActions() {
+  const client = useQueryClient()
+  const refresh = () => client.invalidateQueries({ queryKey: queryKeys.administrationSettings() })
+  const create = useMutation({
+    mutationFn: (input: DiscordServerInput) => serviceRegistry.messagingChannels.createDiscordServer(input),
+    onSuccess: (server) => {
+      client.setQueryData(queryKeys.discordServer(server.integrationId), server)
+      return refresh()
+    },
+  })
+  const update = useMutation({
+    mutationFn: ({ integrationId, input }: { integrationId: string; input: DiscordServerInput }) =>
+      serviceRegistry.messagingChannels.updateDiscordServer(integrationId, input),
+    onSuccess: (server) => {
+      client.setQueryData(queryKeys.discordServer(server.integrationId), server)
+      return refresh()
+    },
+  })
+  const refreshChannels = useMutation({
+    mutationFn: (integrationId: string) => serviceRegistry.messagingChannels.refreshDiscordChannels(integrationId),
+    onSuccess: () => refresh(),
+  })
+  return { create, update, refreshChannels }
 }
 
 export function useEmailMailboxActions() {

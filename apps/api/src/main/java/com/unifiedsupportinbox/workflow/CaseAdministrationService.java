@@ -158,13 +158,7 @@ class CaseAdministrationService {
         if (version == null) throw ApiProblemException.conflict("The Case changed before the ownership update.");
 
         if (action != Action.UNASSIGN) {
-            jdbc.update("""
-                    UPDATE case_ignore_votes
-                    SET active = FALSE, deactivated_at = statement_timestamp()
-                    WHERE case_id = ? AND active
-                    """, caseId);
-            snoozes.wake(caseId);
-            if (unclaimed) sla.recordClaim(caseId, java.time.Instant.now());
+            claimSideEffects(caseId, unclaimed);
         } else {
             jdbc.update("""
                     UPDATE case_sla
@@ -179,8 +173,47 @@ class CaseAdministrationService {
                     WHERE case_id = ?
                     """, caseId);
         }
-        record(actorId, caseId, action, before, status, owner, null, version, correlationId);
+        record(AuditActorType.ADMIN, actorId, caseId, action, before, status, owner, null, version, correlationId, Map.of());
         return response(caseId, status, owner, null, version);
+    }
+
+    /**
+     * DEC-ROUTING-RULES-001: a routing rule assigns a just-created Case with the same semantics as the
+     * administrative ASSIGN action (owner set, NEW to VERIFICATION, SLA claim recorded), audited as SYSTEM.
+     * Returns false without changing anything when the Case is no longer unclaimed or the target is not eligible.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    boolean assignByRule(UUID caseId, UUID targetUserId, UUID ruleId, String correlationId) {
+        Snapshot before = snapshot(caseId);
+        boolean unclaimed = "NEW".equals(before.status()) || "PARTIALLY_IGNORED".equals(before.status());
+        if (!unclaimed || targetUserId == null || !eligibleTarget(caseId, targetUserId)) return false;
+        Long version = jdbc.queryForObject("""
+                UPDATE cases
+                SET status = 'VERIFICATION',
+                    owner_user_id = ?,
+                    claimed_at = statement_timestamp(),
+                    waiting_until = NULL,
+                    updated_at = statement_timestamp(),
+                    last_activity_at = statement_timestamp(),
+                    version = version + 1
+                WHERE id = ? AND version = ? AND owner_user_id IS NULL
+                RETURNING version
+                """, Long.class, targetUserId, caseId, before.version());
+        if (version == null) return false;
+        claimSideEffects(caseId, true);
+        record(AuditActorType.SYSTEM, null, caseId, Action.ASSIGN, before, "VERIFICATION", targetUserId, null, version,
+                correlationId, Map.of("assignmentRuleId", ruleId.toString()));
+        return true;
+    }
+
+    private void claimSideEffects(UUID caseId, boolean unclaimed) {
+        jdbc.update("""
+                UPDATE case_ignore_votes
+                SET active = FALSE, deactivated_at = statement_timestamp()
+                WHERE case_id = ? AND active
+                """, caseId);
+        snoozes.wake(caseId);
+        if (unclaimed) sla.recordClaim(caseId, java.time.Instant.now());
     }
 
     private IdempotencyResponse executeForceResolve(
@@ -208,11 +241,13 @@ class CaseAdministrationService {
         if (version == null) throw ApiProblemException.conflict("The Case changed before it could be force-resolved.");
         responseCycles.close(caseId);
         snoozes.wake(caseId);
-        record(actorId, caseId, Action.FORCE_RESOLVE, before, "RESOLVED", before.ownerId(), category, version, correlationId);
+        record(AuditActorType.ADMIN, actorId, caseId, Action.FORCE_RESOLVE, before, "RESOLVED", before.ownerId(), category, version,
+                correlationId, Map.of());
         return response(caseId, "RESOLVED", before.ownerId(), category, version);
     }
 
     private void record(
+            AuditActorType actorType,
             UUID actorId,
             UUID caseId,
             Action action,
@@ -221,8 +256,9 @@ class CaseAdministrationService {
             UUID owner,
             CaseResolutionCategory category,
             long version,
-            String correlationId) {
-        Map<String, Object> metadata = new LinkedHashMap<>();
+            String correlationId,
+            Map<String, Object> extra) {
+        Map<String, Object> metadata = new LinkedHashMap<>(extra);
         metadata.put("action", action.name());
         metadata.put("previousStatus", before.status());
         metadata.put("status", status);
@@ -230,7 +266,7 @@ class CaseAdministrationService {
         if (before.ownerId() != null) metadata.put("previousOwnerUserId", before.ownerId().toString());
         if (owner != null) metadata.put("ownerUserId", owner.toString());
         if (category != null) metadata.put("resolutionCategory", category.name());
-        audit.append(AuditActorType.ADMIN, actorId, "CASE_" + action.name(), "CASE", caseId, caseId, Map.copyOf(metadata));
+        audit.append(actorType, actorId, "CASE_" + action.name(), "CASE", caseId, caseId, Map.copyOf(metadata));
         outbox.append("case.updated", "case", caseId, payload(caseId, status, owner, category, version), correlationId);
     }
 
@@ -246,6 +282,12 @@ class CaseAdministrationService {
 
     private void requireEligibleTarget(UUID caseId, UUID targetUserId) {
         if (targetUserId == null) throw ApiProblemException.validationFailed("targetUserId is required.");
+        if (!eligibleTarget(caseId, targetUserId)) {
+            throw ApiProblemException.conflict("Assignment target is not eligible for this Case.");
+        }
+    }
+
+    private boolean eligibleTarget(UUID caseId, UUID targetUserId) {
         Integer count = jdbc.queryForObject("""
                 SELECT count(*) FROM users u
                 WHERE u.id = ? AND u.active = TRUE
@@ -257,9 +299,7 @@ class CaseAdministrationService {
                       WHERE v.case_id = ? AND v.user_id = u.id
                   )
                 """, Integer.class, targetUserId, caseId);
-        if (count == null || count != 1) {
-            throw ApiProblemException.conflict("Assignment target is not eligible for this Case.");
-        }
+        return count != null && count == 1;
     }
 
     private void requireCase(UUID caseId) {

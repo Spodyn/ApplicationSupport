@@ -272,6 +272,15 @@ export interface IntegrationResyncView {
   }>
 }
 
+/** Generated Slack app manifest and OAuth readiness; contains only public URLs and scopes. */
+export interface SlackInstallation {
+  manifest: string
+  createAppUrl: string
+  redirectUrl: string
+  eventsUrl: string
+  /** True when the server holds the client ID and client secret needed for "Add to Slack". */
+  oauthReady: boolean
+}
 export interface ProviderRuntimeSetup {
   platform: "slack" | "teams"
   callbackUrl: string

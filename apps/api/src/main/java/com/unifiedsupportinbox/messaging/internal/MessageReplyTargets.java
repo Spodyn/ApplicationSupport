@@ -29,6 +29,8 @@ final class MessageReplyTargets {
                         AND h.metadata_json->>'teamsContextType' IN ('standardChannel', 'groupChat')
                     WHEN 'TELEGRAM' THEN i.workspace_external_id = :telegramWorkspace
                         AND m.external_message_id ~ '^[1-9][0-9]{0,15}$'
+                    WHEN 'WHATSAPP' THEN m.external_message_id LIKE 'wamid.%'
+                    WHEN 'DISCORD' THEN m.external_message_id ~ '^[0-9]{17,20}$'
                     ELSE FALSE
                   END
             """;

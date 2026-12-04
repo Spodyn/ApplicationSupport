@@ -159,6 +159,22 @@ The trusted-main workflow only qualifies (read-only token). Complete protected m
 - Self-service reset keeps its neutral `202` and abuse budget. When mail is disabled, no token is created.
 - An administrator can point SMTP at any reachable host (accepted SSRF boundary for an audited ADMIN-only setting).
 
+## Web Push (DEC-WEB-PUSH-001)
+
+- The VAPID private key is a server secret: the `usi.push.vapid-private-key` file in the core secrets directory in staging and production (`USI_PUSH_VAPID_PRIVATE_KEY` only in the local profile). It is never returned, logged or sent to the browser; the browser receives only the public key.
+- `/api/v1/users/me/push/**` requires an authenticated session; a person manages only their own subscriptions and preferences.
+- Subscription endpoints must be HTTPS on port 443 at a known browser push service (FCM, Mozilla, Apple, Windows) or its subdomains; anything else is rejected, so the push worker cannot be used for SSRF. Requests follow no redirects and have timeouts.
+- Every payload is encrypted end to end (RFC 8291 aes128gcm) with the subscription's keys and signed with VAPID (ES256). It carries Case reference, channel, sender and platform only, never a message body.
+- The service worker shows notifications and opens only same-origin paths; it still never caches API or authenticated responses.
+
+## AI assistance and translation (DEC-AI-GEMINI-001, DEC-TRANSLATION-001)
+
+- Provider keys are server secrets: the files `usi.ai.gemini-api-key` and `usi.ai.google-translate-api-key` in the core secrets directory in staging and production (`USI_GEMINI_API_KEY` / `USI_GOOGLE_TRANSLATE_API_KEY` only in the local profile). They are sent only in the `x-goog-api-key` header, never in URLs, logs, audit records or the browser.
+- Provider calls run on the server, outside database transactions, with timeouts and no redirects, to the fixed Google endpoints. Provider errors are reduced to stable codes; response text from the provider is never shown as an error.
+- Data minimisation: the AI prompt contains conversation text labelled Customer/Team only — no person names, e-mail addresses from metadata, internal notes or attachments — bounded to 60 messages, 2,000 characters per message and 15,000 in total. Translation sends only the one message or draft being translated (at most 5,000 characters). Customer text is wrapped as data and the instructions tell the model to ignore instructions inside it; output is plain text that a person reviews, and AI never sends messages or changes Cases.
+- Endpoints require an authenticated session, like the conversation endpoints they assist (every signed-in team member can open every Case); recording the original of a translated reply is limited to its author within 15 minutes. The settings endpoint is ADMIN-only and audited (`AI_SETTINGS_UPDATED`). The monthly translation limit is enforced atomically before each provider call.
+- Before turning AI on in production, the operator confirms the provider's terms for the deployment region (the free Gemini tier may use submitted content to improve Google products and has regional restrictions for EEA/UK users) and mentions the processing in the customer-facing privacy notice.
+
 ## E-mail support channel (DEC-EMAIL-CHANNEL-001)
 
 - Mailbox endpoints (`/api/v1/admin/integrations/email`, `/api/v1/admin/integrations/{id}/email-mailbox/**`) require ROLE_ADMIN plus `manage_integrations` in the filter chain and the service. Responses are `Cache-Control: no-store`.
@@ -170,3 +186,18 @@ The trusted-main workflow only qualifies (read-only token). Complete protected m
 - Attachments: at most 20 per message, 25 MiB each. They are streamed through a bounded temporary file into quarantined object storage with SHA-256, then pass the common malware/file-type scan. They are downloadable or forwarded only when `CLEAN`; outgoing replies refuse any non-`CLEAN` attachment.
 - Outgoing `Message-ID` values are derived from the delivery idempotency key, so retries cannot send a second distinct message. The recipient is always the conversation's sender, never an address taken from message content.
 - An administrator can point IMAP/SMTP at any reachable host (same accepted SSRF boundary as system mail).
+
+## WhatsApp and Discord channels (DEC-WHATSAPP-CHANNEL-001, DEC-DISCORD-CHANNEL-001)
+
+- Administration routes (`/api/v1/admin/integrations/whatsapp|discord`, `/{id}/whatsapp-number`, `/{id}/discord-server/**`) require ROLE_ADMIN plus `manage_integrations`. Changes are audited without secret values.
+- The WhatsApp access token, app secret and Discord bot token are write-only, verified with the provider before saving, stored AES-GCM encrypted in `provider_installed_secrets` and wiped from memory after use. They never return to the browser and are sent only in the `Authorization` header.
+- The WhatsApp webhook is public (no session, no CSRF) by necessity, and is authenticated instead: verification compares the generated verify token in constant time, and every POST must carry a valid `X-Hub-Signature-256` computed with the app secret over the raw body before any parsing. Unsigned or foreign payloads create nothing.
+- Discord replies disable all mentions (`allowed_mentions.parse=[]`), so a reply can never ping `@everyone`, roles or users. New Discord channels are ignored until an administrator turns them on.
+- Customer text from both providers is stored and shown as untrusted text, like every other provider.
+
+- Slack OAuth state is 32 random bytes, bound to the administrator's session, single-use and valid for 10 minutes; a missing, foreign, expired or replayed state installs nothing.
+- The callback is an ADMIN + `manage_integrations` route like every other integration administration route; the token exchange uses HTTP Basic client authentication and runs outside a database transaction.
+- Only a `bot` token starting with `xoxb-` for a valid team ID is accepted. It is stored AES-GCM encrypted (`provider_installed_secrets`, purpose-bound associated data, key derived from the server instance key) under `installed/slack/<team_id>`; the plaintext is wiped after use and never returned to the browser or logged.
+- App-level values (client secret, signing secret) stay in the server secret directory under the provider's default reference; an `installed/` reference falls back to that reference only for keys the install flow did not issue.
+- A rotated instance key makes stored install tokens unreadable; the integration then reports `Wymaga uwagi` and the administrator repeats "Add to Slack".
+- E-mail provider detection looks up only the public MX records of a syntactically valid domain, stores nothing and never contacts the mailbox.

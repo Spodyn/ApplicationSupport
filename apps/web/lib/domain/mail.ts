@@ -45,18 +45,21 @@ export type MailRecipient =
   | { type: "case_owner" }
   | { type: "address"; value: string }
 
+/** E-mail rules add the Monday summary (DEC-WEEKLY-REPORT-001) to the alert events chat destinations share. */
+export type MailEventType = NotificationType | "weekly_report"
+
 export interface MailNotificationRule {
   id?: string
   name: string
   enabled: boolean
-  types: NotificationType[]
+  types: MailEventType[]
   recipients: MailRecipient[]
 }
 
 export interface MailDelivery {
   id: string
   category: "account" | "notification"
-  template: "password_reset" | "invitation" | "notification"
+  template: "password_reset" | "invitation" | "notification" | "weekly_report"
   recipient: string
   status: "pending" | "sending" | "sent" | "failed" | "expired"
   attempts: number
@@ -85,3 +88,11 @@ export const mailPresets: MailPreset[] = [
   { id: "custom", label: "Inny serwer SMTP", host: "", port: 587, security: "starttls",
     hint: "Dowolny serwer SMTP z TLS. Połączenie bez szyfrowania jest dozwolone tylko bez logowania (np. wewnętrzny przekaźnik)." },
 ]
+
+/**
+ * DEC-WEEKLY-REPORT-001: the weekly summary belongs to no single Case, so "Case owner" selects nobody for it. True when
+ * a rule asks for the report but would send it to no one.
+ */
+export function weeklyReportReachesNobody(rule: Pick<MailNotificationRule, "types" | "recipients">) {
+  return rule.types.includes("weekly_report") && rule.recipients.length > 0 && rule.recipients.every((recipient) => recipient.type === "case_owner")
+}

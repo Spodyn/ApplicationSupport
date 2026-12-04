@@ -8,6 +8,12 @@ import { apiInboxPreferencesRepository } from "./api/inbox-preferences-adapter"
 import { apiAppearanceRepository } from "./api/appearance-adapter"
 import { apiMailRepository } from "./api/mail-adapter"
 import { apiEmailMailboxRepository } from "./api/email-mailbox-adapter"
+import { apiSavedReplyRepository } from "./api/saved-replies-adapter"
+import { apiCustomerNoteRepository } from "./api/customer-note-adapter"
+import { apiRoutingRepository } from "./api/routing-adapter"
+import { apiPushRepository } from "./api/push-adapter"
+import { apiAiRepository } from "./api/ai-adapter"
+import { apiMessagingChannelRepository } from "./api/messaging-channels-adapter"
 
 /**
  * Jedyny punkt wiążący interfejsy usług z implementacją danych.
@@ -25,4 +31,10 @@ export const serviceRegistry = {
   analytics: apiAnalyticsRepository,
   mail: apiMailRepository,
   emailMailboxes: apiEmailMailboxRepository,
+  savedReplies: apiSavedReplyRepository,
+  customerNotes: apiCustomerNoteRepository,
+  routing: apiRoutingRepository,
+  push: apiPushRepository,
+  ai: apiAiRepository,
+  messagingChannels: apiMessagingChannelRepository,
 }

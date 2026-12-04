@@ -28,6 +28,8 @@ class BootstrapSecurityConfiguration {
     private static final String SLACK_EVENTS_PATH = "/api/v1/providers/slack/events";
     private static final String TELEGRAM_CALLBACK_PATH = "/api/v1/provider-callbacks/telegram";
     private static final String TEAMS_CALLBACK_PATH = "/api/v1/provider-callbacks/teams";
+    /** DEC-WHATSAPP-CHANNEL-001: Meta verifies with GET and signs every POST with the app secret (X-Hub-Signature-256). */
+    private static final String WHATSAPP_CALLBACK_PATH = "/api/v1/provider-callbacks/whatsapp/*";
 
     @Bean
     SecurityContextRepository securityContextRepository() {
@@ -67,7 +69,7 @@ class BootstrapSecurityConfiguration {
                         .requireExplicitSave(true))
                 .csrf(csrf -> {
                     csrf.spa();
-                    csrf.ignoringRequestMatchers(SLACK_EVENTS_PATH, TELEGRAM_CALLBACK_PATH, TEAMS_CALLBACK_PATH);
+                    csrf.ignoringRequestMatchers(SLACK_EVENTS_PATH, TELEGRAM_CALLBACK_PATH, TEAMS_CALLBACK_PATH, WHATSAPP_CALLBACK_PATH);
                 })
                 .cors(cors -> cors.disable())
                 .headers(headers -> headers
@@ -95,6 +97,8 @@ class BootstrapSecurityConfiguration {
                         .requestMatchers(HttpMethod.POST, SLACK_EVENTS_PATH).permitAll()
                         .requestMatchers(HttpMethod.POST, TELEGRAM_CALLBACK_PATH).permitAll()
                         .requestMatchers(HttpMethod.POST, TEAMS_CALLBACK_PATH).permitAll()
+                        .requestMatchers(HttpMethod.GET, WHATSAPP_CALLBACK_PATH).permitAll()
+                        .requestMatchers(HttpMethod.POST, WHATSAPP_CALLBACK_PATH).permitAll()
                         .requestMatchers(
                                 "/api/v1/auth/logout",
                                 "/api/v1/auth/me").authenticated()
@@ -149,6 +153,7 @@ class BootstrapSecurityConfiguration {
                                 .hasAuthority(PermissionCatalog.MANAGE_USERS)
                         .requestMatchers(HttpMethod.GET, "/api/v1/admin/users").hasRole("ADMIN")
                         .requestMatchers("/api/v1/admin/customers/**").hasRole("ADMIN")
+                        .requestMatchers("/api/v1/admin/assignment-rules", "/api/v1/admin/assignment-rules/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/admin/integrations/**", "/api/v1/admin/channels/**", "/api/v1/admin/teams-conversation-settings")
                                 .access(AuthorizationManagers.allOf(
                                         AuthorityAuthorizationManager.hasRole("ADMIN"),
@@ -167,7 +172,23 @@ class BootstrapSecurityConfiguration {
                         .requestMatchers(HttpMethod.PUT, "/api/v1/users/me/inbox-preferences").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/users/me/appearance-preferences").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/v1/users/me/appearance-preferences").authenticated()
+                        // DEC-ROUTING-RULES-001: personal "away until" read by round-robin routing.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/users/me/away").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/users/me/away").authenticated()
+                        // DEC-WEB-PUSH-001: each person manages their own browser subscriptions and preferences.
+                        .requestMatchers("/api/v1/users/me/push", "/api/v1/users/me/push/**").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/v1/messages/*/mutations", "/api/v1/messages/*/mutations/*/retry").authenticated()
+                        // DEC-SAVED-REPLIES-001: personal replies for everyone; the service restricts TEAM writes to ADMIN.
+                        .requestMatchers("/api/v1/saved-replies", "/api/v1/saved-replies/**").authenticated()
+                        // DEC-AI-GEMINI-001 / DEC-TRANSLATION-001: settings for administrators, on-click help for everyone.
+                        .requestMatchers("/api/v1/admin/ai/settings").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/ai/status", "/api/v1/cases/ai-insights",
+                                "/api/v1/cases/*/translations").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/cases/*/ai/summary", "/api/v1/cases/*/ai/reply-suggestion",
+                                "/api/v1/messages/*/translation", "/api/v1/messages/*/translation-origin",
+                                "/api/v1/translations/preview").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/customers/*/note").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/customers/*/note").authenticated()
                         .anyRequest().denyAll())
                 .logout(logout -> logout
                         .logoutUrl("/api/v1/auth/logout")

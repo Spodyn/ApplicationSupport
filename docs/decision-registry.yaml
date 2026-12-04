@@ -446,7 +446,7 @@ decisions:
       composer_enter_sends_shift_enter_newline: true
       ime_and_duplicate_send_protection: true
       sla_shortcut_arrow: false
-      inbox_customer_channel_filter_controls: false
+      inbox_customer_channel_filter_controls: false  # superseded 2026-12-04 by DEC-SCREEN-REVIEW-P2-001 (customer and channel filters in the filter panel)
       wrap_long_conversation_messages: true
       accessible_button_interaction_feedback: true
 
@@ -676,6 +676,85 @@ decisions:
     source: [OWNER_REQUEST_2026_12_03_EMAIL_CHANNEL]
     rule: E-mail is a fourth support provider (EMAIL). ADMIN connects an IMAP/SMTP mailbox with a write-only AES-GCM password over SSL/TLS or mandatory STARTTLS; OAuth for Microsoft 365/Google is a later phase. Only mail received after connecting is read, read-only without marking it as read. A new e-mail opens a new Case and a reply (In-Reply-To/References) joins its thread's Case under the frozen grouping rules; each sender address is a channel assigned to a mailbox default customer until remapped. Automatic replies, bounces and the mailbox's own copies create no Case. Agent replies are threaded, idempotent plain-text SMTP from the mailbox. Attachments are size-limited, stored in quarantine and served or forwarded only after a CLEAN scan. Workflow, statuses, roles, permissions and SLA definitions are unchanged.
     canonical_docs: [EMAIL_CHANNEL.md, PRODUCT_CONTRACT.md, INTEGRATIONS.md, SECURITY.md]
+
+  - id: DEC-ONBOARDING-WIZARD-001
+    status: owner-approved
+    date: '2026-12-04'
+    source: [OWNER_ROADMAP_2026_12_DECISIONS]
+    rule: Settings has one "Dodaj kanał komunikacji" entry point with a provider choice and a short provider path. Slack is installed from a generated app manifest (public URLs and the reviewed bot scopes only) and "Add to Slack" OAuth; the OAuth state is single-use, session-bound and expires after 10 minutes, the token exchange runs outside any database transaction, and the issued bot token is stored AES-GCM encrypted under installed/slack/<team_id> while client and signing secrets stay in the server secret directory. Teams gets Azure Bot instructions, an optional az script, the generated installation package and an admin consent link. Telegram shows a privacy reminder before account credentials. E-mail suggests presets from the address domain (well-known domains, otherwise public MX records) with app-password instructions. Every card offers a connection test and a summary status Działa / Wymaga uwagi / Wyłączona. Roles, permissions, provider scope, workflow and SLA definitions are unchanged.
+    canonical_docs: [PROVIDER_ONBOARDING.md, INTEGRATIONS.md, SECURITY.md, SLACK_DEVELOPMENT.md]
+
+  - id: DEC-SAVED-REPLIES-001
+    status: owner-approved
+    date: '2026-12-04'
+    source: [OWNER_ROADMAP_2026_12_DECISIONS]
+    rule: Saved replies live in their own backend module. Every authenticated user creates, edits and archives PERSONAL replies visible only to them; TEAM replies are visible to every user and written only by the ADMIN role, with audit entries that never contain the body. Replies are archived, never hard-deleted; an optional shortcut is unique among active replies of one scope and owner. The composer inserts a reply from "/" or the Templates button, fills {{klient}}, {{osoba}}, {{agent}}, {{kanał}}, {{numer_sprawy}} and {{godziny_pracy}} from the Case and the active business-hours schedule, keeps any unknown value as a visible placeholder and blocks sending until it is filled. One canonical format (**bold**, "- " lists, [text](url) links) is sent as Slack mrkdwn or Teams markdown and as plain text to Telegram and e-mail. Usage count and last use are recorded. A starter set of eight editable Polish team templates ships with the migration. Roles, permissions, workflow and SLA are unchanged.
+    canonical_docs: [PRODUCT_CONTRACT.md, ARCHITECTURE.md]
+
+  - id: DEC-CUSTOMER-HISTORY-001
+    status: owner-approved
+    date: '2026-12-04'
+    source: [OWNER_ROADMAP_2026_12_DECISIONS]
+    rule: The Case details panel shows "Poprzednie zgłoszenia tego klienta" — the customer's other Cases from every channel with channel, date, status and the first line, each opening its Case — read through the existing server-filtered case list and its visibility rules. Each customer has one team note of up to 2000 characters. Like internal Case notes (DEC-NOTE-ANY-VIEWER-001), every authenticated user may read and edit it; edits use an optimistic version, record who changed it and when, and are audited without the note text. This is context, not a CRM; roles, permissions and workflow are unchanged.
+    canonical_docs: [PRODUCT_CONTRACT.md]
+
+  - id: DEC-SHORTCUTS-001
+    status: owner-approved
+    date: '2026-12-04'
+    source: [OWNER_ROADMAP_2026_12_DECISIONS]
+    rule: The Cases screen has keyboard shortcuts J/K (next/previous Case in the list), R (reply), I (internal note), E (resolve) and ? (cheat sheet); N keeps opening notifications. They never fire while typing in a field, a dialog or with a modifier key, and only run actions the server already offers for the Case. After resolving, the next non-terminal Case in the current list opens. Roles, permissions and workflow are unchanged.
+    canonical_docs: [PRODUCT_CONTRACT.md]
+
+  - id: DEC-SCREEN-REVIEW-P2-001
+    status: owner-approved
+    date: '2026-12-04'
+    source: [OWNER_ROADMAP_2026_12_DECISIONS]
+    supersedes: [DEC-UX-PRESENTATION-001.inbox_customer_channel_filter_controls]
+    rule: Screen-review P2 fixes. Sign-in language follows the browser before an account choice exists and is remembered per account. FRT/NRT read "Pierwsza/Kolejna odpowiedź za/spóźniona o". One vocabulary (sprawa, rozmowa). The inbox can sort by nearest SLA deadline (sort=SLA_DUE, a separate cursor scope) and filter by customer and channel; quick views are not repeated in the filter panel. The conversation header wraps instead of truncating, the reference is a copy button, the ignore button reads "Zgłoś do zignorowania (n z m)" with an explanation, the composer grows with its text and Ctrl+Enter sending is an optional per-user preference (Enter stays the default). Administrators get two separate actions, reassignment and force resolve. Case details state SLA breaches in one plain sentence. Statistics open on an overview with four numbers and use the inbox status names. Notifications holds channel targets and e-mail rules together; the SMTP tab is "Poczta systemowa". Notification targets are picked from discovered channels and can receive a synthetic test alert (no Case data, provider call outside a transaction, audited). Channels have search, platform and state filters and bulk monitoring for every platform. Customers show active channel and open Case counts. Business hours offer every IANA time zone, one-click Polish public holidays, date-range exceptions (up to 31 days) and copying Monday to weekdays. The out-of-office editor uses Polish variable names inserted at the cursor and an optional English version sent after the Polish one in the same message (next_opening_date_en renders the English date). SLA fields take min/godz./dni units and are grouped into customer deadlines and team reminders. Empty tables say what to do next. Roles, permissions, workflow statuses and SLA calculation are unchanged. Items 26 (team chat and @mentions) and 37 (channels without a customer) remain owner decisions.
+    canonical_docs: [PRODUCT_CONTRACT.md]
+
+  - id: DEC-ROUTING-RULES-001
+    status: owner-approved
+    date: '2026-12-04'
+    source: [OWNER_ROADMAP_2026_12_DECISIONS]
+    rule: Administrators define ordered routing rules (Settings → Reguły). A rule matches a new Case when ANY of its conditions match - channel, customer, or a phrase in the first customer message (case-insensitive); a rule without conditions matches every new Case. The backend evaluates enabled rules in order when intake creates a Case; the first matching rule with an available target assigns it with the existing ASSIGN semantics (owner set, NEW to VERIFICATION, SLA claim recorded, audited as SYSTEM with the rule id). A target is one person or a group served round-robin; round-robin and single-person rules skip people who are inactive or away (each person sets a personal "away until", at most a year ahead). When no rule applies the Case stays NEW. Rules never set any other status, never re-route follow-up messages and never change roles or permissions. Rule changes are ADMIN-only and audited. A rule may also list AI Case topics (DEC-AI-GEMINI-001); that condition is checked once background classification has chosen a topic, and only while the Case is still NEW and unowned.
+    canonical_docs: [PRODUCT_CONTRACT.md]
+  - id: DEC-WEB-PUSH-001
+    status: owner-approved
+    date: '2026-12-04'
+    source: [OWNER_ROADMAP_2026_12_DECISIONS]
+    rule: Users can turn on Web Push notifications per device in Preferencje skrzynki and choose the kinds they receive - a new unclaimed Case, a Case assigned to them by someone else, a customer reply in their Case, and an approaching SLA deadline. The server holds the VAPID keys (environment secrets), encrypts every push (RFC 8291 aes128gcm) and sends only to an allowlist of browser push services over HTTPS. A notification carries metadata only (Case reference, channel, sender, provider) and opens the Case inside the application; never a message body. Deliveries are durable, deduplicated and retried; gone subscriptions are removed. Push is off until VAPID keys are configured. The service worker never caches API responses. On iPhone/iPad the app must be added to the home screen first.
+    canonical_docs: [PRODUCT_CONTRACT.md, SECURITY.md, OPERATIONS.md]
+  - id: DEC-WEEKLY-REPORT-001
+    status: owner-approved
+    date: '2026-12-04'
+    source: [OWNER_ROADMAP_2026_12_DECISIONS]
+    rule: An e-mail rule may select the weekly_report event. On Monday from 08:00 in the business-hours time zone the system mail sends each of its recipients (administrators and fixed addresses; Case owner does not apply) one summary of the previous ISO week - new, resolved and open Cases, median first response, first-response SLA met, the busiest channels and the oldest open Cases. It is sent once per ISO week and carries figures, channel names and Case references only, never conversation text.
+    canonical_docs: [PRODUCT_CONTRACT.md, OPERATIONS.md]
+  - id: DEC-AI-GEMINI-001
+    status: owner-approved
+    date: '2026-12-04'
+    source: [OWNER_ROADMAP_2026_12_DECISIONS]
+    rule: Optional AI assistance, off by default. An administrator turns it on in Settings → AI i tłumaczenie; it works only when the server has a provider key (free Gemini tier by default, provider replaceable behind one server interface, a deterministic fake in CI). All provider calls run on the server outside database transactions; the browser never sees a key. Features - a conversation summary on request, a reply suggestion that fills the draft for the agent to edit and send (AI never sends), and background classification of new Cases into one topic from the administrator's list plus an urgency flag shown as "Pilne". The provider receives conversation text labelled only Customer/Team, without names, internal notes or attachments, and bounded in length. When the provider's daily free limit is used up the UI says "Limit AI na dziś wyczerpany" and AI buttons stay inactive until it renews. Routing rules may match an AI topic. AI never changes workflow status, ownership other than through routing rules, roles, permissions or SLA.
+    canonical_docs: [PRODUCT_CONTRACT.md, SECURITY.md, OPERATIONS.md]
+  - id: DEC-TRANSLATION-001
+    status: owner-approved
+    date: '2026-12-04'
+    source: [OWNER_ROADMAP_2026_12_DECISIONS]
+    rule: Optional translation, off by default, through Google Cloud Translation on the server. The language of customer messages is detected locally (no provider call); a message in another language than the organisation's shows its language and a "Przetłumacz" button, and translation happens only on click. Translations are stored and reused, so reopening costs nothing. An agent may send a reply in the customer's language - "Wyślij po …" shows the translation for review and editing, sends only the translated text and keeps the agent's original next to the sent message in history. Characters sent to the provider are counted per calendar month against an administrator-set limit; the settings warn at 80% and translation is blocked when the limit is reached.
+    canonical_docs: [PRODUCT_CONTRACT.md, SECURITY.md, OPERATIONS.md]
+  - id: DEC-WHATSAPP-CHANNEL-001
+    status: owner-approved
+    date: '2026-12-04'
+    source: [OWNER_ROADMAP_2026_12_DECISIONS]
+    rule: 'WhatsApp Business (Meta Cloud API) is a support provider (WHATSAPP). An ADMIN with manage_integrations connects a number with a Phone number ID, a system-user access token and the app secret; the token is verified against the Graph API before saving and both secrets are write-only and encrypted. Each number has its own webhook URL and generated verify token; every webhook must carry a valid X-Hub-Signature-256 HMAC. Each customer phone number is a channel mapped to the number''s default customer, with one active Case per contact (WHATSAPP_CONTACT). Replies are plain text up to 4096 characters, without attachments, and only within 24 hours of the customer''s last message: outside the window the server withholds REPLY, rejects sending and the composer says "Okno odpowiedzi zamknięte, możesz odpisać, gdy klient napisze ponownie". Message templates are not used. Incoming media are recorded as a text placeholder, not imported.'
+    canonical_docs: [PRODUCT_CONTRACT.md, INTEGRATIONS.md, SECURITY.md, OPERATIONS.md]
+  - id: DEC-DISCORD-CHANNEL-001
+    status: owner-approved
+    date: '2026-12-04'
+    source: [OWNER_ROADMAP_2026_12_DECISIONS]
+    rule: 'Discord is a support provider (DISCORD) through the organisation''s own bot. An ADMIN with manage_integrations connects a server with the Application ID, Server ID and bot token (verified against the server, write-only and encrypted) and invites the bot with the minimal permissions. The bot reads text channels through the Gateway with the Message Content intent; discovered channels start ignored and need a customer mapping before they create Cases. A message posted directly in a channel opens a Case; replies to it and messages in its thread join that Case (DISCORD_ROOT_THREAD). Agent replies go into the thread, or answer the first message, as plain text up to 2000 characters with mentions disabled and an idempotent nonce; attachments are not imported or sent. Direct messages are out of scope.'
+    canonical_docs: [PRODUCT_CONTRACT.md, INTEGRATIONS.md, SECURITY.md, OPERATIONS.md]
 
 technical_resolutions:
   - id: TECH-TEAMS-SELECTED-FILES-001

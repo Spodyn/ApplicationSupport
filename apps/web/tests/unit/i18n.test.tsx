@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from "node:fs"
 import path from "node:path"
 import ts from "typescript"
 import { browserLanguage, createI18n, language, resources, translate } from "@/lib/i18n/catalog"
-import { LanguageProvider, LanguageScope, LanguageSelector, useT } from "@/lib/i18n/provider"
+import { LanguageProvider, LanguageScope, LanguageSelector, preferredBrowserLanguage, useT } from "@/lib/i18n/provider"
 import { formatDate, formatDuration, formatNumber, formatRelative } from "@/lib/format"
 import { ApiHttpError } from "@/lib/services/api/http-transport"
 import { userError } from "@/lib/i18n/errors"
@@ -13,29 +13,29 @@ import { inboxStatusLabels } from "@/lib/domain/inbox"
 import { deliveryStatusLabels, slaStateLabels } from "@/lib/domain/labels"
 
 afterEach(() => { localStorage.clear(); document.documentElement.lang = "en" })
-function Probe() { const t = useT(); return <><p>{t("Czaty")}</p><p>{t("Rozwiązane")}</p><LanguageSelector /></> }
+function Probe() { const t = useT(); return <><p>{t("Sprawy")}</p><p>{t("Rozwiązane")}</p><LanguageSelector /></> }
 describe("Polish and English interface catalogs", () => {
   it("switches immediately and remembers the language only for the authenticated account", () => {
     const probe = (accountId: string) => <LanguageProvider initialLanguage="en"><LanguageScope accountId={accountId}><Probe /></LanguageScope></LanguageProvider>
     const view = render(probe("account-a"))
-    expect(screen.getByText("Chats")).toBeInTheDocument()
+    expect(screen.getByText("Cases")).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText("Interface language"), { target: { value: "pl" } })
-    expect(screen.getByText("Czaty")).toBeInTheDocument()
+    expect(screen.getByText("Sprawy")).toBeInTheDocument()
     expect(screen.getByText("Rozwiązane")).toBeInTheDocument()
     expect(browserLanguage()).toBe("pl")
     view.rerender(probe("account-b"))
-    expect(screen.getByText("Chats")).toBeInTheDocument()
+    expect(screen.getByText("Cases")).toBeInTheDocument()
     expect(browserLanguage()).toBe("en")
     view.unmount()
     render(probe("account-a"))
-    expect(screen.getByText("Czaty")).toBeInTheDocument()
+    expect(screen.getByText("Sprawy")).toBeInTheDocument()
     expect(document.documentElement.lang).toBe("pl")
   })
   it("defaults to English and uses isolated language instances", () => {
     expect(language()).toBe("en")
     expect(language("de")).toBe("en")
     const english = createI18n("en"), polish = createI18n("pl")
-    expect(translate("Czaty", undefined, "en")).toBe("Chats")
+    expect(translate("Sprawy", undefined, "en")).toBe("Cases")
     expect(english.language).toBe("en")
     expect(polish.language).toBe("pl")
   })
@@ -103,5 +103,20 @@ describe("Polish and English interface catalogs", () => {
     const problem = new ApiHttpError(403, {code: "ACCESS_DENIED", status: 403, detail: "technical detail", title: "Access denied", correlationId: "test"})
     expect(userError(problem)).toBe("You do not have permission to perform this action.")
     expect(problem.message).toBe("technical detail")
+  })
+})
+
+describe("language before sign-in (screen review #14)", () => {
+  it("follows the first supported browser language and otherwise English", () => {
+    expect(preferredBrowserLanguage(["pl-PL", "en-US"])).toBe("pl")
+    expect(preferredBrowserLanguage(["de-DE", "en-GB"])).toBe("en")
+    expect(preferredBrowserLanguage(["fr"])).toBe("en")
+  })
+
+  it("does not remember a switch made before sign-in", () => {
+    localStorage.clear()
+    render(<LanguageProvider initialLanguage="en"><LanguageScope accountId={null}><LanguageSelector /></LanguageScope></LanguageProvider>)
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "pl" } })
+    expect(Object.keys(localStorage).filter((key) => key.startsWith("usi-language:"))).toEqual([])
   })
 })

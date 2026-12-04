@@ -1,6 +1,6 @@
 import { translate as t } from "@/lib/i18n/catalog"
 import type { InboxAttachment, InboxActivity, InboxCase, InboxMessage, InboxStatus } from "@/lib/domain/inbox"
-import type { User } from "@/lib/domain/shared"
+import type { Channel, User } from "@/lib/domain/shared"
 import { businessPresetDeadline } from "@/lib/domain/snooze"
 import { mockInboxCaseRecords, mockInboxMessages } from "@/mocks/inbox"
 import { mockCurrentUser } from "@/mocks/users"
@@ -40,9 +40,11 @@ export interface InboxListQuery {
   statusScope?: "all" | "active" | "terminal"
   customerId?: string
   channelId?: string
-  provider?: "slack" | "teams" | "telegram" | "email"
+  provider?: Channel
   ownerId?: string
   search?: string
+  /** DEC-SCREEN-REVIEW-P2-001 (#17): "sla_due" orders active Cases by the nearest SLA deadline. */
+  sort?: "priority" | "sla_due"
 }
 
 export interface InboxAssignee {
@@ -57,7 +59,7 @@ export interface InboxFilterOptions {
   customers: Array<{ id: string; name: string }>
   channels: Array<{ id: string; name: string }>
   owners: Array<{ id: string; name: string }>
-  providers: Array<"slack" | "teams" | "telegram" | "email">
+  providers: Channel[]
 }
 
 export interface InboxPendingAttachment extends InboxAttachment {
@@ -74,6 +76,8 @@ export interface InboxInternalNoteInput {
 export interface InboxSendInput {
   replyToMessageId?: string
   body: string
+  /** "markdown" only when a formatted saved reply was inserted for Slack or Teams; otherwise plain text. */
+  bodyFormat?: "plain" | "markdown"
   attachments?: Array<File | InboxPendingAttachment | { fileName: string; size: string }>
   simulateFailure?: boolean
   idempotencyKey?: string

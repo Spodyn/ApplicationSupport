@@ -1349,7 +1349,8 @@
         "apps/web/tests/e2e/application.spec.ts",
         "apps/web/tests/fullstack/workflows.spec.ts",
         "apps/api/src/test/java/com/unifiedsupportinbox/sla/internal/ScheduleChangeOpenCaseIntegrationTests.java",
-        "apps/api/src/test/java/com/unifiedsupportinbox/messaging/internal/MessageDeliveryWorkerIntegrationTests.java"
+        "apps/api/src/test/java/com/unifiedsupportinbox/messaging/internal/MessageDeliveryWorkerIntegrationTests.java",
+        "apps/web/tests/unit/settings-setup-and-schedule.test.tsx"
       ],
       "gap": "Some settings UI work remains in separate draft PRs",
       "sources": [
@@ -1434,6 +1435,13 @@
           "layer": "integration",
           "ci": "integration",
           "kind": "test"
+        },
+        {
+          "source": "apps/web/tests/unit/settings-setup-and-schedule.test.tsx",
+          "identifier": "apps/web/tests/unit/settings-setup-and-schedule.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
         }
       ],
       "verification": {
@@ -3448,7 +3456,7 @@
       "feature": "Admin Slack/Teams connection setup and channel discovery",
       "status": "PARTIALLY_IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "Per-instance server secrets/callbacks; selected Teams team checked before persistence; durable paginated discovery; first-message retry; mapping/monitoring preservation; protected team-only RSC package; provider setup guides and credential links in Settings",
+      "expected": "Per-instance server secrets/callbacks; selected Teams team checked before persistence; durable paginated discovery; first-message retry; mapping/monitoring preservation; protected team-only RSC package; provider setup guides and credential links in Settings; one \"Dodaj kanał komunikacji\" wizard (DEC-ONBOARDING-WIZARD-001): Slack manifest + session-bound single-use OAuth with encrypted installed token, Teams Azure Bot/az script/package/admin consent, Telegram privacy reminder, e-mail preset detection via MX, Działa/Wymaga uwagi card status",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/ConnectionOnboardingIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/TeamIdentifierTests.java",
@@ -3463,7 +3471,10 @@
         "apps/web/tests/e2e/application.spec.ts",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackDiscoveryRateLimitTests.java",
         "apps/web/tests/fullstack/workflows.spec.ts",
-        "scripts/tests/test_environment_contract.py"
+        "scripts/tests/test_environment_contract.py",
+        "apps/web/tests/unit/connect-channel-wizard.test.tsx",
+        "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackOAuthInstallationIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/provider/email/internal/EmailProviderDetectorTests.java"
       ],
       "gap": "Live staging end-to-end acceptance pending selected-team installation with the schema 1.25/tier1 package and gated deployment; automated ZIP and private/shared rejection coverage tracked in PROVIDER_ONBOARDING_VALIDATION.md",
       "sources": [
@@ -3583,6 +3594,27 @@
           "identifier": "scripts/tests/test_environment_contract.py",
           "layer": "configuration",
           "ci": "configuration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/connect-channel-wizard.test.tsx",
+          "identifier": "apps/web/tests/unit/connect-channel-wizard.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackOAuthInstallationIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackOAuthInstallationIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/email/internal/EmailProviderDetectorTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/provider/email/internal/EmailProviderDetectorTests.java",
+          "layer": "backend",
+          "ci": "backend",
           "kind": "suite"
         }
       ],
@@ -4102,6 +4134,909 @@
         "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
         "live": "NOT TESTED",
         "note": "No real mailbox provider acceptance is claimed."
+      }
+    },
+    {
+      "id": "SAVED_REPLIES",
+      "feature": "Saved replies (personal and team templates in the reply composer)",
+      "status": "IMPLEMENTED",
+      "risk": "MEDIUM",
+      "expected": "Every user manages personal templates and reads team templates; only ADMIN writes team templates; shortcuts are unique per active scope/owner; replies are archived, never deleted; '/' or the Templates button inserts a reply with variables filled from the Case, formatted per platform (Slack mrkdwn, Teams markdown, plain text for Telegram and e-mail); unfilled variables block sending; usage count and last use are recorded",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/replies/internal/SavedReplyIntegrationTests.java",
+        "apps/web/tests/unit/saved-replies.test.tsx"
+      ],
+      "gap": "Rendering of formatted replies is verified against the outbound body format; live Slack/Teams rendering acceptance is separate",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/replies",
+        "apps/api/src/main/resources/db/migration/V71__saved_replies.sql",
+        "apps/web/lib/domain/saved-replies.ts",
+        "apps/web/components/cases/composer.tsx",
+        "apps/web/components/settings/saved-replies-panel.tsx"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "SAVED_REPLIES-POSITIVE",
+          "expected": "Team starter set visible to everyone; slash search inserts a filled, platform-formatted reply and counts its use"
+        },
+        "negative": {
+          "id": "SAVED_REPLIES-NEGATIVE",
+          "expected": "Non-admin cannot write team replies; nobody edits someone else's personal reply; duplicate active shortcut and stale version are rejected; unfilled variables block sending"
+        },
+        "boundary": {
+          "id": "SAVED_REPLIES-BOUNDARY",
+          "expected": "Archiving frees a shortcut and restoring onto a taken one conflicts; archived replies are not counted; missing variables stay visible instead of being sent empty"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/replies/internal/SavedReplyIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/replies/internal/SavedReplyIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/saved-replies.test.tsx",
+          "identifier": "apps/web/tests/unit/saved-replies.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "3a952d1527d5dfc5b0b661635a25a6cc015aef38",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "No live provider acceptance is claimed."
+      }
+    },
+    {
+      "id": "CUSTOMER_HISTORY",
+      "feature": "Customer history across channels and team customer note in the Case panel",
+      "status": "IMPLEMENTED",
+      "risk": "MEDIUM",
+      "expected": "The Case details panel lists the customer's other Cases from every channel (channel, date, status, first line) linking to each Case, using the server-filtered case list; a team-visible customer note is read and edited by any authenticated user with an optimistic version, cleared by saving it empty, shows who changed it and is audited without its text",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/customer/internal/CustomerNoteIntegrationTests.java",
+        "apps/web/tests/unit/customer-context.test.tsx"
+      ],
+      "gap": "History reuses the existing customerId list filter and its visibility rules; no separate browser end-to-end scenario",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/customer/internal/CustomerNoteService.java",
+        "apps/api/src/main/resources/db/migration/V72__customer_team_note.sql",
+        "apps/web/components/cases/customer-context.tsx"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "CUSTOMER_HISTORY-POSITIVE",
+          "expected": "Agent adds a note that colleagues see with author and time; other Cases of the customer from different channels are listed and open the Case"
+        },
+        "negative": {
+          "id": "CUSTOMER_HISTORY-NEGATIVE",
+          "expected": "Stale version, a note over 2000 characters and an unknown customer are rejected; the audit never contains the note text"
+        },
+        "boundary": {
+          "id": "CUSTOMER_HISTORY-BOUNDARY",
+          "expected": "Saving an empty note clears it; the open Case is excluded and a first Case shows an explicit empty state"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/customer/internal/CustomerNoteIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/customer/internal/CustomerNoteIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/customer-context.test.tsx",
+          "identifier": "apps/web/tests/unit/customer-context.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "3a952d1527d5dfc5b0b661635a25a6cc015aef38",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "No live provider acceptance is claimed."
+      }
+    },
+    {
+      "id": "CASE_SHORTCUTS",
+      "feature": "Keyboard shortcuts and next Case after resolve on the Cases screen",
+      "status": "IMPLEMENTED",
+      "risk": "LOW",
+      "expected": "J/K move the selection, R opens the reply, I the internal note (N keeps opening notifications), E resolves and ? opens the cheat sheet; shortcuts ignore typing targets, dialogs and modifier keys, only run server-offered actions, and resolving opens the next non-terminal Case in the list",
+      "tests": [
+        "apps/web/tests/unit/shortcuts.test.ts"
+      ],
+      "gap": "Key mapping and typing-target rules are unit tested; the end-to-end keyboard flow is not a separate browser scenario",
+      "sources": [
+        "apps/web/lib/domain/shortcuts.ts",
+        "apps/web/components/cases/cases-page.tsx",
+        "apps/web/components/cases/shortcut-cheat-sheet.tsx"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "CASE_SHORTCUTS-POSITIVE",
+          "expected": "J/K, R, N, E and ? map to their actions on the Cases screen"
+        },
+        "negative": {
+          "id": "CASE_SHORTCUTS-NEGATIVE",
+          "expected": "Keys typed in a field, inside a dialog or with Ctrl/Alt/Meta do nothing"
+        },
+        "boundary": {
+          "id": "CASE_SHORTCUTS-BOUNDARY",
+          "expected": "After resolving the last open Case no next Case is opened"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/web/tests/unit/shortcuts.test.ts",
+          "identifier": "apps/web/tests/unit/shortcuts.test.ts",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "3a952d1527d5dfc5b0b661635a25a6cc015aef38",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "No live provider acceptance is claimed."
+      }
+    },
+    {
+      "id": "SCREEN_REVIEW_P2",
+      "feature": "Screen-review P2 fixes: SLA-deadline sorting, inbox filters, admin actions, statistics overview, notifications test alert, channel and customer settings, business hours, bilingual out-of-office, SLA units",
+      "status": "IMPLEMENTED",
+      "risk": "MEDIUM",
+      "expected": "sort=SLA_DUE orders active Cases by nearest deadline with its own cursor scope; customer/channel filters and the customerId deep link narrow the inbox; reassignment and force resolve are separate dialogs; SLA breaches read as one sentence; Statistics open on a four-number overview with inbox status names; a notification destination receives a synthetic audited test alert outside any transaction and failures are reported; customers show active channel and open Case counts to administrators only; business hours offer all IANA zones, Polish holidays, date-range exceptions and copying Monday; the out-of-office editor maps Polish variables to the canonical template and renders an English date; SLA fields convert minutes, hours and days",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseListServiceIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/notification/internal/NotificationDeliveryWorkerIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/customer/internal/CustomerNoteIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/ooo/internal/OutOfOfficeRenderTests.java",
+        "apps/web/tests/unit/schedule-helpers.test.ts",
+        "apps/web/tests/unit/out-of-office.test.ts",
+        "apps/web/tests/unit/duration-units.test.ts",
+        "apps/web/tests/unit/settings-presentation.test.tsx",
+        "apps/web/tests/e2e/application.spec.ts",
+        "apps/web/tests/fullstack/workflows.spec.ts"
+      ],
+      "gap": "No production notification provider adapter exists yet, so a real test alert reports PROVIDER_UNAVAILABLE; items 26 and 37 await an owner decision; the organisation-language part of item 14 has no setting to follow",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/workflow/CaseListService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/notification/internal/NotificationTestService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/customer/internal/CustomerUsageService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/ooo/internal/OutOfOfficeService.java",
+        "apps/web/components/settings/administration-settings-page.tsx",
+        "apps/web/components/cases/conversation-panel.tsx",
+        "apps/web/app/statistics/page.tsx"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "SCREEN_REVIEW_P2-POSITIVE",
+          "expected": "Nearest-deadline sorting pages across priority buckets; a test alert reaches the fake provider without queueing a delivery; holidays and a date range become closed exceptions"
+        },
+        "negative": {
+          "id": "SCREEN_REVIEW_P2-NEGATIVE",
+          "expected": "A priority cursor is rejected for the SLA_DUE scope; non-administrators cannot read customer usage or send test alerts; unknown out-of-office variables block saving"
+        },
+        "boundary": {
+          "id": "SCREEN_REVIEW_P2-BOUNDARY",
+          "expected": "Resolved Cases sort last under SLA_DUE; a 31-day range is the longest accepted; 90 minutes stays in minutes while 120 shows as 2 hours"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseListServiceIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseListServiceIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/notification/internal/NotificationDeliveryWorkerIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/notification/internal/NotificationDeliveryWorkerIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/customer/internal/CustomerNoteIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/customer/internal/CustomerNoteIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/ooo/internal/OutOfOfficeRenderTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/ooo/internal/OutOfOfficeRenderTests.java",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/schedule-helpers.test.ts",
+          "identifier": "apps/web/tests/unit/schedule-helpers.test.ts",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/out-of-office.test.ts",
+          "identifier": "apps/web/tests/unit/out-of-office.test.ts",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/duration-units.test.ts",
+          "identifier": "apps/web/tests/unit/duration-units.test.ts",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/settings-presentation.test.tsx",
+          "identifier": "apps/web/tests/unit/settings-presentation.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "apps/web/tests/e2e/application.spec.ts",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/fullstack/workflows.spec.ts",
+          "identifier": "apps/web/tests/fullstack/workflows.spec.ts",
+          "layer": "fullstack",
+          "ci": "fullstack",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "3a952d1527d5dfc5b0b661635a25a6cc015aef38",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "No live provider acceptance is claimed."
+      }
+    },
+    {
+      "id": "ROUTING_RULES",
+      "feature": "Routing rules that assign new Cases by channel, customer or phrase, with round-robin that skips away people",
+      "status": "IMPLEMENTED",
+      "risk": "HIGH",
+      "expected": "Enabled rules are evaluated in order when intake creates a Case; any matching condition (or no condition) matches; the first rule with an available person assigns the Case with ASSIGN semantics (owner, NEW to VERIFICATION, SLA claim) audited as SYSTEM with the rule id; round-robin rotates and skips inactive or away people; an away single person falls through to the next rule; with nobody available the Case stays NEW; follow-up messages never re-route; rule administration is ADMIN-only, validated, version-checked and audited; each user sets and clears a personal away-until",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/routing/internal/AssignmentRuleRoutingIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/ModulithArchitectureTests.java",
+        "apps/web/tests/unit/routing-rules.test.ts",
+        "apps/web/tests/e2e/application.spec.ts"
+      ],
+      "gap": "The AI Case topic condition waits for the AI feature; rotation order follows the configured people order, not workload",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/routing/internal/AssignmentRuleRouter.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/routing/internal/AssignmentRuleAdminService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/workflow/CaseAdministrationService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/messaging/internal/InboundRootMessageCommandService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/identity/internal/AwayStatusController.java",
+        "apps/api/src/main/resources/db/migration/V73__assignment_rules.sql",
+        "apps/web/components/settings/routing-rules-panel.tsx",
+        "apps/web/components/settings/away-status-card.tsx",
+        "apps/web/lib/domain/routing.ts"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "ROUTING_RULES-POSITIVE",
+          "expected": "A phrase rule assigns its person with a SYSTEM audit entry and SLA claim; a channel round-robin rotates A, B, A; reordering and the away time are saved"
+        },
+        "negative": {
+          "id": "ROUTING_RULES-NEGATIVE",
+          "expected": "Non-administrators cannot change rules; a stale version, an unknown channel or two people on a single-person rule are rejected; an incomplete rule cannot be submitted in the UI"
+        },
+        "boundary": {
+          "id": "ROUTING_RULES-BOUNDARY",
+          "expected": "A rule without conditions matches everything; an away time in the past no longer counts; with every person away the Case stays NEW and unassigned"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/routing/internal/AssignmentRuleRoutingIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/routing/internal/AssignmentRuleRoutingIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/ModulithArchitectureTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/ModulithArchitectureTests.java",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/routing-rules.test.ts",
+          "identifier": "apps/web/tests/unit/routing-rules.test.ts",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "apps/web/tests/e2e/application.spec.ts",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "3a952d1527d5dfc5b0b661635a25a6cc015aef38",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "No live provider acceptance is claimed."
+      }
+    },
+    {
+      "id": "WEB_PUSH",
+      "feature": "Web Push notifications per device with per-kind choices and metadata-only encrypted payloads",
+      "status": "IMPLEMENTED",
+      "risk": "HIGH",
+      "expected": "A person subscribes a device with a known HTTPS browser push endpoint and chooses kinds (new Case, assigned, customer reply, SLA warning); new unclaimed Cases, assignments by someone else, follow-up customer replies and approaching SLA deadlines queue one deduplicated delivery per person; the worker encrypts with RFC 8291 aes128gcm and signs with VAPID, removes gone subscriptions, retries transient failures and expires after 24 hours; payloads carry metadata only and open a same-origin Case URL; push is off without VAPID keys; the service worker never caches the API",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/push/internal/PushNotificationIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/push/internal/WebPushCryptoTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/ModulithArchitectureTests.java",
+        "apps/web/tests/unit/web-push.test.ts",
+        "apps/web/tests/e2e/application.spec.ts"
+      ],
+      "gap": "Delivery to real browser push services (FCM, Mozilla, Apple) and the iPhone home-screen flow are not exercised in CI; synthetic transport only",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/push/internal/PushSubscriptionController.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/push/internal/PushEventProjector.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/push/internal/PushDeliveryWorker.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/push/internal/WebPushCrypto.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/push/internal/PushEndpointPolicy.java",
+        "apps/api/src/main/resources/db/migration/V74__web_push.sql",
+        "apps/web/components/settings/push-notifications-card.tsx",
+        "apps/web/lib/services/push-device.ts",
+        "apps/web/lib/domain/push.ts",
+        "apps/web/public/sw.js"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "WEB_PUSH-POSITIVE",
+          "expected": "A new Case reaches subscribed people as a decryptable metadata-only push; an assignment and later customer replies reach only the owner; an SLA warning is pushed once; the UI subscribes, saves kinds and unsubscribes"
+        },
+        "negative": {
+          "id": "WEB_PUSH-NEGATIVE",
+          "expected": "Non-push-service, non-HTTPS or keyless subscriptions are rejected; opted-out kinds and the acting person get nothing; a 410 removes the subscription; notifications never open another origin"
+        },
+        "boundary": {
+          "id": "WEB_PUSH-BOUNDARY",
+          "expected": "The first customer message is not a reply; a re-subscribed endpoint moves to the current person; without VAPID keys the card reports push as not configured"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/push/internal/PushNotificationIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/push/internal/PushNotificationIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/push/internal/WebPushCryptoTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/push/internal/WebPushCryptoTests.java",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/ModulithArchitectureTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/ModulithArchitectureTests.java",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/web-push.test.ts",
+          "identifier": "apps/web/tests/unit/web-push.test.ts",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "apps/web/tests/e2e/application.spec.ts",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "3a952d1527d5dfc5b0b661635a25a6cc015aef38",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "No live provider acceptance is claimed."
+      }
+    },
+    {
+      "id": "WEEKLY_REPORT",
+      "feature": "Monday weekly report e-mail selected by an e-mail rule",
+      "status": "IMPLEMENTED",
+      "risk": "MEDIUM",
+      "expected": "Rules that select weekly_report queue one e-mail per recipient (administrators and addresses; Case owner selects nobody) on Monday from 08:00 in the business-hours time zone, once per ISO week; the report covers the previous week with new, resolved and open Cases, median first response, first-response SLA met, busiest channels and oldest open Cases, in Polish or English, without conversation text; nothing is queued while system mail is disabled",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/mail/internal/WeeklyReportIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/mail/internal/SystemMailIntegrationTests.java",
+        "apps/web/tests/unit/weekly-report.test.ts"
+      ],
+      "gap": "SMTP delivery of the report uses the existing system-mail worker covered by SystemMailIntegrationTests; time-zone edge cases around DST changes are covered only by the zone-aware schedule",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/mail/internal/WeeklyReportScheduler.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/mail/internal/MailTemplates.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/mail/internal/MailDeliveryWorker.java",
+        "apps/web/components/settings/mail-settings-panel.tsx",
+        "apps/web/lib/domain/mail.ts"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "WEEKLY_REPORT-POSITIVE",
+          "expected": "Monday 08:00 queues the report for administrators and an address with last week's figures, busiest channel and oldest open Cases"
+        },
+        "negative": {
+          "id": "WEEKLY_REPORT-NEGATIVE",
+          "expected": "Sunday, Monday 07:59, a disabled system mail or a Case-owner-only rule queue nothing; conversation text never appears"
+        },
+        "boundary": {
+          "id": "WEEKLY_REPORT-BOUNDARY",
+          "expected": "A second run in the same ISO week queues nothing; SLA met counts only deadlines already due"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/mail/internal/WeeklyReportIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/mail/internal/WeeklyReportIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/mail/internal/SystemMailIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/mail/internal/SystemMailIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/weekly-report.test.ts",
+          "identifier": "apps/web/tests/unit/weekly-report.test.ts",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "3a952d1527d5dfc5b0b661635a25a6cc015aef38",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "No live provider acceptance is claimed."
+      }
+    },
+    {
+      "id": "AI_ASSIST",
+      "feature": "Optional AI assistance: conversation summary, reply suggestion, background topic and urgency, topic routing condition",
+      "status": "IMPLEMENTED",
+      "risk": "HIGH",
+      "expected": "AI is off until an administrator enables it and the server has a provider key; summary and reply suggestion run on the server and send only Customer/Team-labelled, bounded conversation text without names or internal notes; the suggestion fills the draft and never sends; new Cases are classified in the background with SKIP LOCKED leases into one administrator topic and an urgency flag, retried with backoff, and a routing rule with that topic assigns a still unowned NEW Case; a used-up daily provider limit returns RATE_LIMITED, pauses classification and the UI shows 'Limit AI na dziś wyczerpany'; settings are ADMIN-only and audited",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/ai/internal/AiAndTranslationIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/ai/internal/GeminiTextProviderTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/routing/internal/AssignmentRuleRoutingIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/ModulithArchitectureTests.java",
+        "apps/web/tests/unit/ai-assist.test.ts",
+        "apps/web/tests/unit/routing-rules.test.ts",
+        "apps/web/tests/e2e/application.spec.ts"
+      ],
+      "gap": "The live Gemini API (model behaviour, free-tier quota, regional terms) is not called in CI; a local HTTP stub and scripted providers stand in",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/AiAssistService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/AiClassificationWorker.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/ConversationText.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/GeminiTextProvider.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/AiSettingsService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/AiController.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/routing/internal/AssignmentRuleRouter.java",
+        "apps/api/src/main/resources/db/migration/V75__ai_and_translation.sql",
+        "apps/web/components/settings/ai-settings-panel.tsx",
+        "apps/web/components/cases/ai-assist.tsx",
+        "apps/web/components/cases/conversation-panel.tsx",
+        "apps/web/lib/domain/ai.ts"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "AI_ASSIST-POSITIVE",
+          "expected": "An enabled, configured AI summarises a conversation and suggests a reply into the draft; a new Case gets a topic and urgency shown as 'Pilne' and a topic rule assigns it"
+        },
+        "negative": {
+          "id": "AI_ASSIST-NEGATIVE",
+          "expected": "Disabled or keyless AI answers CONFLICT and shows no controls; non-admins cannot change settings; a topic outside the list becomes 'Inne'; an already owned Case is not re-routed"
+        },
+        "boundary": {
+          "id": "AI_ASSIST-BOUNDARY",
+          "expected": "A used-up daily limit returns RATE_LIMITED, pauses the worker and shows 'Limit AI na dziś wyczerpany'; prompts stay within 60 messages and 15,000 characters"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/ai/internal/AiAndTranslationIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/ai/internal/AiAndTranslationIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/ai/internal/GeminiTextProviderTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/ai/internal/GeminiTextProviderTests.java",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/routing/internal/AssignmentRuleRoutingIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/routing/internal/AssignmentRuleRoutingIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/ModulithArchitectureTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/ModulithArchitectureTests.java",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/ai-assist.test.ts",
+          "identifier": "apps/web/tests/unit/ai-assist.test.ts",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/routing-rules.test.ts",
+          "identifier": "apps/web/tests/unit/routing-rules.test.ts",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "apps/web/tests/e2e/application.spec.ts",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "3a952d1527d5dfc5b0b661635a25a6cc015aef38",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "No live provider acceptance is claimed."
+      }
+    },
+    {
+      "id": "TRANSLATION",
+      "feature": "On-click translation of customer messages and replies sent in the customer's language with a monthly character limit",
+      "status": "IMPLEMENTED",
+      "risk": "MEDIUM",
+      "expected": "Customer message languages are detected locally without a provider call; translation runs only on click on the server, is stored and reused; 'Wyślij po …' previews and lets the agent edit the translation, sends only the translated text and keeps the agent's original next to the sent message (author only, within 15 minutes, once); characters are reserved atomically against the monthly limit, the settings warn at 80% and translation is blocked at the limit",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/ai/internal/AiAndTranslationIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/ai/internal/LanguageDetectorTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+        "apps/web/tests/unit/ai-assist.test.ts",
+        "apps/web/tests/e2e/application.spec.ts"
+      ],
+      "gap": "The live Google Cloud Translation API is not called in CI; scripted providers stand in, and language detection is heuristic",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/TranslationService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/LanguageDetector.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/GoogleTranslationProvider.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/AiSettingsRepository.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/TranslationController.java",
+        "apps/web/components/cases/ai-assist.tsx",
+        "apps/web/components/cases/message-timeline.tsx",
+        "apps/web/lib/domain/ai.ts"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "TRANSLATION-POSITIVE",
+          "expected": "An English customer message shows 'angielski · Przetłumacz' and its stored translation after the click; a reply sent in English keeps the Polish original in history"
+        },
+        "negative": {
+          "id": "TRANSLATION-NEGATIVE",
+          "expected": "Disabled translation answers CONFLICT; only customer messages can be translated; another person cannot record the original of someone's reply"
+        },
+        "boundary": {
+          "id": "TRANSLATION-BOUNDARY",
+          "expected": "Reopening reuses the stored translation without a provider call; the limit warns at 80% and blocks once reached; texts over 5,000 characters are refused"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/ai/internal/AiAndTranslationIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/ai/internal/AiAndTranslationIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/ai/internal/LanguageDetectorTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/ai/internal/LanguageDetectorTests.java",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/ai-assist.test.ts",
+          "identifier": "apps/web/tests/unit/ai-assist.test.ts",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "apps/web/tests/e2e/application.spec.ts",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "3a952d1527d5dfc5b0b661635a25a6cc015aef38",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "No live provider acceptance is claimed."
+      }
+    },
+    {
+      "id": "WHATSAPP_CHANNEL",
+      "feature": "WhatsApp Business (Cloud API) support channel with signed webhooks and the 24-hour reply window",
+      "status": "IMPLEMENTED",
+      "risk": "HIGH",
+      "expected": "Only ADMIN with manage_integrations connects a number after the token reads it through the Graph API; access token and app secret are write-only and encrypted; Meta verification echoes the challenge only for the generated verify token and every POST needs a valid X-Hub-Signature-256; each contact is a channel with one active Case mapped to the default customer; text replies up to 4096 characters without attachments go out with the quoted message context; outside 24 hours after the last customer message REPLY is withheld, sending answers CONFLICT and the composer explains the closed window; Test connection reads the number",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/provider/whatsapp/internal/WhatsAppChannelIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/provider/whatsapp/internal/WhatsAppPayloadsTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+        "apps/web/tests/unit/messaging-channels.test.tsx",
+        "apps/web/tests/unit/connect-channel-wizard.test.tsx",
+        "apps/web/tests/e2e/application.spec.ts"
+      ],
+      "gap": "The live Meta Graph API, number verification, pricing and coexistence with the WhatsApp Business app are not exercised in CI; a local HTTP stub stands in",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/whatsapp/internal/WhatsAppNumberService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/whatsapp/internal/WhatsAppWebhookService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/whatsapp/internal/WhatsAppPayloads.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/whatsapp/internal/WhatsAppMessageDeliveryProvider.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/whatsapp/internal/WhatsAppConnectionTester.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/messaging/internal/ProviderReplyRules.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/workflow/CaseDetailService.java",
+        "apps/api/src/main/resources/db/migration/V76__whatsapp_and_discord_channels.sql",
+        "apps/web/components/settings/whatsapp-number-dialog.tsx",
+        "apps/web/components/cases/composer.tsx",
+        "apps/web/lib/domain/messaging-channels.ts"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "WHATSAPP_CHANNEL-POSITIVE",
+          "expected": "An administrator connects a verified number, a signed webhook opens a Case for the contact and a reply within the window is delivered as text"
+        },
+        "negative": {
+          "id": "WHATSAPP_CHANNEL-NEGATIVE",
+          "expected": "A non-admin is refused, a wrong token or unsigned webhook stores nothing, attachments are rejected and error 131047 becomes WHATSAPP_WINDOW_CLOSED"
+        },
+        "boundary": {
+          "id": "WHATSAPP_CHANNEL-BOUNDARY",
+          "expected": "Exactly 24 hours after the last customer message REPLY disappears and sending answers CONFLICT until the customer writes again; replies over 4096 characters are refused"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/whatsapp/internal/WhatsAppChannelIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/provider/whatsapp/internal/WhatsAppChannelIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/whatsapp/internal/WhatsAppPayloadsTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/provider/whatsapp/internal/WhatsAppPayloadsTests.java",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/messaging-channels.test.tsx",
+          "identifier": "apps/web/tests/unit/messaging-channels.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/connect-channel-wizard.test.tsx",
+          "identifier": "apps/web/tests/unit/connect-channel-wizard.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "apps/web/tests/e2e/application.spec.ts",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "3a952d1527d5dfc5b0b661635a25a6cc015aef38",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "No live provider acceptance is claimed."
+      }
+    },
+    {
+      "id": "DISCORD_CHANNEL",
+      "feature": "Discord server text channels through the organisation's bot",
+      "status": "IMPLEMENTED",
+      "risk": "HIGH",
+      "expected": "Only ADMIN with manage_integrations connects a server after the bot token reads it; the token is write-only and encrypted; discovered text channels start ignored and need a customer mapping; a root channel message opens a Case and replies or thread messages join it; agent replies go to the thread or answer the first message as text up to 2000 characters with mentions disabled and an idempotent nonce; 429 is retried after retry_after; Gateway frames are parsed without bots or webhooks and fatal close codes map to stable errors; Test connection reads the server",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/provider/discord/internal/DiscordChannelIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/provider/discord/internal/DiscordGatewayProtocolTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+        "apps/web/tests/unit/messaging-channels.test.tsx",
+        "apps/web/tests/unit/connect-channel-wizard.test.tsx"
+      ],
+      "gap": "The live Discord Gateway WebSocket and REST API are not contacted in CI; a local HTTP stub and dispatched Gateway events stand in, so the reconnect/resume loop is covered only by protocol unit tests",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/discord/internal/DiscordServerService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/discord/internal/DiscordGatewayManager.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/discord/internal/DiscordGatewayConnection.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/discord/internal/DiscordGatewayProtocol.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/discord/internal/DiscordInboundIntake.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/discord/internal/DiscordMessageDeliveryProvider.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/discord/internal/DiscordConnectionTester.java",
+        "apps/api/src/main/resources/db/migration/V76__whatsapp_and_discord_channels.sql",
+        "apps/web/components/settings/discord-server-dialog.tsx",
+        "apps/web/lib/domain/messaging-channels.ts"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "DISCORD_CHANNEL-POSITIVE",
+          "expected": "An administrator connects a server, turns on a channel, a root message opens a Case, a reply and a thread message join it and the agent reply lands in the thread"
+        },
+        "negative": {
+          "id": "DISCORD_CHANNEL-NEGATIVE",
+          "expected": "A non-admin is refused, a wrong token stores nothing, messages in ignored channels and from bots create no Case, attachments are refused"
+        },
+        "boundary": {
+          "id": "DISCORD_CHANNEL-BOUNDARY",
+          "expected": "A reply arriving before the referenced message is processed still joins its Case; replies over 2000 characters are refused; 429 waits for retry_after"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/discord/internal/DiscordChannelIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/provider/discord/internal/DiscordChannelIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/discord/internal/DiscordGatewayProtocolTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/provider/discord/internal/DiscordGatewayProtocolTests.java",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/messaging-channels.test.tsx",
+          "identifier": "apps/web/tests/unit/messaging-channels.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/connect-channel-wizard.test.tsx",
+          "identifier": "apps/web/tests/unit/connect-channel-wizard.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "3a952d1527d5dfc5b0b661635a25a6cc015aef38",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "No live provider acceptance is claimed."
       }
     }
   ],

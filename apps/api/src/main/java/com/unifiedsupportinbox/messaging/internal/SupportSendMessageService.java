@@ -139,6 +139,7 @@ class SupportSendMessageService {
             throw ApiProblemException.conflict("A user who has voted Ignore cannot reply to this Case.");
         }
 
+        ProviderReplyRules.require(jdbc, caseId, body, !attachmentIds.isEmpty());
         MessageReplyTargets.Target reply = replyToMessageId == null ? null
                 : MessageReplyTargets.find(
                         new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(jdbc), caseId, replyToMessageId).orElseThrow(() ->
@@ -181,7 +182,8 @@ class SupportSendMessageService {
         if (reply != null && "TELEGRAM".equals(reply.provider())) {
             jdbc.update("INSERT INTO telegram_account_reply_targets(message_id, external_message_id) VALUES (?,?)",
                     messageId, Long.parseLong(reply.externalMessageId()));
-        } else if (reply != null && "TEAMS".equals(reply.provider())) {
+        } else if (reply != null && ("TEAMS".equals(reply.provider()) || "WHATSAPP".equals(reply.provider())
+                || "DISCORD".equals(reply.provider()))) {
             jdbc.update("INSERT INTO message_reply_targets(message_id, provider_message_ref) VALUES (?,?)",
                     messageId, reply.externalMessageId());
         }

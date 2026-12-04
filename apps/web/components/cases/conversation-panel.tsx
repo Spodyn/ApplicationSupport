@@ -1,17 +1,26 @@
 "use client"
 
-import { useLayoutEffect, useRef, useState, type RefObject } from "react"
-import { AlarmClock, ArrowLeft, Check, PanelRight, RotateCcw, ShieldCheck, ThumbsDown, UserRound } from "lucide-react"
+import { useImperativeHandle, useLayoutEffect, useRef, useState, type Ref, type RefObject } from "react"
+import { AlarmClock, ArrowLeft, Check, Languages, PanelRight, RotateCcw, ShieldCheck, Sparkles, ThumbsDown, UserRound } from "lucide-react"
 import type { InboxActivity, InboxCase, InboxMessage } from "@/lib/domain/inbox"
 import { localSnoozeDateTime, validCustomSnooze, type SnoozeBusinessPreset } from "@/lib/domain/snooze"
 import { attachmentLimitError } from "@/lib/services/attachment-limits"
 import type { InboxSendInput } from "@/lib/services/inbox"
-import { useCurrentUser, useInboxAssignees, type useInboxWorkflow } from "@/lib/services/queries"
-import { userError } from "@/lib/i18n/errors"
-import { useT } from "@/lib/i18n/provider"
+import {
+  useAiReplySuggestion, useAiStatus, useAiSummary, useCaseTranslations, useCurrentUser, useInboxAssignees, useRecordTranslationOrigin,
+  useTranslateMessage, type useInboxWorkflow,
+} from "@/lib/services/queries"
+import { aiError, userError } from "@/lib/i18n/errors"
+import { languageName, replyLanguage } from "@/lib/domain/ai"
+import { useLanguagePreference, useT } from "@/lib/i18n/provider"
 import { cn } from "@/lib/utils"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { InitialsAvatar } from "@/components/design-system/initials-avatar"
+import { notify } from "@/components/design-system/notify"
+import { channelLabels } from "@/lib/domain/labels"
+import { acceptsAttachments, replyLengthLimit, whatsappWindowClosed } from "@/lib/domain/messaging-channels"
+import type { ReplyContext } from "@/lib/domain/saved-replies"
+import { useSendShortcut } from "@/lib/services/send-shortcut"
 import { useInboxDraft } from "./inbox-drafts"
 import { SnoozeOptions } from "./snooze-options"
 import { MessageTimeline } from "./message-timeline"
@@ -19,9 +28,18 @@ import { Composer } from "./composer"
 import { PreviousCaseHistory } from "./previous-case-history"
 import { SnoozeTime } from "./case-details"
 import { statusChipClass, type CasePresentation } from "./case-presentation"
+import { ConversationSummary, SendTranslatedDialog } from "./ai-assist"
+
+/** Keyboard shortcuts reach the open conversation through this handle; each returns false when unavailable. */
+export interface ConversationShortcuts {
+  reply: () => boolean
+  note: () => boolean
+  resolve: () => boolean
+}
 
 export function ConversationPanel({
   item, record, detailError, messages, messagesLoading, messagesError, hasOlderMessages, loadOlderMessages, activity, workflow, onBack, onRedirect, detailsOpen, onToggleDetails, detailsToggleRef, conversationTitleRef, className,
+  shortcutsRef, onResolved,
 }: {
   item: CasePresentation
   record?: InboxCase
@@ -40,17 +58,21 @@ export function ConversationPanel({
   detailsToggleRef: RefObject<HTMLButtonElement | null>
   conversationTitleRef: RefObject<HTMLHeadingElement | null>
   className: string
+  shortcutsRef?: Ref<ConversationShortcuts>
+  /** Called after this Case was resolved, so the inbox can open the next one in the current view. */
+  onResolved?: () => void
 }) {
   const t = useT()
   const [savedDraft, updateDraft] = useInboxDraft(item.id)
   const { body: draft, note: noteDraft, noteMode, files } = savedDraft
-  const setDraft = (body: string) => updateDraft({ body, submission: undefined })
+  // Clearing the reply also drops the markdown flag set by an inserted formatted template.
+  const setDraft = (body: string) => updateDraft({ body, submission: undefined, ...(body.trim() ? {} : { markdown: false }) })
   const setNoteDraft = (note: string) => updateDraft({ note, noteKey: undefined })
   const setNoteMode = (noteMode: boolean) => updateDraft({ noteMode })
   const setFiles = (files: File[]) => updateDraft({ files, submission: undefined })
   const [noteError, setNoteError] = useState<Error | null>(null)
   const [sendError, setSendError] = useState<Error | null>(null)
-  const [actionDialog, setActionDialog] = useState<"ignore" | "resolve" | "snooze" | "reopen" | "admin" | null>(null)
+  const [actionDialog, setActionDialog] = useState<"ignore" | "resolve" | "snooze" | "reopen" | "admin" | "force" | null>(null)
   const [actionText, setActionText] = useState("")
   const [resolutionCategory, setResolutionCategory] = useState("")
   const [snoozeUntil, setSnoozeUntil] = useState(() => localSnoozeDateTime(new Date(Date.now() + 60 * 60_000)))
@@ -72,10 +94,24 @@ export function ConversationPanel({
   const canResolve = Boolean(record?.availableActions?.includes("RESOLVE"))
   const canReopen = Boolean(record?.availableActions?.includes("REOPEN"))
   const canSnooze = Boolean(record?.availableActions?.includes("SNOOZE"))
-  const canAdmin = Boolean(record?.availableActions?.some((action) => ["ASSIGN", "REASSIGN", "UNASSIGN", "FORCE_RESOLVE"].includes(action)))
+  // P2 #24 (DEC-SCREEN-REVIEW-P2-001): reassignment and force resolve are two separate admin actions with their own dialogs.
+  const canReassign = Boolean(record?.availableActions?.some((action) => ["ASSIGN", "REASSIGN", "UNASSIGN"].includes(action)))
+  const canForceResolve = Boolean(record?.availableActions?.includes("FORCE_RESOLVE"))
   const assignees = useInboxAssignees(record?.id, actionDialog === "admin")
   const { data: currentUser } = useCurrentUser()
+  const sendShortcut = useSendShortcut(currentUser?.id)
   const canManageIntegrations = currentUser?.role === "admin" && currentUser.effectivePermissions.includes("manage_integrations")
+  // DEC-AI-GEMINI-001 / DEC-TRANSLATION-001: the server's status decides which assistance is offered.
+  const interfaceLanguage = useLanguagePreference().selectedLanguage
+  const ai = useAiStatus().data
+  const summary = useAiSummary(item.id)
+  const suggestion = useAiReplySuggestion(item.id)
+  const translations = useCaseTranslations(record?.id, Boolean(ai?.translationAvailable))
+  const translateMessage = useTranslateMessage(item.id)
+  const recordOrigin = useRecordTranslationOrigin(item.id)
+  const [translatedOpen, setTranslatedOpen] = useState(false)
+  const [translatedError, setTranslatedError] = useState<string | null>(null)
+  const translatedAttempt = useRef<{ text: string; key: string } | null>(null)
   const availableAssignees = (assignees.data ?? []).filter((agent) => agent.eligible && agent.id !== record?.owner?.id)
   const validAssignee = availableAssignees.some((agent) => agent.id === assigneeId)
   const actionPending = workflow.ignore.isPending
@@ -96,11 +132,25 @@ export function ConversationPanel({
   const lastCustomer = messages.findLast((message) => message.kind === "customer")
   const newMessageId = openedUnread && messages.at(-1)?.kind === "customer" ? messages.at(-1)?.id : undefined
   const channelReply = item.platform === "slack" ? t("Odpowiedź w wątku Slack")
-    : item.platform === "teams" ? t("Odpowiedź w Microsoft Teams") : t("Odpowiedź w Telegramie")
+    : item.platform === "teams" ? t("Odpowiedź w Microsoft Teams")
+    : item.platform === "email" ? t("Odpowiedź e-mailem")
+    : item.platform === "whatsapp" ? t("Odpowiedź w WhatsApp")
+    : item.platform === "discord" ? t("Odpowiedź w Discordzie") : t("Odpowiedź w Telegramie")
+  // The server withholds REPLY once the window closes; the banner only explains why (DEC-WHATSAPP-CHANNEL-001).
+  const windowClosed = Boolean(record) && whatsappWindowClosed(item.platform, record?.replyWindowClosesAt)
   const replyTarget = lastCustomer?.sender ? `${channelReply} · ${lastCustomer.sender}` : channelReply
+  const firstName = (name?: string) => name?.trim().split(/\s+/)[0]
+  const replyContext: ReplyContext = {
+    klient: record?.customer.id === "unassigned" ? undefined : item.company,
+    osoba: firstName(quoted?.sender ?? lastCustomer?.sender),
+    agent: firstName(currentUser?.fullName),
+    kanał: channelLabels[item.platform],
+    numer_sprawy: item.reference,
+  }
 
   const addFiles = (selected: File[]) => {
     if (!canReply || noteMode || submitting || sending.current || !selected.length) return
+    if (!acceptsAttachments(item.platform)) return
     const next = [...files, ...selected]
     const error = attachmentLimitError(next)
     setSendError(error ?? null)
@@ -129,14 +179,53 @@ export function ConversationPanel({
     }
     const submission: InboxSendInput = savedDraft.submission ?? {
       body: draft, attachments: files, idempotencyKey: crypto.randomUUID(), replyToMessageId: quotedId,
+      bodyFormat: savedDraft.markdown && (item.platform === "slack" || item.platform === "teams") ? "markdown" : "plain",
     }
     updateDraft({ submission })
     setSendError(null)
     try {
       await workflow.sendMessage.mutateAsync(submission)
-      updateDraft({ body: "", files: [], submission: undefined, replyToMessageId: undefined })
+      updateDraft({ body: "", files: [], submission: undefined, replyToMessageId: undefined, markdown: false })
     } catch (error) {
       setSendError(error instanceof Error ? error : new Error(t("Nie udało się wysłać odpowiedzi.")))
+    } finally {
+      sending.current = false
+      updateDraft({ sending: false })
+    }
+  }
+
+  // The customer's language for "Wyślij po …": the latest customer message written in another language.
+  const customerLanguage = ai?.translationAvailable
+    ? replyLanguage(translations.data, messages.filter((message) => message.kind === "customer" && !message.deleted).map((message) => message.id))
+    : undefined
+
+  const suggestReply = () => suggestion.mutate(draft, {
+    onSuccess: (text) => {
+      if (!text.trim()) return
+      updateDraft({ body: text, submission: undefined, markdown: false })
+      requestAnimationFrame(() => replyInput.current?.focus())
+    },
+  })
+
+  /** Sends only the reviewed translation, then keeps the agent's original next to the sent message. */
+  const sendTranslated = async (translated: string) => {
+    if (!canReply || !customerLanguage || sending.current || submitting || !translated.trim()) return
+    sending.current = true
+    updateDraft({ sending: true })
+    setTranslatedError(null)
+    // A retry of the same text reuses its key, so a lost response cannot send the reply twice.
+    if (translatedAttempt.current?.text !== translated) translatedAttempt.current = { text: translated, key: crypto.randomUUID() }
+    const original = draft
+    try {
+      const sent = await workflow.sendMessage.mutateAsync({
+        body: translated, attachments: files, idempotencyKey: translatedAttempt.current.key, replyToMessageId: quotedId, bodyFormat: "plain",
+      })
+      translatedAttempt.current = null
+      updateDraft({ body: "", files: [], submission: undefined, replyToMessageId: undefined, markdown: false })
+      setTranslatedOpen(false)
+      if (sent.id) recordOrigin.mutate({ messageId: sent.id, originalText: original, targetLanguage: customerLanguage })
+    } catch (error) {
+      setTranslatedError(userError(error))
     } finally {
       sending.current = false
       updateDraft({ sending: false })
@@ -152,12 +241,14 @@ export function ConversationPanel({
   const performAction = async () => {
     if (actionPending) return
     setActionError(null)
+    let resolved = false
     try {
       if (actionDialog === "ignore") {
         await workflow.ignore.mutateAsync({ reason: actionText.trim() || undefined })
       } else if (actionDialog === "resolve") {
         workflowActionKey.current ??= crypto.randomUUID()
         await workflow.resolve.mutateAsync({ category: resolutionCategory || undefined, idempotencyKey: workflowActionKey.current })
+        resolved = true
       } else if (actionDialog === "reopen") {
         workflowActionKey.current ??= crypto.randomUUID()
         const result = await workflow.reopen.mutateAsync(workflowActionKey.current)
@@ -176,10 +267,31 @@ export function ConversationPanel({
       setActionDialog(null)
       setActionText("")
       workflowActionKey.current = null
+      if (resolved) onResolved?.()
     } catch (error) {
       setActionError(error instanceof Error ? error : new Error(t("Nie udało się wykonać akcji.")))
     }
   }
+
+  useImperativeHandle(shortcutsRef, () => ({
+    reply: () => {
+      if (!canReply || submitting) return false
+      setNoteMode(false)
+      requestAnimationFrame(() => replyInput.current?.focus())
+      return true
+    },
+    note: () => {
+      if (!canNote || submitting) return false
+      setNoteMode(true)
+      requestAnimationFrame(() => replyInput.current?.focus())
+      return true
+    },
+    resolve: () => {
+      if (!canResolve || actionPending) return false
+      setActionDialog("resolve")
+      return true
+    },
+  }))
 
   const performAdminAction = async (action: "assign" | "reassign" | "unassign" | "forceResolve") => {
     if (actionPending) return
@@ -196,6 +308,7 @@ export function ConversationPanel({
       }
       setActionDialog(null)
       workflowActionKey.current = null
+      if (action === "forceResolve") onResolved?.()
     } catch (error) {
       setActionError(error instanceof Error ? error : new Error(t("Nie udało się wykonać akcji administratora.")))
     }
@@ -228,9 +341,14 @@ export function ConversationPanel({
           <button type="button" onClick={onBack} className="usi-btn usi-btn-g usi-btn-i size-8 md:hidden" aria-label={t("Wróć do listy")}><ArrowLeft className="size-4" aria-hidden="true" /></button>
           <div className="min-w-0 flex-1 basis-40">
             <h2 ref={conversationTitleRef} tabIndex={-1} className="usi-h2 truncate">{item.source}</h2>
-            <div className="mt-px flex min-w-0 items-center gap-1.5 text-xs text-ink2">
-              {company && <><span className="truncate">{company}</span><span aria-hidden="true" className="text-muted-foreground">·</span></>}
-              <span className="truncate">{item.platform === "slack" ? "Slack" : item.platform === "teams" ? "Teams" : "Telegram"} · <span className="usi-ref">{item.reference}</span></span>
+            {/* Wraps instead of truncating: customer, Case number and owner are what the agent looks for. */}
+            <div className="mt-px flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-ink2">
+              {company && <><span className="[overflow-wrap:anywhere]">{company}</span><span aria-hidden="true" className="text-muted-foreground">·</span></>}
+              <span>{channelLabels[item.platform]}</span>
+              <span aria-hidden="true" className="text-muted-foreground">·</span>
+              <button type="button" data-case-reference className="usi-ref rounded hover:text-foreground" title={t("Kopiuj numer sprawy")}
+                aria-label={t("Kopiuj numer sprawy {{reference}}", { reference: item.reference })}
+                onClick={() => { void navigator.clipboard?.writeText(item.reference).then(() => notify.success(t("Skopiowano numer sprawy."))).catch(() => undefined) }}>{item.reference}</button>
               {record && <><span aria-hidden="true" className="text-muted-foreground">·</span>
                 <span data-case-owner={owner?.id ?? "unassigned"} className="inline-flex min-w-0 items-center gap-1" title={t("Właściciel sprawy")}>
                   {owner ? <><InitialsAvatar name={owner.fullName} size={16} tone={owner.id === currentUser?.id ? "me" : "soft"} />
@@ -248,12 +366,20 @@ export function ConversationPanel({
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
           <button type="button" onClick={() => workflow.claim.mutate()} disabled={!canClaim || workflow.claim.isPending} aria-busy={workflow.claim.isPending} className="usi-btn usi-btn-sm"><UserRound className="size-4" aria-hidden="true" />{workflow.claim.isPending ? t("Przejmowanie…") : t("Przejmij")}</button>
           <button type="button" onClick={() => record?.snoozedForCurrentUserUntil ? workflow.cancelSnooze.mutate() : setActionDialog("snooze")} disabled={workflow.cancelSnooze.isPending || (!record?.snoozedForCurrentUserUntil && !canSnooze)} className="usi-btn usi-btn-sm"><AlarmClock className="size-4" aria-hidden="true" />{record?.snoozedForCurrentUserUntil ? t("Anuluj odłożenie") : t("Odłóż")}</button>
-          <button type="button" onClick={() => setActionDialog("ignore")} disabled={!canIgnore} className="usi-btn usi-btn-sm"><ThumbsDown className="size-4" aria-hidden="true" /> {t(record?.currentUserHasActiveIgnoreVote ? "Głos oddany" : "Ignoruj")} {record ? `${record.ignoreVotes.current}/2` : ""}</button>
+          <button type="button" onClick={() => setActionDialog("ignore")} disabled={!canIgnore} className="usi-btn usi-btn-sm"
+            title={t("Sprawa zostanie zignorowana, gdy zagłosuje wymagana liczba osób. Zignorowana sprawa nie liczy się do SLA.")}><ThumbsDown className="size-4" aria-hidden="true" /> {record
+            ? t(record.currentUserHasActiveIgnoreVote ? "Głos oddany ({{current}} z {{required}})" : "Zgłoś do zignorowania ({{current}} z {{required}})", { current: record.ignoreVotes.current, required: record.ignoreVotes.required })
+            : t("Zgłoś do zignorowania")}</button>
           <button type="button" onClick={() => setActionDialog("resolve")} disabled={!canResolve} className="usi-btn usi-btn-sm usi-btn-p"><Check className="size-4" aria-hidden="true" strokeWidth={2} /> {t("Rozwiąż")}</button>
           {canReopen && <button type="button" onClick={() => setActionDialog("reopen")} className="usi-btn usi-btn-sm usi-btn-soft">
             <RotateCcw className="size-3.5" aria-hidden="true" />{t("Cofnij rozwiązanie")}
           </button>}
-          {canAdmin && <button type="button" onClick={() => setActionDialog("admin")} className="usi-btn usi-btn-sm usi-btn-adm"><ShieldCheck className="size-[15px]" aria-hidden="true" />{t("Administruj")}</button>}
+          {canReassign && <button type="button" onClick={() => setActionDialog("admin")} className="usi-btn usi-btn-sm usi-btn-adm"><ShieldCheck className="size-[15px]" aria-hidden="true" />{t("Przypisz innemu agentowi…")}</button>}
+          {canForceResolve && <button type="button" onClick={() => setActionDialog("force")} className="usi-btn usi-btn-sm usi-btn-adm"><ShieldCheck className="size-[15px]" aria-hidden="true" />{t("Wymuś rozwiązanie…")}</button>}
+          {ai?.aiAvailable && record && <button type="button" data-ai-summary-trigger onClick={() => summary.mutate()}
+            disabled={summary.isPending || ai.aiQuotaExhausted || messages.length === 0} aria-busy={summary.isPending}
+            title={ai.aiQuotaExhausted ? t("Limit AI na dziś wyczerpany") : t("Krótkie podsumowanie rozmowy przygotowane przez AI")}
+            className="usi-btn usi-btn-sm usi-btn-g sm:ml-auto"><Sparkles className="size-4" aria-hidden="true" />{summary.isPending ? t("Podsumowywanie…") : t("Podsumuj")}</button>}
         </div>
         {record?.snoozedForCurrentUserUntil && <p className="mt-2 text-xs text-ink2" data-active-snooze>
           <SnoozeTime until={record.snoozedForCurrentUserUntil} from={record.snoozedForCurrentUserAt} />
@@ -262,6 +388,7 @@ export function ConversationPanel({
         {workflow.claim.isError && <p role="alert" className="mt-2 text-xs text-destructive">{userError(workflow.claim.error)}</p>}
         {(workflow.cancelSnooze.isError || workflow.retryMessage.isError) && <p role="alert" className="mt-2 text-xs text-destructive">{t("Nie udało się odświeżyć stanu sprawy.")}</p>}
       </header>
+      <ConversationSummary text={summary.data} pending={summary.isPending} error={summary.error} onClose={() => summary.reset()} />
 
       <div ref={scroller} data-conversation-scroller onScroll={(event) => {
         const element = event.currentTarget
@@ -281,7 +408,15 @@ export function ConversationPanel({
                   setQuotedId(message.id)
                   replyInput.current?.focus()
                 } : undefined}
-                canManageIntegrations={canManageIntegrations} currentUserName={currentUser?.fullName} newMessageId={newMessageId} />
+                canManageIntegrations={canManageIntegrations} currentUserName={currentUser?.fullName} newMessageId={newMessageId}
+                translations={translations.data && {
+                  data: translations.data,
+                  available: Boolean(ai?.translationAvailable && !ai.translationLimitReached),
+                  pendingId: translateMessage.isPending ? translateMessage.variables : undefined,
+                  onTranslate: (messageId) => translateMessage.mutate(messageId, {
+                    onError: (error) => notify.error(t("Nie udało się przetłumaczyć wiadomości."), aiError(error, "translation")),
+                  }),
+                }} />
             )}
         </div>
       </div>
@@ -300,20 +435,47 @@ export function ConversationPanel({
           : t("Odpowiedź na wiadomość od {{author}}", { author: quoted.sender })}
         onModeChange={setNoteMode} onDraftChange={setDraft} onNoteChange={setNoteDraft} onAddFiles={addFiles}
         onRemoveFile={(index) => { setFiles(files.filter((_, itemIndex) => itemIndex !== index)); setSendError(null) }}
-        onSend={() => void send()} />
+        onSend={() => void send()} sendShortcut={sendShortcut}
+        attachmentsAllowed={acceptsAttachments(item.platform)} replyLimit={replyLengthLimit(item.platform)}
+        replyUnavailable={windowClosed ? t("Okno odpowiedzi zamknięte, możesz odpisać, gdy klient napisze ponownie") : undefined}
+        assist={!noteMode && canReply && (ai?.aiAvailable || customerLanguage) ? <>
+          {ai?.aiAvailable && (ai.aiQuotaExhausted
+            ? <span data-ai-quota className="whitespace-nowrap text-[12.5px] text-muted-foreground">{t("Limit AI na dziś wyczerpany")}</span>
+            : <button type="button" data-ai-suggest onClick={suggestReply} disabled={submitting || suggestion.isPending} aria-busy={suggestion.isPending}
+              title={t("AI przygotuje szkic na podstawie rozmowy i tego, co już napisałeś. Sprawdź go przed wysłaniem.")}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded text-[12.5px] text-ink2 hover:text-foreground disabled:pointer-events-none disabled:opacity-50">
+              <Sparkles aria-hidden="true" className="size-[15px]" /> {suggestion.isPending ? t("Przygotowywanie…") : t("Zaproponuj odpowiedź")}
+            </button>)}
+          {customerLanguage && <button type="button" data-send-translated-trigger onClick={() => { setTranslatedError(null); setTranslatedOpen(true) }}
+            disabled={submitting || !draft.trim() || Boolean(ai?.translationLimitReached)}
+            title={ai?.translationLimitReached ? t("Osiągnięto miesięczny limit tłumaczeń.") : undefined}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded text-[12.5px] text-ink2 hover:text-foreground disabled:pointer-events-none disabled:opacity-50">
+            <Languages aria-hidden="true" className="size-[15px]" /> {t("Wyślij po: {{language}}", { language: languageName(customerLanguage, interfaceLanguage) })}
+          </button>}
+        </> : undefined}
+        assistError={suggestion.isError && !noteMode ? aiError(suggestion.error, "ai") : undefined}
+        savedReplies={{
+          platform: item.platform,
+          context: replyContext,
+          onInsert: (body, markdown) => updateDraft({ body, submission: undefined, markdown: markdown || Boolean(savedDraft.markdown && body.trim()) }),
+        }} />
+
+      {translatedOpen && customerLanguage && <SendTranslatedDialog draft={draft} language={customerLanguage} submitting={submitting}
+        sendError={translatedError} onClose={() => setTranslatedOpen(false)} onSend={(text) => void sendTranslated(text)} />}
 
       <Dialog open={Boolean(actionDialog)} onOpenChange={(open) => { if (!open && !actionPending) closeDialog() }}>
         <DialogContent showCloseButton={false} className="conversation-panel sm:max-w-md">
-          <DialogTitle>{actionDialog === "ignore" ? t("Głos ignorowania") : actionDialog === "resolve" ? t("Rozwiąż sprawę") : actionDialog === "snooze" ? t("Odłóż sprawę") : actionDialog === "reopen" ? t("Cofnij rozwiązanie") : t("Administracja sprawą")}</DialogTitle>
+          <DialogTitle>{actionDialog === "ignore" ? t("Głos ignorowania") : actionDialog === "resolve" ? t("Rozwiąż sprawę") : actionDialog === "snooze" ? t("Odłóż sprawę") : actionDialog === "reopen" ? t("Cofnij rozwiązanie") : actionDialog === "force" ? t("Wymuś rozwiązanie sprawy") : t("Przypisz innemu agentowi")}</DialogTitle>
           <div className="min-w-0">
             {actionDialog === "reopen" && <p className="text-[13px] text-ink2">{t("Sprawa wróci do kolejki. Jeśli ten wątek ma już aktywną sprawę, otworzy się ona.")}</p>}
             {actionDialog === "ignore" && <textarea autoFocus value={actionText} onChange={(event) => setActionText(event.target.value)} className="usi-textarea h-24" placeholder={t("Powód (opcjonalnie)")} />}
-            {(actionDialog === "resolve" || actionDialog === "admin") && <label className="block text-xs text-muted-foreground">{t("Kategoria rozwiązania")}<select value={resolutionCategory} onChange={(event) => setResolutionCategory(event.target.value)} className="usi-textarea mt-1 !py-1.5"><option value="">{t("Bez kategorii")}</option><option value="SOLVED">{t("Rozwiązane")}</option><option value="NO_ACTION_REQUIRED">{t("Brak wymaganej akcji")}</option><option value="DUPLICATE">{t("Duplikat")}</option><option value="OTHER">{t("Inne")}</option></select></label>}
+            {actionDialog === "force" && <p className="mb-3 text-[13px] text-ink2">{t("Sprawa zostanie rozwiązana bez udziału przypisanego agenta. Akcja trafi do dziennika audytu.")}</p>}
+            {(actionDialog === "resolve" || actionDialog === "force") && <label className="block text-xs text-muted-foreground">{t("Kategoria rozwiązania")}<select value={resolutionCategory} onChange={(event) => setResolutionCategory(event.target.value)} className="usi-textarea mt-1 !py-1.5"><option value="">{t("Bez kategorii")}</option><option value="SOLVED">{t("Rozwiązane")}</option><option value="NO_ACTION_REQUIRED">{t("Brak wymaganej akcji")}</option><option value="DUPLICATE">{t("Duplikat")}</option><option value="OTHER">{t("Inne")}</option></select></label>}
             {actionDialog === "snooze" && <SnoozeOptions minutes={snoozeMinutes} preset={snoozePreset} until={snoozeUntil}
               onMinutes={(minutes) => { setSnoozeMinutes(minutes); setSnoozePreset(null); workflowActionKey.current = null }}
               onPreset={(preset) => { setSnoozeMinutes(null); setSnoozePreset(preset); workflowActionKey.current = null }}
               onCustom={(until) => { setSnoozeMinutes(null); setSnoozePreset(null); setSnoozeUntil(until); workflowActionKey.current = null }} />}
-            {actionDialog === "admin" && <label className="mt-3 block text-xs text-muted-foreground">{t("Agent")}<select value={validAssignee ? assigneeId : ""} onChange={(event) => setAssigneeId(event.target.value)} className="usi-textarea mt-1 !py-1.5"><option value="">{t("Wybierz agenta")}</option>{availableAssignees.map((agent) => <option key={agent.id} value={agent.id}>{agent.displayName}{agent.ignoreWeight === 2 ? t(" · głos ignorowania ×2") : ""}</option>)}</select></label>}
+            {actionDialog === "admin" && <label className="block text-xs text-muted-foreground">{t("Agent")}<select value={validAssignee ? assigneeId : ""} onChange={(event) => setAssigneeId(event.target.value)} className="usi-textarea mt-1 !py-1.5"><option value="">{t("Wybierz agenta")}</option>{availableAssignees.map((agent) => <option key={agent.id} value={agent.id}>{agent.displayName}{agent.ignoreWeight === 2 ? t(" · głos ignorowania ×2") : ""}</option>)}</select></label>}
             {actionError && <p role="alert" className="mt-3 text-[13px] text-destructive">{userError(actionError)}</p>}
           </div>
           <div data-case-action-region aria-busy={actionPending} className="flex flex-wrap justify-end gap-2">
@@ -322,8 +484,8 @@ export function ConversationPanel({
               {record?.availableActions?.includes("ASSIGN") && <button type="button" onClick={() => void performAdminAction("assign")} disabled={actionPending || !validAssignee} className="usi-btn usi-btn-p">{t("Przypisz")}</button>}
               {record?.availableActions?.includes("REASSIGN") && <button type="button" onClick={() => void performAdminAction("reassign")} disabled={actionPending || !validAssignee} className="usi-btn usi-btn-p">{t("Przypisz ponownie")}</button>}
               {record?.availableActions?.includes("UNASSIGN") && <button type="button" onClick={() => void performAdminAction("unassign")} disabled={actionPending} className="usi-btn !text-[var(--usi-rkt)]">{t("Cofnij przypisanie")}</button>}
-              {record?.availableActions?.includes("FORCE_RESOLVE") && <button type="button" onClick={() => void performAdminAction("forceResolve")} disabled={actionPending} className="usi-btn usi-btn-danger">{t("Wymuś rozwiązanie")}</button>}
-            </> : <button type="button" onClick={() => void performAction()} disabled={actionPending} className="usi-btn usi-btn-p">{actionPending ? t("Zapisywanie…") : actionDialog === "reopen" ? t("Cofnij rozwiązanie") : t("Zatwierdź")}</button>}
+            </> : actionDialog === "force" ? <button type="button" onClick={() => void performAdminAction("forceResolve")} disabled={actionPending} className="usi-btn usi-btn-danger">{actionPending ? t("Zapisywanie…") : t("Wymuś rozwiązanie")}</button>
+            : <button type="button" onClick={() => void performAction()} disabled={actionPending} className="usi-btn usi-btn-p">{actionPending ? t("Zapisywanie…") : actionDialog === "reopen" ? t("Cofnij rozwiązanie") : t("Zatwierdź")}</button>}
           </div>
         </DialogContent>
       </Dialog>

@@ -12,6 +12,8 @@ import { MessageMutationControls } from "./message-mutation-controls"
 import { MessageAttachments } from "./message-attachments"
 import { SafeExternalMessage } from "./safe-external-message"
 import { compactTimeLabel, timeLabel, type CasePresentation } from "./case-presentation"
+import { MessageTranslationLine } from "./ai-assist"
+import type { CaseTranslations } from "@/lib/domain/ai"
 
 /** Shared workflow changes shown between messages; personal and message events stay in history. */
 const timelineAction = /^CASE_(CLAIM|ASSIGN|REASSIGN|UNASSIGN|RESOLVE|FORCE_RESOLVE|REOPEN|IGNORE)/
@@ -38,7 +40,15 @@ export function timelineEntries(messages: InboxMessage[], activity: InboxActivit
   return [...result, ...events.slice(next)]
 }
 
-export function MessageTimeline({ item, messages, activity, hasOlderMessages, workflow, canManageIntegrations, currentUserName, newMessageId, onReply, inlineReply, readOnly }: {
+export interface TimelineTranslations {
+  data: CaseTranslations
+  /** Translation is on and the monthly limit is not reached. */
+  available: boolean
+  pendingId?: string
+  onTranslate: (messageId: string) => void
+}
+
+export function MessageTimeline({ item, messages, activity, hasOlderMessages, workflow, canManageIntegrations, currentUserName, newMessageId, onReply, inlineReply, readOnly, translations }: {
   item: CasePresentation
   messages: InboxMessage[]
   activity: InboxActivity[]
@@ -51,6 +61,8 @@ export function MessageTimeline({ item, messages, activity, hasOlderMessages, wo
   inlineReply?: boolean
   /** Earlier linked Case history: no message actions and no workflow events from the current Case. */
   readOnly?: boolean
+  /** DEC-TRANSLATION-001: detected languages, translations and originals of translated replies. */
+  translations?: TimelineTranslations
 }) {
   const t = useT()
   return (
@@ -125,6 +137,10 @@ export function MessageTimeline({ item, messages, activity, hasOlderMessages, wo
                 {message.body && <p className={message.deleted ? "usi-body !text-muted-foreground" : "usi-body"}>
                   <SafeExternalMessage slack={message.kind === "customer" && item.platform === "slack"} content={message.body} />
                 </p>}
+                {translations && !message.deleted && <MessageTranslationLine
+                  translation={outgoing ? translations.data.outbound[message.id] : translations.data.inbound[message.id]}
+                  available={translations.available} pending={translations.pendingId === message.id}
+                  onTranslate={() => translations.onTranslate(message.id)} />}
             </BubbleShell>
           </article>
         )

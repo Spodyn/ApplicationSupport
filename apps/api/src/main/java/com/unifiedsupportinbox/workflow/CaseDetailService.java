@@ -57,7 +57,12 @@ class CaseDetailService {
                        op.started_at AS operational_started_at, op.warning_at AS operational_warning_at,
                        op.due_at AS operational_due_at, op.schedule::text AS operational_schedule,
                        sla.response_schedule::text, statement_timestamp() AS response_observed_at,
-                       sla.response_policy_version, resolution.wall_seconds, resolution.working_seconds, history.cycles::text AS response_history
+                       sla.response_policy_version, resolution.wall_seconds, resolution.working_seconds, history.cycles::text AS response_history,
+                       CASE WHEN integration.provider = 'WHATSAPP' THEN (
+                           SELECT max(COALESCE(wm.provider_created_at, wm.created_at)) + interval '24 hours'
+                           FROM messages wm JOIN cases wc ON wc.id = wm.case_id
+                           WHERE wc.channel_id = c.channel_id AND wm.inbound AND wm.kind = 'CUSTOMER' AND wm.deleted_at IS NULL
+                       ) END AS reply_window_closes_at
                 FROM cases c
                 LEFT JOIN customers customer ON customer.id = c.customer_id
                 JOIN channels channel ON channel.id = c.channel_id
@@ -88,6 +93,14 @@ class CaseDetailService {
             CaseTransitionPolicy.State state = new CaseTransitionPolicy.State(
                     status, rs.getObject("owner_user_id", UUID.class), instant(rs, "waiting_until"));
             Set<CaseTransitionPolicy.Action> actions = policy.availableActions(state, actor.policyActor());
+            // DEC-WHATSAPP-CHANNEL-001: WhatsApp accepts free-form replies only within 24 hours of the customer's
+            // last message (no templates), so outside the window REPLY is not offered.
+            boolean whatsapp = "WHATSAPP".equals(rs.getString("provider"));
+            Instant replyWindowClosesAt = instant(rs, "reply_window_closes_at");
+            if (whatsapp && (replyWindowClosesAt == null || !replyWindowClosesAt.isAfter(instant(rs, "response_observed_at")))) {
+                actions = java.util.EnumSet.copyOf(actions.isEmpty() ? java.util.EnumSet.noneOf(CaseTransitionPolicy.Action.class) : actions);
+                actions.remove(CaseTransitionPolicy.Action.REPLY);
+            }
             return new CaseDetail(
                     rs.getObject("id", UUID.class), rs.getString("reference"), status,
                     CaseWorkflowStatus.valueOf(rs.getString("workflow_status")), status == CaseStatus.IGNORED ? "IGNORED" : null,
@@ -104,7 +117,8 @@ class CaseDetailService {
                     enumValue(rs, "resolution_category"), instant(rs, "created_at"), instant(rs, "updated_at"),
                     instant(rs, "last_activity_at"), rs.getLong("version"), CaseResponseSla.read(rs, json), CaseOperationalDeadline.read(rs, json),
                     rs.getObject("response_policy_version", Long.class), json.readValue(rs.getString("response_history"), RESPONSE_HISTORY),
-                    rs.getObject("wall_seconds", Long.class), rs.getObject("working_seconds", Long.class), actor.activeIgnoreVoter());
+                    rs.getObject("wall_seconds", Long.class), rs.getObject("working_seconds", Long.class), actor.activeIgnoreVoter(),
+                    whatsapp ? replyWindowClosesAt : null);
         }, userId, userId, caseId).stream().findFirst().orElseThrow(() -> ApiProblemException.notFound("Case was not found."));
     }
 
@@ -170,7 +184,7 @@ class CaseDetailService {
             CaseResolutionCategory resolutionCategory, Instant createdAt, Instant updatedAt, Instant lastActivityAt, long version, CaseResponseSla responseSla,
             CaseOperationalDeadline operationalDeadline,
             Long responsePolicyVersion, List<ResponseCycle> responseCycles, Long resolutionWallSeconds, Long resolutionWorkingSeconds,
-            boolean currentUserHasActiveIgnoreVote) {}
+            boolean currentUserHasActiveIgnoreVote, Instant replyWindowClosesAt) {}
     record ResponseCycle(UUID id, Instant startedAt, Instant warningAt, Instant dueAt, Instant endedAt,
                          String outcome, boolean breached) {}
     record Customer(UUID id, String name, String externalRef) {}

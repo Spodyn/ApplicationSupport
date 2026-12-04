@@ -50,6 +50,51 @@ export type AdminUserPage = {
   "nextCursor": string | null
 }
 
+export type ApiAiControllerInsight = {
+  "caseId"?: string
+  "topic"?: string
+  "urgent": boolean
+}
+
+export type ApiAiControllerSuggestionInput = {
+  "draft"?: string
+}
+
+export type ApiAiControllerTextResult = {
+  "text"?: string
+}
+
+export type ApiAiSettingsServiceAdminView = {
+  "aiEnabled": boolean
+  "translationEnabled": boolean
+  "translationMonthlyLimit": number
+  "topics"?: Array<string>
+  "version": number
+  "aiConfigured": boolean
+  "aiProvider"?: string
+  "aiQuotaExhausted": boolean
+  "translationConfigured": boolean
+  "translationUsedThisMonth": number
+  "translationWarning": boolean
+}
+
+export type ApiAiSettingsServiceSettingsInput = {
+  "aiEnabled"?: boolean
+  "translationEnabled"?: boolean
+  "translationMonthlyLimit"?: number
+  "topics"?: Array<string>
+  "version"?: number
+}
+
+export type ApiAiSettingsServiceStatus = {
+  "aiAvailable": boolean
+  "aiQuotaExhausted": boolean
+  "translationAvailable": boolean
+  "translationLimitReached": boolean
+  "targetLanguage"?: string
+  "topics"?: Array<string>
+}
+
 export type ApiAnalyticsRecordsControllerDashboardFacts = {
   "records"?: Array<ApiAnalyticsRecordsControllerFact>
   "users"?: Array<ApiAnalyticsRecordsControllerUserOption>
@@ -103,6 +148,50 @@ export type ApiAnalyticsRecordsControllerUserOption = {
   "fullName"?: string
 }
 
+export type ApiAssignmentRuleAdminServiceCatalog = {
+  "rules"?: Array<ApiAssignmentRuleAdminServiceRuleView>
+  "people"?: Array<ApiAssignmentRuleAdminServicePerson>
+}
+
+export type ApiAssignmentRuleAdminServicePerson = {
+  "id"?: string
+  "displayName"?: string
+  "assignable": boolean
+  "awayUntil"?: string
+}
+
+export type ApiAssignmentRuleAdminServiceRuleInput = {
+  "name"?: string
+  "enabled"?: boolean
+  "channelIds"?: Array<string>
+  "customerIds"?: Array<string>
+  "phrases"?: Array<string>
+  "topics"?: Array<string>
+  "targetType"?: "USER" | "ROUND_ROBIN"
+  "targetUserIds"?: Array<string>
+  "version"?: number
+}
+
+export type ApiAssignmentRuleAdminServiceRuleView = {
+  "id"?: string
+  "position": number
+  "name"?: string
+  "enabled": boolean
+  "channelIds"?: Array<string>
+  "customerIds"?: Array<string>
+  "phrases"?: Array<string>
+  "topics"?: Array<string>
+  "targetType"?: "USER" | "ROUND_ROBIN"
+  "targetUserIds"?: Array<string>
+  "lastAssignedUserId"?: string
+  "updatedAt"?: string
+  "version": number
+}
+
+export type ApiAssignmentRuleControllerReorderRequest = {
+  "ruleIds"?: Array<string>
+}
+
 export type ApiAuditSearchServiceAuditEventItem = {
   "id"?: string
   "actorType"?: "USER" | "ADMIN" | "SYSTEM" | "PROVIDER"
@@ -114,6 +203,10 @@ export type ApiAuditSearchServiceAuditEventItem = {
   "correlationId"?: string
   "occurredAt"?: string
   "metadataJson"?: string
+}
+
+export type ApiAwayStatusControllerAwayStatus = {
+  "awayUntil"?: string
 }
 
 export type ApiBusinessHoursAdminControllerExceptionRequest = {
@@ -164,7 +257,7 @@ export type ApiConnectionOnboardingControllerDiscoveryInput = {
 }
 
 export type ApiConnectionOnboardingControllerRuntimeView = {
-  "provider"?: "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL"
+  "provider"?: "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL" | "WHATSAPP" | "DISCORD"
   "callbackUrl"?: string
   "botConfigured": boolean
   "clientId"?: string
@@ -202,6 +295,51 @@ export type ApiConnectionOnboardingControllerView = {
 export type ApiCursorPage = {
   "items"?: Array<ApiAuditSearchServiceAuditEventItem>
   "nextCursor"?: string
+}
+
+export type ApiCustomerNoteServiceCustomerNoteInput = {
+  "note"?: string
+  "version"?: number
+}
+
+export type ApiCustomerNoteServiceCustomerNoteView = {
+  "customerId"?: string
+  "note"?: string
+  "updatedAt"?: string
+  "updatedBy"?: string
+  "version": number
+}
+
+export type ApiCustomerUsageServiceCustomerUsage = {
+  "customerId"?: string
+  "channelCount": number
+  "openCaseCount": number
+}
+
+export type ApiDiscordServerServiceRefreshResult = {
+  "discoveredChannels": number
+}
+
+export type ApiDiscordServerServiceServerInput = {
+  "displayName"?: string | null
+  "applicationId": string
+  "guildId"?: string | null
+  "defaultCustomerId": string
+  "botToken"?: string | null
+}
+
+export type ApiDiscordServerServiceServerView = {
+  "integrationId": string
+  "displayName": string
+  "status": "CONFIGURING" | "ENABLED" | "DISABLED"
+  "applicationId": string
+  "guildId": string
+  "guildName": string | null
+  "defaultCustomerId": string
+  "botTokenConfigured": boolean
+  "installUrl": string
+  "gatewayConnectedAt": string | null
+  "lastErrorCode": string | null
 }
 
 export type ApiEmailMailboxServiceMailboxInput = {
@@ -247,9 +385,13 @@ export type ApiEmailMailboxServiceTestResult = {
   "errorCode": string | null
 }
 
+export type ApiEmailProviderDetectorDetection = {
+  "preset"?: string
+}
+
 export type ApiIntegrationView = {
   "id"?: string
-  "provider"?: "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL"
+  "provider"?: "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL" | "WHATSAPP" | "DISCORD"
   "displayName"?: string
   "status"?: "CONFIGURING" | "ENABLED" | "DISABLED"
   "health"?: "UNKNOWN" | "HEALTHY" | "DEGRADED" | "UNAVAILABLE"
@@ -287,7 +429,7 @@ export type ApiMailSettingsServiceRuleInput = {
   "id"?: string | null
   "name": string
   "enabled"?: boolean
-  "eventTypes": Array<"sla_breached" | "sla_warning" | "unclaimed_too_long" | "in_progress_too_long" | "integration_disconnected">
+  "eventTypes": Array<"sla_breached" | "sla_warning" | "unclaimed_too_long" | "in_progress_too_long" | "integration_disconnected" | "weekly_report">
   "severityFilters"?: Array<string>
   "recipients": Array<ApiMailSettingsServiceRecipientInput>
 }
@@ -296,7 +438,7 @@ export type ApiMailSettingsServiceRuleView = {
   "id": string
   "name": string
   "enabled": boolean
-  "eventTypes": Array<"sla_breached" | "sla_warning" | "unclaimed_too_long" | "in_progress_too_long" | "integration_disconnected">
+  "eventTypes": Array<"sla_breached" | "sla_warning" | "unclaimed_too_long" | "in_progress_too_long" | "integration_disconnected" | "weekly_report">
   "severityFilters": Array<string>
   "recipients": Array<ApiMailSettingsServiceRecipientInput>
   "updatedAt": string
@@ -422,6 +564,11 @@ export type ApiNotificationRuleView = {
   "updatedAt"?: string
 }
 
+export type ApiNotificationTestServiceTestResult = {
+  "sent": boolean
+  "errorCode"?: string | null
+}
+
 export type ApiOrganizationSettingsControllerGeneralInput = {
   "organizationName"?: string
   "interfaceLanguage"?: string
@@ -488,6 +635,81 @@ export type ApiProblem = {
 
 export type ApiProblemCode = "VALIDATION_FAILED" | "INVALID_CURSOR" | "AUTHENTICATION_REQUIRED" | "ACCESS_DENIED" | "RESOURCE_NOT_FOUND" | "CONFLICT" | "CASE_ALREADY_CLAIMED" | "RATE_LIMITED" | "PROVIDER_FAILURE" | "APPLICATION_FAILURE" | "INTERNAL_ERROR" | "ATTACHMENT_TYPE_REJECTED" | "ATTACHMENT_TOO_LARGE" | "TEAMS_CONVERSATION_MODE_AMBIGUOUS" | "TEAMS_CONVERSATION_MODE_ACTIVE_CHANNEL_CASE" | "TEAMS_CONVERSATION_MODE_DELIVERY_PENDING"
 
+export type ApiPushSubscriptionControllerKeys = {
+  "p256dh"?: string
+  "auth"?: string
+}
+
+export type ApiPushSubscriptionControllerPreferences = {
+  "newCase": boolean
+  "assigned": boolean
+  "customerReply": boolean
+  "slaWarning": boolean
+}
+
+export type ApiPushSubscriptionControllerPushStatus = {
+  "enabled": boolean
+  "publicKey"?: string
+  "subscriptionCount": number
+  "preferences"?: ApiPushSubscriptionControllerPreferences
+}
+
+export type ApiPushSubscriptionControllerRemoveInput = {
+  "endpoint"?: string
+}
+
+export type ApiPushSubscriptionControllerSubscriptionInput = {
+  "endpoint"?: string
+  "keys"?: ApiPushSubscriptionControllerKeys
+}
+
+export type ApiSavedReplyControllerArchiveRequest = {
+  "archived": boolean
+}
+
+export type ApiSavedReplyServiceBusinessHours = {
+  "timezone"?: string
+  "intervals"?: Array<ApiSavedReplyServiceBusinessHoursInterval>
+}
+
+export type ApiSavedReplyServiceBusinessHoursInterval = {
+  "dayOfWeek": number
+  "start"?: string
+  "end"?: string
+}
+
+export type ApiSavedReplyServiceSavedReplyCatalog = {
+  "replies"?: Array<ApiSavedReplyServiceSavedReplyView>
+  "businessHours"?: ApiSavedReplyServiceBusinessHours
+}
+
+export type ApiSavedReplyServiceSavedReplyInput = {
+  "scope"?: "PERSONAL" | "TEAM"
+  "name"?: string
+  "shortcut"?: string
+  "category"?: string
+  "language"?: string
+  "body"?: string
+  "version"?: number
+}
+
+export type ApiSavedReplyServiceSavedReplyView = {
+  "id"?: string
+  "scope"?: "PERSONAL" | "TEAM"
+  "mine": boolean
+  "name"?: string
+  "shortcut"?: string
+  "category"?: string
+  "language"?: string
+  "body"?: string
+  "archived": boolean
+  "usageCount": number
+  "lastUsedAt"?: string
+  "updatedAt"?: string
+  "version": number
+  "editable": boolean
+}
+
 export type ApiSlaAnalyticsServiceBreakdown = {
   "type"?: "FIRST_RESPONSE" | "UNCLAIMED"
   "completed": number
@@ -512,6 +734,18 @@ export type ApiSlaAnalyticsServiceReport = {
   "customerId"?: string
   "userId"?: string
   "breakdowns"?: Array<ApiSlaAnalyticsServiceBreakdown>
+}
+
+export type ApiSlackInstallationControllerAuthorizeView = {
+  "authorizeUrl"?: string
+}
+
+export type ApiSlackInstallationControllerManifestView = {
+  "manifest"?: string
+  "createAppUrl"?: string
+  "redirectUrl"?: string
+  "eventsUrl"?: string
+  "oauthReady": boolean
 }
 
 export type ApiSlackResyncControllerStartSlackResyncRequest = {
@@ -617,6 +851,33 @@ export type ApiTeamsConversationConfigurationServiceSetting = {
   "channels": Array<ApiTeamsConversationConfigurationServiceChannelSetting>
 }
 
+export type ApiTranslationControllerOriginInput = {
+  "originalText"?: string
+  "targetLanguage"?: string
+}
+
+export type ApiTranslationControllerPreviewRequest = {
+  "text"?: string
+  "targetLanguage"?: string
+}
+
+export type ApiTranslationControllerPreviewResult = {
+  "text"?: string
+}
+
+export type ApiTranslationServiceCaseTranslations = {
+  "targetLanguage"?: string
+  "items"?: Array<ApiTranslationServiceItem>
+}
+
+export type ApiTranslationServiceItem = {
+  "messageId"?: string
+  "direction"?: string
+  "sourceLanguage"?: string
+  "targetLanguage"?: string
+  "text"?: string
+}
+
 export type ApiUserAdministrationControllerResetRequest = {
   "email"?: string
 }
@@ -649,6 +910,28 @@ export type ApiUserAdministrationServiceUserView = {
   "presence"?: string
   "activeAssignedCases": number
   "permissions"?: Array<string>
+}
+
+export type ApiWhatsAppNumberServiceNumberInput = {
+  "displayName"?: string | null
+  "phoneNumberId"?: string | null
+  "defaultCustomerId": string
+  "accessToken"?: string | null
+  "appSecret"?: string | null
+}
+
+export type ApiWhatsAppNumberServiceNumberView = {
+  "integrationId": string
+  "displayName": string
+  "status": "CONFIGURING" | "ENABLED" | "DISABLED"
+  "phoneNumberId": string
+  "displayPhoneNumber": string
+  "defaultCustomerId": string
+  "accessTokenConfigured": boolean
+  "appSecretConfigured": boolean
+  "webhookUrl": string
+  "verifyToken": string | null
+  "connectedAt": string
 }
 
 export type AppearancePreferences = {
@@ -788,6 +1071,7 @@ export type CaseDetail = {
   "resolutionWorkingSeconds"?: number | null
   "operationalDeadline"?: CaseOperationalDeadline | null
   "currentUserHasActiveIgnoreVote"?: boolean
+  "replyWindowClosesAt"?: string | null
 }
 
 export type CaseFilterOption = {
@@ -976,14 +1260,14 @@ export type CaseStatus = "NEW" | "VERIFICATION" | "WAITING_FOR_CUSTOMER" | "PART
 
 export type CaseWorkflowStatus = "NEW" | "OPEN" | "WAITING_ON_CUSTOMER" | "RESOLVED"
 
-export type Channel = "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL"
+export type Channel = "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL" | "WHATSAPP" | "DISCORD"
 
 export type ChannelConfigurationRequest = {
   "ignored": boolean
   "customerId"?: string | null
 }
 
-export type ChannelGroupingStrategy = "SLACK_ROOT_THREAD" | "TEAMS_ROOT_REPLIES" | "TELEGRAM_TOPIC" | "TELEGRAM_CHAT_ACTIVE_CASE" | "EMAIL_THREAD"
+export type ChannelGroupingStrategy = "SLACK_ROOT_THREAD" | "TEAMS_ROOT_REPLIES" | "TELEGRAM_TOPIC" | "TELEGRAM_CHAT_ACTIVE_CASE" | "EMAIL_THREAD" | "WHATSAPP_CONTACT" | "DISCORD_ROOT_THREAD"
 
 export type ChannelOperationalStateRequest = {
   "ignored": boolean

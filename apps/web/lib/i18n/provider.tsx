@@ -1,6 +1,6 @@
 "use client"
 
-import { createContext, useCallback, useContext, useLayoutEffect, useState, type ReactNode } from "react"
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { I18nextProvider, useTranslation } from "react-i18next"
 import { createI18n, DEFAULT_LANGUAGE, language, translationOptions, type Language } from "./catalog"
 
@@ -17,12 +17,27 @@ function preferenceKey(accountId: string) {
   return "usi-language:" + accountId
 }
 
+/** First supported language from the browser settings, e.g. pl-PL → pl. */
+export function preferredBrowserLanguage(languages?: readonly string[]): Language {
+  const candidates = languages ?? (typeof navigator === "undefined" ? [] : navigator.languages?.length ? navigator.languages : [navigator.language])
+  for (const candidate of candidates) {
+    const base = candidate?.toLowerCase().split("-")[0]
+    if (base === "pl" || base === "en") return base
+  }
+  return DEFAULT_LANGUAGE
+}
+
+/**
+ * Before sign-in the browser language decides (screen review #14); a switch on the login page applies only to the
+ * current visit. A signed-in account keeps its own stored choice and falls back to the browser language.
+ */
 function readLanguage(accountId: string | null): Language {
-  if (!accountId) return DEFAULT_LANGUAGE
+  if (!accountId) return preferredBrowserLanguage()
   try {
-    return language(localStorage.getItem(preferenceKey(accountId)) ?? undefined)
+    const stored = localStorage.getItem(preferenceKey(accountId))
+    return stored ? language(stored) : preferredBrowserLanguage()
   } catch {
-    return DEFAULT_LANGUAGE
+    return preferredBrowserLanguage()
   }
 }
 
@@ -33,7 +48,9 @@ function syncDocument(selected: Language) {
 
 export function LanguageProvider({ children, initialLanguage }: { children: ReactNode; initialLanguage: Language }) {
   const [instance] = useState(() => createI18n(initialLanguage))
+  // null before sign-in, also in the server render so pages without JavaScript still show their content.
   const [accountId, setAccountId] = useState<string | null>(null)
+  const activated = useRef(false)
   const [selectedLanguage, setSelectedLanguage] = useState(initialLanguage)
 
   useLayoutEffect(() => { syncDocument(selectedLanguage) }, [selectedLanguage])
@@ -45,7 +62,8 @@ export function LanguageProvider({ children, initialLanguage }: { children: Reac
   }, [instance])
 
   const activate = useCallback((next: string | null) => {
-    if (next === accountId) return
+    if (activated.current && next === accountId) return
+    activated.current = true
     applyLanguage(readLanguage(next))
     setAccountId(next)
   }, [accountId, applyLanguage])

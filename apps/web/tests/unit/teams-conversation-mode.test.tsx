@@ -14,7 +14,7 @@ describe("Teams conversation mode", () => {
       render(<LanguageProvider initialLanguage={language}><TeamsConversationModeControl id="channel" selection="INHERIT" effective="CHANNEL_BASED" pending={false} onChange={change} /></LanguageProvider>)
       const label = language === "en" ? "Conversation mode" : "Tryb konwersacji"
       expect(screen.getByRole("combobox", {name: label})).toHaveTextContent(language === "en" ? "Inherit integration settings" : "Dziedzicz ustawienia integracji")
-      expect(screen.getByText(language === "en" ? /One active Case per channel/ : /Jeden aktywny Case na kanał/)).toBeVisible()
+      expect(screen.getByText(language === "en" ? /One active Case per channel/ : /Jedna aktywna sprawa na kanał/)).toBeVisible()
       screen.getByRole("combobox", {name: label}).focus()
       await user.keyboard("[Space]")
       await user.click(await screen.findByRole("option", {name: language === "en" ? "Thread-based" : "Wątki"}))

@@ -9,7 +9,7 @@ import type {
   CaseResolutionCategory,
 } from "@usi/api-client/generated"
 import type { InboxActivity, InboxCase, InboxMessage } from "@/lib/domain/inbox"
-import type { SlaState } from "@/lib/domain/shared"
+import type { Channel, SlaState } from "@/lib/domain/shared"
 import {
   InboxConflictError,
   type InboxPendingAttachment,
@@ -157,6 +157,7 @@ export function mapCaseDetail(detail: CaseDetail): InboxCase {
       ? { id: detail.relatedCase.id ?? undefined, reference: detail.relatedCase.reference, subject: detail.relatedCase.reference }
       : undefined,
     resolutionCategory: detail.resolutionCategory ?? undefined,
+    replyWindowClosesAt: detail.replyWindowClosesAt ?? undefined,
     integration: {
       name: detail.integration.displayName,
       workspace: detail.integration.workspaceName ?? detail.integration.workspaceExternalId ?? undefined,
@@ -276,6 +277,7 @@ export function createApiInboxRepository(transport: ApiTransport): InboxReposito
         provider: query.provider?.toUpperCase() as CaseListItem["provider"] | undefined,
         ownerId: query.ownerId,
         search: query.search,
+        sort: query.sort === "sla_due" ? "SLA_DUE" : undefined,
       })
       return {
         items: page.items.map(mapCaseListItem), nextCursor: page.nextCursor ?? undefined, quickViewCounts: page.quickViewCounts,
@@ -299,7 +301,7 @@ export function createApiInboxRepository(transport: ApiTransport): InboxReposito
         customers: options.customers,
         channels: options.channels,
         owners: options.owners,
-        providers: options.providers.map((provider) => provider.toLowerCase() as "slack" | "teams" | "telegram" | "email"),
+        providers: options.providers.map((provider) => provider.toLowerCase() as Channel),
       }
     },
     async getCase(caseId) {
@@ -433,7 +435,7 @@ export function createApiInboxRepository(transport: ApiTransport): InboxReposito
       const accepted = await client.sendCaseMessage({
         caseId,
         "Idempotency-Key": input.idempotencyKey ?? crypto.randomUUID(),
-        body: { body, bodyFormat: "PLAIN_TEXT", attachmentIds: [...pending, ...uploaded.values()].map((item) => item.id),
+        body: { body, bodyFormat: input.bodyFormat === "markdown" ? "MARKDOWN" : "PLAIN_TEXT", attachmentIds: [...pending, ...uploaded.values()].map((item) => item.id),
           replyToMessageId: input.replyToMessageId },
       })
       const history = await client.getCaseMessages({ caseId, limit: 50 })

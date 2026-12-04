@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import com.unifiedsupportinbox.routing.NewCaseRouting;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -34,6 +35,7 @@ class InboundRootMessageCommandService implements InboundMessageCommandHandler {
     private final JdbcTemplate jdbc;
     private final MessageCreatedOutboxPublisher messageCreated;
     private final CaseResponseCycles responseCycles;
+    private final NewCaseRouting routing;
 
     InboundRootMessageCommandService(
             CaseCreationService cases,
@@ -42,7 +44,7 @@ class InboundRootMessageCommandService implements InboundMessageCommandHandler {
             OutOfOfficeResponder outOfOffice,
             CustomerReplyWaitingService waitingReplies,
             JdbcTemplate jdbc,
-            MessageCreatedOutboxPublisher messageCreated, CaseResponseCycles responseCycles) {
+            MessageCreatedOutboxPublisher messageCreated, CaseResponseCycles responseCycles, NewCaseRouting routing) {
         this.cases = cases;
         this.mutations = mutations;
         this.unread = unread;
@@ -51,6 +53,7 @@ class InboundRootMessageCommandService implements InboundMessageCommandHandler {
         this.jdbc = jdbc;
         this.messageCreated = messageCreated;
         this.responseCycles = responseCycles;
+        this.routing = routing;
     }
 
     @Override
@@ -152,6 +155,11 @@ class InboundRootMessageCommandService implements InboundMessageCommandHandler {
         responseCycles.customerMessage(caseResult.caseId(), messageId, message.receivedAt());
         messageCreated.publish(messageId, caseResult.caseId(), command.correlationId());
         unread.customerMessageCreated(caseResult.caseId(), messageId, command.correlationId());
+        if (caseResult.created() && caseResult.status() == CaseStatus.NEW) {
+            // DEC-ROUTING-RULES-001: rules give a brand-new Case its owner; a follow-up message never re-routes.
+            routing.route(new NewCaseRouting.NewCase(caseResult.caseId(), caseResult.channelId(), caseResult.customerId(),
+                    command.body(), null, command.correlationId()));
+        }
         outOfOffice.customerMessageReceived(caseResult.caseId(), null, command.correlationId());
         return new Result(messageId, caseResult.caseId(), true);
     }

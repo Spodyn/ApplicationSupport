@@ -97,6 +97,39 @@
       "type": "bucket-name",
       "requiredProfiles": ["local", "staging", "prod", "production"]
     },
+    "USI_GEMINI_MODEL": {
+      "classification": "server-non-secret",
+      "type": "optional-identifier",
+      "requiredProfiles": []
+    },
+    "USI_GEMINI_API_KEY": {
+      "classification": "local-secret",
+      "type": "non-empty",
+      "requiredProfiles": [],
+      "allowedProfiles": ["local"]
+    },
+    "USI_GOOGLE_TRANSLATE_API_KEY": {
+      "classification": "local-secret",
+      "type": "non-empty",
+      "requiredProfiles": [],
+      "allowedProfiles": ["local"]
+    },
+    "USI_PUSH_VAPID_PUBLIC_KEY": {
+      "classification": "server-non-secret",
+      "type": "optional-identifier",
+      "requiredProfiles": []
+    },
+    "USI_PUSH_VAPID_SUBJECT": {
+      "classification": "server-non-secret",
+      "type": "optional-identifier",
+      "requiredProfiles": []
+    },
+    "USI_PUSH_VAPID_PRIVATE_KEY": {
+      "classification": "local-secret",
+      "type": "non-empty",
+      "requiredProfiles": [],
+      "allowedProfiles": ["local"]
+    },
     "USI_SLACK_CLIENT_ID": {
       "classification": "server-non-secret",
       "type": "optional-identifier",

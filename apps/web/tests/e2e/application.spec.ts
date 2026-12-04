@@ -111,7 +111,7 @@ for (const english of [true, false]) {
     let votes = 0
     await page.route(`**/api/v1/cases/${caseId}/ignore`, async route => { votes++; await route.abort() })
     await page.goto(`/cases?caseId=${caseId}`)
-    const button = page.getByRole("button", {name: english ? "Vote recorded 1/2" : "Głos oddany 1/2", exact: true})
+    const button = page.getByRole("button", {name: english ? "Vote recorded (1 of 2)" : "Głos oddany (1 z 2)", exact: true})
     await expect(button).toBeDisabled()
     await page.reload()
     await expect(button).toBeDisabled()
@@ -133,6 +133,8 @@ for (const english of [true, false]) {
       ],
     } }))
     await page.goto("/statistics")
+    await expect(page.locator("[data-statistics-overview] [data-metric]")).toHaveCount(4)
+    await page.getByRole("tab", { name: english ? "Details" : "Szczegóły", exact: true }).click()
     const legends = page.locator("[data-chart-legend]")
     for (const label of english ? ["Created", "Resolved", "Average", "Median / P50"] : ["Utworzone", "Rozwiązane", "Średnia", "Mediana / P50"]) {
       await expect(legends.getByText(label, { exact: true }).first()).toBeVisible()
@@ -144,6 +146,8 @@ for (const english of [true, false]) {
     await expect(page.getByRole("row").filter({ hasText: "CASE-UNMAPPED" })).toHaveCount(1)
     await expect(page.getByRole("row").filter({ hasText: "CASE-LITERAL" })).toHaveCount(0)
     await page.reload()
+    // Statistics reopen on the overview (P2 screen review); the table lives on Details.
+    await page.getByRole("tab", { name: english ? "Details" : "Szczegóły", exact: true }).click()
     await expect(page.getByRole("row").filter({ hasText: "CASE-LITERAL" })).toContainText("Nie przypisano")
     // Both formats download exactly the filtered dashboard that is on screen.
     for (const format of ["CSV", "XLSX"] as const) {
@@ -563,7 +567,8 @@ test("failed preference writes restore the saved mode and display a localized er
 async function preparePage(page: Page, initiallyAuthenticated = true, options: {
   incomingBody?: string; customerName?: string; sendGate?: Promise<void>; english?: boolean; fileName?: string;
   caseActions?: boolean; recoverySource?: "manual" | "automatic"; operationalDeadline?: CaseOperationalDeadline;
-  provider?: "SLACK" | "TEAMS" | "TELEGRAM"; channelName?: string; customerId?: string;
+  provider?: "SLACK" | "TEAMS" | "TELEGRAM" | "WHATSAPP" | "DISCORD"; channelName?: string; customerId?: string;
+  replyWindowClosesAt?: string;
   snooze?: boolean;
   activeIgnoreVote?: boolean;
   listExtras?: Record<string, unknown>;
@@ -702,6 +707,7 @@ async function preparePage(page: Page, initiallyAuthenticated = true, options: {
         claimedAt: null, waitingUntil: null, resolvedAt: null, ignoredAt: null, resolutionCategory: null,
         createdAt: listItem.createdAt, updatedAt: listItem.updatedAt, lastActivityAt: listItem.lastActivityAt,
         version: claimed ? 2 : 1, operationalDeadline: options.operationalDeadline,
+        replyWindowClosesAt: options.replyWindowClosesAt ?? null,
       }) })
       return
     }
@@ -822,6 +828,8 @@ async function preparePage(page: Page, initiallyAuthenticated = true, options: {
   return { externalRequests, sends, replyTargets, uploads, retries, historyBefore, supportMessages }
 }
 
+// Cards name the deadline in plain words; the FRT/NRT abbreviation is only in the hover title.
+const deadlineLabel = { FRT: /Pierwsza odpowiedź|First response/, NRT: /Kolejna odpowiedź|Next response/ } as const
 for (const [kind, warningSeconds] of [["FRT", 225], ["NRT", 450]] as const) {
   test(`${kind} countdown ticks to the warning and pauses outside business hours`, async ({ page }) => {
     const observed = Date.parse("2026-11-23T10:59:54Z")
@@ -842,7 +850,7 @@ for (const [kind, warningSeconds] of [["FRT", 225], ["NRT", 450]] as const) {
     await preparePage(page, true, { english: true, operationalDeadline: deadline })
     await page.goto("/cases")
     const tile = page.locator(`button[data-case-id="${caseId}"]`).locator("[data-sla-countdown]")
-    await expect(tile).toContainText(kind)
+    await expect(tile).toContainText(deadlineLabel[kind])
     const browserNow = await page.evaluate(() => Date.now())
     await page.clock.pauseAt(browserNow + 500)
     // Unanswered refreshes keep this observation, so only the browser clock can move it.
@@ -913,7 +921,7 @@ for (const kind of ["FRT", "NRT"] as const) {
         page.getByRole("complementary", { name: english ? "Case details" : "Szczegóły sprawy" })]
         .map(surface => surface.locator("[data-sla-countdown]"))
       for (const badge of badges) {
-        await expect(badge).toContainText(kind)
+        await expect(badge).toContainText(deadlineLabel[kind])
         await expect(badge).toContainText("42")
       }
       const browserNow = await page.evaluate(() => Date.now())
@@ -931,7 +939,8 @@ for (const kind of ["FRT", "NRT"] as const) {
       await page.clock.runFor(180_000)
       for (const [index, badge] of badges.entries()) {
         await expect.poll(async () => minutes((await badge.textContent())!)).toBe(before[index] + 3)
-        await expect(badge).toContainText(english ? "overdue" : "Po terminie")
+        // P2 screen review: the badge says which response is late and by how much (DEC-SCREEN-REVIEW-P2-001).
+        await expect(badge).toContainText(english ? "late by" : "spóźniona o")
       }
     })
   }
@@ -1097,7 +1106,7 @@ async function prepareSettingsApi(page: Page, options: { forbidden?: boolean; pr
 }
 
 const smokeRoutes = [
-  { path: "/cases", heading: "Czaty" },
+  { path: "/cases", heading: "Sprawy" },
   { path: "/statistics", heading: "Statystyki" },
   { path: "/users", heading: "Użytkownicy" },
   { path: "/settings", heading: "Ustawienia" },
@@ -1123,12 +1132,15 @@ for (const english of [true, false]) {
     })
     await page.goto("/settings")
     await page.getByRole("tab",{name:english?"Integrations":"Integracje",exact:true}).click()
+    // Provider internals sit under "Advanced" since the P1 screen review.
+    await page.locator("[data-integration-advanced] > summary").click()
     const defaults = page.getByRole("combobox",{name:english?"Default conversation mode":"Domyślny tryb konwersacji"})
     await expect(defaults).toContainText(english?"Thread-based":"Wątki")
     await defaults.click();await page.getByRole("option",{name:english?"Channel-based":"Cały kanał",exact:true}).click()
     await expect(defaults).toContainText(english?"Channel-based":"Cały kanał")
-    await expect(page.getByText(english?/One active Case per channel/:/Jeden aktywny Case na kanał/)).toBeVisible()
+    await expect(page.getByText(english?/One active Case per channel/:/Jedna aktywna sprawa na kanał/)).toBeVisible()
     await page.reload();await page.getByRole("tab",{name:english?"Integrations":"Integracje",exact:true}).click()
+    await page.locator("[data-integration-advanced] > summary").click()
     await expect(defaults).toContainText(english?"Channel-based":"Cały kanał")
     await page.getByRole("tab",{name:english?"Channels":"Kanały",exact:true}).click()
     const override=page.getByRole("combobox",{name:english?"Conversation mode":"Tryb konwersacji"})
@@ -1216,7 +1228,9 @@ test("Settings explains provider setup and links to the source of credentials", 
   await expect(guide.getByRole("heading", { name: "Common problems" })).toHaveCount(3)
   await expect(guide.getByRole("link", { name: "IDs and secret in Microsoft Entra" })).toHaveAttribute("href", "https://entra.microsoft.com/")
   await page.getByRole("tab", { name: "Integrations", exact: true }).click()
-  await page.getByRole("button", { name: "Add Telegram", exact: true }).click()
+  await page.getByRole("button", { name: "Add communication channel" }).click()
+  await page.locator("[data-wizard-provider='telegram']").click()
+  await page.getByRole("button", { name: "Next: Telegram application details" }).click()
   const credentials = page.getByRole("dialog", { name: "Telegram application credentials" })
   await expect(credentials.getByRole("link", { name: "Telegram API development tools" })).toHaveAttribute("href", "https://my.telegram.org/apps")
 })
@@ -1260,11 +1274,16 @@ test("Teams onboarding saves team and customer with automatic discovery on, whil
   })
   await page.goto("/settings")
   await page.getByRole("tab",{name:"Integracje",exact:true}).click()
+  // Discovery, callback and resync details live under the card's "Zaawansowane" section (P2 #32).
+  await page.locator('[data-integration="slack"]').getByText("Zaawansowane",{exact:true}).click()
   await expect(page.getByRole("textbox",{name:"Adres odbioru"})).toHaveValue("https://instance.example.test/slack/events")
   await expect(page.getByText("Zaproś bota do kanału w Slacku")).toBeVisible()
   await page.getByRole("switch",{name:"Automatycznie wykrywaj kanały",exact:true}).click()
   await expect.poll(()=>writes.some(w=>w.method==="PUT" && (w.body as {automaticDiscovery:boolean}).automaticDiscovery===false)).toBe(true)
-  await page.getByRole("button",{name:"Dodaj Teams",exact:true}).click()
+  // One "Dodaj kanał komunikacji" entry point with a provider choice (P2 #34, connection wizard).
+  await page.getByRole("button",{name:"Dodaj kanał komunikacji",exact:true}).click()
+  await page.getByRole("dialog",{name:"Dodaj kanał komunikacji"}).getByRole("button",{name:/^Microsoft Teams/}).click()
+  await page.getByRole("button",{name:"Dalej: wybierz zespół i klienta",exact:true}).click()
   const dialog=page.getByRole("dialog",{name:"Dodaj Teams",exact:true})
   await expect(dialog.getByRole("switch",{name:"Automatycznie wykrywaj kanały",exact:true})).toBeChecked()
   await dialog.getByRole("textbox",{name:"Nazwa połączenia",exact:true}).fill("Staging Teams")
@@ -1299,7 +1318,7 @@ test("niezalogowany użytkownik trafia na login i może utworzyć sesję", async
   await page.getByRole("button", { name: "Sign in" }).click()
 
   await expect(page).toHaveURL(/\/cases$/)
-  await expect(page.getByRole("heading", { level: 1, name: "Czaty" })).toBeVisible()
+  await expect(page.getByRole("heading", { level: 1, name: "Sprawy" })).toBeVisible()
   expect(externalRequests).toEqual([])
 })
 
@@ -1644,7 +1663,9 @@ for (const look of ["VIOLET", "PRECISION"] as const) {
 
       await page.goto("/settings")
       await page.getByRole("tab", { name: "Integrations", exact: true }).click()
-      await page.getByRole("button", { name: "Add Telegram", exact: true }).click()
+      await page.getByRole("button", { name: "Add communication channel" }).click()
+      await page.locator("[data-wizard-provider='telegram']").click()
+      await page.getByRole("button", { name: "Next: Telegram application details" }).click()
       const dialog = page.getByRole("dialog", { name: "Telegram account" })
       await dialog.getByRole("button", { name: "Connect with QR code" }).click()
       await expect(dialog.getByRole("img", { name: "Telegram sign-in QR code" })).toBeVisible()
@@ -1757,12 +1778,12 @@ test("Settings disables Telegram monitoring only for chats selected by the admin
 
   await page.goto("/settings")
   await page.getByRole("tab", { name: "Channels", exact: true }).click()
-  const chatSearch = page.getByRole("textbox", { name: "Search Telegram chats" })
+  const chatSearch = page.getByRole("textbox", { name: "Search channels" })
   await chatSearch.fill("customer")
-  await page.getByRole("checkbox", { name: "Select visible Telegram chats" }).check()
+  await page.getByRole("checkbox", { name: "Select visible channels" }).check()
   await page.getByRole("button", { name: "Disable monitoring for selected", exact: true }).click()
   const confirmation = page.getByRole("alertdialog")
-  await expect(confirmation).toContainText("Selected Telegram chats: 1")
+  await expect(confirmation).toContainText("Selected channels: 1")
   await confirmation.getByRole("button", { name: "Confirm" }).click()
   await expect(page.getByRole("row", { name: /Customer support/ }).locator("[data-channel-state]")).toHaveText("Monitoring disabled")
   await chatSearch.clear()
@@ -1816,7 +1837,7 @@ test("Settings używa realnego common API do testowania i zmiany statusu integra
 
   await page.goto("/settings")
   await page.getByRole("tab", { name: "Integracje" }).click()
-  await expect(page.getByText("Konfiguracja chroniona")).toBeVisible()
+  await expect(page.getByText("Konfiguracja chroniona")).toHaveCount(0)
 
   await expect(page.getByText("Acme Workspace").first()).toBeVisible()
   await expect(page.getByText("sandbox-secret-must-not-be-rendered")).toHaveCount(0)
@@ -1851,7 +1872,7 @@ test("mobilny widok czatów przechodzi z listy do rozmowy i wraca", async ({ pag
   const { externalRequests } = await preparePage(page)
   await page.goto("/cases")
 
-  const chatList = page.getByRole("region", { name: "Lista czatów" })
+  const chatList = page.getByRole("region", { name: "Lista spraw" })
   await expect(chatList).toBeVisible()
   await page.locator(`button[data-case-id="${caseId}"]`).click()
 
@@ -1874,14 +1895,14 @@ test("language switches immediately, survives reload and leaves customer and pro
   await languageMenu.focus()
   await page.keyboard.press("ArrowRight")
   await page.getByRole("menuitemradio", { name: "English", exact: true }).click()
-  await expect(page.getByRole("heading", { name: "Chats", exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Cases", exact: true })).toBeVisible()
   await expect(page.getByRole("region", { name: "Conversation Nowe" })).toBeVisible()
   await expect(page.getByText("Rozwiązane — treść klienta", { exact: true })).toBeVisible()
   await expect(page.locator(`button[data-case-id="${caseId}"] span[title="#new-channel"]`)).toHaveText("#new-channel")
   await expect(page.getByRole("complementary", { name: "Case details" }).getByText("Nowe", { exact: true })).toBeVisible()
   await page.reload()
   await expect(page.locator("html")).toHaveAttribute("lang", "en")
-  await expect(page.getByRole("heading", { name: "Chats", exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Cases", exact: true })).toBeVisible()
   await page.getByRole("link", { name: "Settings", exact: true }).click()
   await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible()
   await expect(page.getByRole("tab", { name: "Integrations", exact: true })).toBeVisible()
@@ -1992,7 +2013,7 @@ for (const width of [1440, 820, 390, 320]) {
   })
 }
 
-test("Case filters omit customer/channel, retain SLA filtering and buttons show hover and focus feedback", async ({ page }) => {
+test("Case filters offer customer/channel, keep quick views out of the panel, retain SLA filtering and buttons show hover and focus feedback", async ({ page }) => {
   await preparePage(page)
   const queries: string[] = []
   page.on("request", (request) => { const url = new URL(request.url()); if(url.pathname === "/api/v1/cases") queries.push(url.search) })
@@ -2005,8 +2026,10 @@ test("Case filters omit customer/channel, retain SLA filtering and buttons show 
   await page.getByRole("button", {name:"Wszystkie",exact:true}).click()
   await expect(sla).toHaveAttribute("aria-pressed", "false")
   await page.getByRole("button", {name:"Filtry",exact:true}).click()
-  await expect(page.getByLabel("Klient", {exact:true})).toHaveCount(0)
-  await expect(page.getByLabel("Kanał", {exact:true})).toHaveCount(0)
+  // DEC-SCREEN-REVIEW-P2-001 supersedes the earlier "no customer/channel filter" rule.
+  await expect(page.getByLabel("Klient", {exact:true})).toBeVisible()
+  await expect(page.getByLabel("Kanał", {exact:true})).toBeVisible()
+  await expect(page.locator(".usi-menu").getByRole("button", {name:"Moje",exact:true})).toHaveCount(0)
   await expect(page.getByLabel("Dostawca", {exact:true})).toBeVisible()
   await page.keyboard.press("Escape")
   const button = page.getByRole("region", {name:"Rozmowa Slack Test Customer"}).getByRole("button", {name:"Przejmij",exact:true})
@@ -2025,7 +2048,7 @@ for (const width of [1440, 390]) {
     await page.locator(`button[data-case-id="${caseId}"]`).click()
     const panel = page.getByRole("region", {name: "Rozmowa Slack Test Customer"})
     await panel.getByRole("button", {name: "Przejmij", exact: true}).click()
-    for (const name of ["Rozwiąż", "Administruj"]) {
+    for (const name of ["Rozwiąż", "Przypisz innemu agentowi…"]) {
       const button = panel.getByRole("button", {name, exact: true})
       await expect(button).toBeEnabled()
       const resting = await button.evaluate(node => getComputedStyle(node).boxShadow)
@@ -2219,6 +2242,7 @@ for (const english of [true, false]) {
         if (view === 0) await page.goto("/settings")
         else await page.reload()
         await page.getByRole("tab", {name: english ? "Integrations" : "Integracje", exact: true}).click()
+        await page.locator("[data-integration-advanced] > summary").click()
         const panel = page.getByRole("region", {name: english ? "Message recovery (resync)" : "Odzyskiwanie wiadomości (resync)", exact: true})
         await expect(panel.getByText(expected)).toContainText(code)
       }
@@ -2245,6 +2269,7 @@ for (const provider of ["SLACK", "TEAMS"] as const) {
     })
     await page.goto("/settings")
     await page.getByRole("tab", { name: "Integracje", exact: true }).click()
+    await page.locator("[data-integration-advanced] > summary").click()
     const panel = page.getByRole("region", { name: "Odzyskiwanie wiadomości (resync)" })
     await expect(panel.getByRole("switch", { name: "Włącz resync", exact: true })).not.toBeChecked()
     await panel.getByRole("switch", { name: "Włącz resync", exact: true }).click()
@@ -2262,6 +2287,7 @@ for (const provider of ["SLACK", "TEAMS"] as const) {
     expect(starts[1]).toEqual({ mode: "all_history" })
     await page.reload()
     await page.getByRole("tab", { name: "Integracje", exact: true }).click()
+    await page.locator("[data-integration-advanced] > summary").click()
     await expect(panel.getByRole("switch", { name: "Automatyczny resync", exact: true })).toBeChecked()
   })
 }
@@ -2383,7 +2409,8 @@ test("Settings configures system e-mail with a write-only password, a test send 
   })
 
   await page.goto("/settings?tab=mail")
-  await expect(page.getByRole("heading", { name: "E-mail (SMTP)" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "System mail (SMTP)" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Add rule" })).toHaveCount(0)
   await page.getByRole("radio", { name: "Microsoft 365" }).click()
   await expect(page.getByLabel("SMTP server")).toHaveValue("smtp.office365.com")
   await page.getByLabel("Username").fill("support@acme.test")
@@ -2402,6 +2429,8 @@ test("Settings configures system e-mail with a write-only password, a test send 
   await expect(page.getByText("Test message sent")).toBeVisible()
   expect(writes[1]).toEqual({ path: "/api/v1/admin/mail/test", body: { recipient: null } })
 
+  // E-mail rules sit with the channel notification targets (DEC-SCREEN-REVIEW-P2-001).
+  await page.goto("/settings?tab=notifications")
   await page.getByRole("button", { name: "Add rule" }).click()
   const dialog = page.getByRole("dialog", { name: "Add e-mail rule" })
   await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("SLA breach")
@@ -2447,7 +2476,8 @@ test("Settings connects a support mailbox with a write-only password and reports
 
   await page.goto("/settings")
   await page.getByRole("tab", { name: "Integrations" }).click()
-  await page.getByRole("button", { name: "Add e-mail" }).click()
+  await page.getByRole("button", { name: "Add communication channel" }).click()
+  await page.locator("[data-wizard-provider='email']").click()
   const dialog = page.getByRole("dialog", { name: "Add e-mail mailbox" })
   await expect(dialog.getByText("A new e-mail creates a new case")).toBeVisible()
   await expect(dialog.getByLabel("IMAP server")).toHaveValue("imap.gmail.com")
@@ -2503,5 +2533,281 @@ test("forgot password sends a neutral request and an e-mailed link prefills the 
     { path: "/api/v1/auth/password-reset/request", body: { email: "anna.kowalska@firma.pl" } },
     { path: "/api/v1/auth/credentials/complete", body: { token, password: "test-only-credential-123" } },
   ])
+  expect(externalRequests).toEqual([])
+})
+
+test("Push notifications are turned on per device with per-kind choices and never cache the API (DEC-WEB-PUSH-001)", async ({ page }) => {
+  const { externalRequests } = await preparePage(page, true, { english: true })
+  // Playwright blocks service workers and headless Chromium has no push service (FCM is outside CI): the permission is
+  // granted and a fake registration's PushManager returns a subscription with encryption keys.
+  await page.addInitScript(() => {
+    Object.defineProperty(Notification, "permission", { configurable: true, get: () => "granted" })
+    Notification.requestPermission = async () => "granted"
+    let current: unknown = null
+    const subscription = {
+      endpoint: "https://fcm.googleapis.com/fcm/send/e2e-device",
+      toJSON: () => ({ endpoint: "https://fcm.googleapis.com/fcm/send/e2e-device", keys: { p256dh: "BPk-e2e", auth: "e2e-auth" } }),
+      unsubscribe: async () => { current = null; return true },
+    }
+    const registration = { pushManager: { getSubscription: async () => current, subscribe: async () => (current = subscription) } }
+    const container = navigator.serviceWorker
+    container.register = async () => registration as unknown as ServiceWorkerRegistration
+    container.getRegistration = async () => registration as unknown as ServiceWorkerRegistration
+    Object.defineProperty(container, "ready", { configurable: true, get: () => Promise.resolve(registration) })
+  })
+  let configured = false
+  let preferences = { newCase: true, assigned: true, customerReply: true, slaWarning: true }
+  let subscriptions = 0
+  const writes: Array<{ method: string; path: string; body: unknown }> = []
+  await page.route("**/api/v1/users/me/push**", async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (request.method() === "GET") return route.fulfill({ json: configured
+      ? { enabled: true, publicKey: "BAEC_w", subscriptionCount: subscriptions, preferences } : { enabled: false, subscriptionCount: 0, preferences } })
+    writes.push({ method: request.method(), path, body: request.postDataJSON() })
+    if (path.endsWith("/preferences")) {
+      preferences = request.postDataJSON()
+      return route.fulfill({ json: preferences })
+    }
+    subscriptions += path.endsWith("/remove") ? -1 : 1
+    return route.fulfill({ status: 204 })
+  })
+
+  await page.goto("/settings")
+  await page.getByRole("tab", { name: "Inbox preferences" }).click()
+  const card = page.locator("[data-push-notifications]")
+  await expect(card).toContainText("Push notifications are not configured on the server.")
+
+  configured = true
+  await page.reload()
+  await page.getByRole("tab", { name: "Inbox preferences" }).click()
+  await expect(card).toContainText("Off for this device.")
+  await card.getByRole("button", { name: "Turn on for this device" }).click()
+  await expect(card).toContainText("On for this device.")
+  expect(writes[0]).toEqual({ method: "POST", path: "/api/v1/users/me/push/subscriptions",
+    body: { endpoint: "https://fcm.googleapis.com/fcm/send/e2e-device", keys: { p256dh: "BPk-e2e", auth: "e2e-auth" } } })
+  await expect(card).toContainText("Registered devices: 1.")
+
+  await card.getByRole("checkbox", { name: /Customer reply/ }).uncheck()
+  await expect(card.getByRole("checkbox", { name: /Customer reply/ })).not.toBeChecked()
+  expect(writes[1]).toEqual({ method: "PUT", path: "/api/v1/users/me/push/preferences",
+    body: { newCase: true, assigned: true, customerReply: false, slaWarning: true } })
+
+  await card.getByRole("button", { name: "Turn off on this device" }).click()
+  await expect(card).toContainText("Off for this device.")
+  expect(writes[2]).toEqual({ method: "POST", path: "/api/v1/users/me/push/subscriptions/remove",
+    body: { endpoint: "https://fcm.googleapis.com/fcm/send/e2e-device" } })
+  expect(externalRequests).toEqual([])
+})
+
+test("Routing rules are added, reordered and skip people who set an absence (DEC-ROUTING-RULES-001)", async ({ page }) => {
+  const { externalRequests } = await preparePage(page, true, { english: true })
+  await prepareSettingsApi(page)
+  const customer = { id: "018f0000-0000-7000-8000-000000000601", name: "Acme Retail", active: true }
+  const bartek = "018f0000-0000-7000-8000-000000000602"
+  const people = [
+    { id: authenticatedSession.id, displayName: authenticatedSession.displayName, assignable: true },
+    { id: bartek, displayName: "Bartek Nowak", assignable: true, awayUntil: "2099-01-01T08:00:00Z" },
+  ]
+  let rules = [{ id: "018f0000-0000-7000-8000-000000000610", position: 0, name: "Everyone else", enabled: true, channelIds: [], customerIds: [],
+    phrases: [], targetType: "ROUND_ROBIN", targetUserIds: [bartek, authenticatedSession.id], lastAssignedUserId: null, version: 0 }]
+  const writes: Array<{ method: string; path: string; body: unknown }> = []
+  let awayUntil: string | undefined
+  await page.route("**/api/v1/admin/customers", (route) => route.fulfill({ json: [customer] }))
+  await page.route("**/api/v1/admin/assignment-rules**", async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (request.method() === "GET") return route.fulfill({ json: { rules, people } })
+    writes.push({ method: request.method(), path, body: request.postDataJSON() })
+    if (path.endsWith("/order")) {
+      const ids: string[] = request.postDataJSON().ruleIds
+      rules = ids.map((id, position) => ({ ...rules.find((rule) => rule.id === id)!, position }))
+      return route.fulfill({ json: { rules, people } })
+    }
+    const created = { ...request.postDataJSON(), id: "018f0000-0000-7000-8000-000000000611", position: rules.length, lastAssignedUserId: null, version: 0 }
+    rules = [...rules, created]
+    return route.fulfill({ status: 201, json: created })
+  })
+  await page.route("**/api/v1/users/me/away", async (route) => {
+    if (route.request().method() === "PUT") {
+      awayUntil = route.request().postDataJSON().awayUntil
+      writes.push({ method: "PUT", path: "/api/v1/users/me/away", body: route.request().postDataJSON() })
+    }
+    return route.fulfill({ json: awayUntil ? { awayUntil } : {} })
+  })
+
+  await page.goto("/settings")
+  await page.getByRole("tab", { name: "Rules", exact: true }).click()
+  const list = page.getByRole("list", { name: "Rule order" })
+  await expect(list.locator("[data-routing-rule='Everyone else']")).toContainText("When: every new case")
+  await expect(list.locator("[data-routing-rule='Everyone else']")).toContainText("Bartek Nowak (away until")
+  await expect(list.locator("[data-routing-rule='Everyone else']")).toContainText(`next: ${authenticatedSession.displayName}`)
+
+  await page.getByRole("button", { name: "New rule" }).click()
+  const dialog = page.getByRole("dialog", { name: "New rule" })
+  await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Invoices")
+  await dialog.getByRole("group", { name: "Rule customers" }).getByRole("checkbox", { name: "Acme Retail" }).check()
+  await dialog.getByRole("textbox", { name: "Text contains a phrase" }).fill("invoice, Invoice\nrefund")
+  await expect(dialog.getByRole("button", { name: "Add rule" })).toBeDisabled()
+  await dialog.getByRole("group", { name: "Rule people" }).getByRole("radio", { name: authenticatedSession.displayName }).check()
+  await dialog.getByRole("button", { name: "Add rule" }).click()
+  await expect(dialog).toBeHidden()
+  expect(writes[0]).toEqual({ method: "POST", path: "/api/v1/admin/assignment-rules", body: { name: "Invoices", enabled: true, channelIds: [],
+    customerIds: [customer.id], phrases: ["invoice", "refund"], topics: [], targetType: "USER", targetUserIds: [authenticatedSession.id] } })
+  await expect(list.locator("[data-routing-rule='Invoices']")).toContainText("When: Acme Retail or „invoice” or „refund”")
+
+  await page.getByRole("button", { name: "Move up: Invoices" }).click()
+  await expect(list.locator("li").first()).toHaveAttribute("data-routing-rule", "Invoices")
+  expect(writes[1]).toEqual({ method: "PUT", path: "/api/v1/admin/assignment-rules/order",
+    body: { ruleIds: ["018f0000-0000-7000-8000-000000000611", "018f0000-0000-7000-8000-000000000610"] } })
+
+  await page.getByRole("tab", { name: "Inbox preferences" }).click()
+  const away = page.locator("[data-away-status]")
+  await expect(away).toContainText("You are available to routing rules.")
+  await away.getByLabel("Away until").fill("2099-03-02T09:30")
+  await away.getByRole("button", { name: "Set absence" }).click()
+  await expect(away).toContainText("You are away until")
+  expect((writes[2].body as { awayUntil: string }).awayUntil).toBe(new Date("2099-03-02T09:30").toISOString())
+  await away.getByRole("button", { name: "I'm back" }).click()
+  await expect(away).toContainText("You are available to routing rules.")
+  expect(writes[3].body).toEqual({})
+  expect(externalRequests).toEqual([])
+})
+
+test("AI summary, reply suggestion, urgency and on-click translation go through the server only (DEC-AI-GEMINI-001, DEC-TRANSLATION-001)", async ({ page }) => {
+  const { externalRequests, sends, supportMessages } = await preparePage(page, true, { english: true, incomingBody: "Hello, our invoice export stopped working this morning." })
+  const calls: Array<{ method: string; path: string; body: unknown }> = []
+  let quotaExhausted = false
+  let origin: { messageId: string; originalText: string; targetLanguage: string } | undefined
+  await page.route("**/api/v1/ai/status", (route) => route.fulfill({ json: { aiAvailable: true, aiQuotaExhausted: quotaExhausted,
+    translationAvailable: true, translationLimitReached: false, targetLanguage: "pl", topics: ["Awaria", "Inne"] } }))
+  await page.route("**/api/v1/cases/ai-insights**", (route) => route.fulfill({ json: [{ caseId, topic: "Awaria", urgent: true }] }))
+  await page.route(`**/api/v1/cases/${caseId}/translations`, (route) => route.fulfill({ json: { targetLanguage: "pl", items: [
+    { messageId: inboundMessageId, direction: "INBOUND", sourceLanguage: "en" },
+    ...(origin ? [{ messageId: origin.messageId, direction: "OUTBOUND", targetLanguage: origin.targetLanguage, text: origin.originalText }] : []),
+  ] } }))
+  await page.route((url) => /^\/api\/v1\/(cases|messages|translations)\/.*\/?(ai\/summary|ai\/reply-suggestion|translation|translation-origin|preview)$/.test(url.pathname), async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    calls.push({ method: request.method(), path, body: request.postDataJSON() })
+    if (path.endsWith("/ai/summary")) {
+      if (calls.filter((call) => call.path.endsWith("/ai/summary")).length > 1) {
+        quotaExhausted = true
+        return route.fulfill({ status: 429, contentType: "application/problem+json",
+          json: { code: "RATE_LIMITED", title: "Too many requests", status: 429, detail: "AI limit reached.", correlationId: "e2e-ai" } })
+      }
+      return route.fulfill({ json: { text: "Klient zgłasza, że eksport faktur przestał działać rano." } })
+    }
+    if (path.endsWith("/ai/reply-suggestion")) return route.fulfill({ json: { text: "Thank you, we are checking the invoice export now." } })
+    if (path.endsWith("/translation-origin")) {
+      origin = { messageId: path.split("/")[4], ...request.postDataJSON() }
+      return route.fulfill({ status: 204 })
+    }
+    if (path.endsWith("/translation")) return route.fulfill({ json: { messageId: inboundMessageId, direction: "INBOUND", sourceLanguage: "en",
+      targetLanguage: "pl", text: "Dzień dobry, nasz eksport faktur przestał dziś rano działać." } })
+    return route.fulfill({ json: { text: "Thank you, we are already checking the invoice export." } })
+  })
+
+  await page.goto(`/cases?caseId=${caseId}`)
+  const card = page.locator(`button[data-case-id="${caseId}"]`)
+  await expect(card.locator("[data-case-urgent]")).toHaveText("Urgent")
+  await expect(card.locator("[data-case-topic]")).toHaveText("Awaria")
+
+  const incoming = page.locator(`[data-message-id="${inboundMessageId}"]`)
+  await expect(incoming.locator("[data-message-language='en']")).toContainText("English")
+  await incoming.getByRole("button", { name: "Translate" }).click()
+  await expect(incoming.locator("[data-message-translation]")).toContainText("nasz eksport faktur przestał dziś rano działać")
+  await expect(incoming.getByRole("button", { name: "Translate" })).toHaveCount(0)
+
+  await page.getByRole("button", { name: "Summarize" }).click()
+  await expect(page.locator("[data-ai-summary]")).toContainText("eksport faktur przestał działać")
+  await page.getByRole("button", { name: "Close summary" }).click()
+  await expect(page.locator("[data-ai-summary]")).toHaveCount(0)
+
+  await page.locator("[data-case-action-region]").getByRole("button", { name: "Claim", exact: true }).click()
+  const reply = page.getByRole("textbox", { name: "Reply text" })
+  await expect(reply).toBeEnabled()
+  await reply.fill("Sprawdzamy")
+  await page.getByRole("button", { name: "Suggest a reply" }).click()
+  await expect(reply).toHaveValue("Thank you, we are checking the invoice export now.")
+
+  await reply.fill("Dziękujemy, sprawdzamy eksport faktur.")
+  await page.getByRole("button", { name: "Send in: English" }).click()
+  const dialog = page.getByRole("dialog", { name: "Send in: English" })
+  const translated = dialog.locator("[data-translated-text]")
+  await expect(translated).toHaveValue("Thank you, we are already checking the invoice export.")
+  await translated.fill("Thank you, we are checking the invoice export right now.")
+  await dialog.getByRole("button", { name: "Send translation" }).click()
+  await expect(dialog).toBeHidden()
+  expect(sends).toEqual(["Thank you, we are checking the invoice export right now."])
+  await expect(reply).toHaveValue("")
+  const sentId = supportMessages.at(-1)!.id
+  await expect.poll(() => origin).toEqual({ messageId: sentId, originalText: "Dziękujemy, sprawdzamy eksport faktur.", targetLanguage: "en" })
+  const sent = page.locator(`[data-message-id="${sentId}"]`)
+  await sent.locator("[data-translation-origin] summary").click()
+  await expect(sent.locator("[data-translation-origin]")).toContainText("Dziękujemy, sprawdzamy eksport faktur.")
+
+  await page.getByRole("button", { name: "Summarize" }).click()
+  await expect(page.locator("[data-ai-summary]")).toContainText("AI limit for today used up")
+  await expect(page.locator("[data-ai-quota]")).toHaveText("AI limit for today used up")
+  await expect(page.getByRole("button", { name: "Summarize" })).toBeDisabled()
+
+  expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
+    `POST /api/v1/messages/${inboundMessageId}/translation`,
+    `POST /api/v1/cases/${caseId}/ai/summary`,
+    `POST /api/v1/cases/${caseId}/ai/reply-suggestion`,
+    "POST /api/v1/translations/preview",
+    `POST /api/v1/messages/${sentId}/translation-origin`,
+    `POST /api/v1/cases/${caseId}/ai/summary`,
+  ])
+  expect(calls[2].body).toEqual({ draft: "Sprawdzamy" })
+  expect(calls[3].body).toEqual({ text: "Dziękujemy, sprawdzamy eksport faktur.", targetLanguage: "en" })
+  expect(externalRequests).toEqual([])
+})
+
+test("WhatsApp is connected from the wizard with write-only credentials and a closed reply window is explained (DEC-WHATSAPP-CHANNEL-001)", async ({ page }) => {
+  const { externalRequests } = await preparePage(page, true, { english: true, provider: "WHATSAPP", channelName: "+48 600 100 200",
+    replyWindowClosesAt: "2026-01-01T00:00:00Z" })
+  await prepareSettingsApi(page)
+  const customer = { id: "018f0000-0000-7000-8000-000000000601", name: "Acme Retail", active: true }
+  const numberId = "018f0000-0000-7000-8000-000000000602"
+  const writes: unknown[] = []
+  const view = { integrationId: numberId, displayName: "Helpline", status: "ENABLED", phoneNumberId: "106540352242922",
+    displayPhoneNumber: "+48 555 000 111", defaultCustomerId: customer.id, accessTokenConfigured: true, appSecretConfigured: true,
+    webhookUrl: `http://127.0.0.1/api/v1/provider-callbacks/whatsapp/${numberId}`, verifyToken: "test-only-verify-token", connectedAt: "2026-12-04T09:00:00Z" }
+  await page.route("**/api/v1/admin/customers", (route) => route.fulfill({ json: [customer] }))
+  await page.route("**/api/v1/admin/integrations/whatsapp", async (route) => {
+    expect(route.request().headers()["x-xsrf-token"]).toBe("e2e-csrf")
+    writes.push(route.request().postDataJSON())
+    return route.fulfill({ status: 201, json: view })
+  })
+  await page.route(`**/api/v1/admin/integrations/${numberId}/whatsapp-number`, (route) => route.fulfill({ json: view }))
+
+  await page.goto("/settings")
+  await page.getByRole("tab", { name: "Integrations" }).click()
+  await page.getByRole("button", { name: "Add communication channel" }).click()
+  await page.getByRole("button", { name: /^WhatsApp/ }).click()
+  await expect(page.locator("[data-wizard-steps='whatsapp']")).toContainText("only within 24 hours")
+  await page.getByRole("button", { name: "Next: WhatsApp number details" }).click()
+
+  const dialog = page.getByRole("dialog", { name: "Add WhatsApp number" })
+  await dialog.getByRole("textbox", { name: /^Phone number ID/ }).fill("106540352242922")
+  await dialog.getByLabel(/^Access token/).fill("test-only-whatsapp-token")
+  await dialog.getByLabel(/^App secret/).fill("test-only-whatsapp-app-secret")
+  await expect(dialog.getByRole("combobox", { name: "Default customer for new contacts" })).toContainText("Acme Retail")
+  await dialog.getByRole("button", { name: "Connect number" }).click()
+
+  const configured = page.getByRole("dialog", { name: "Configure WhatsApp number" })
+  await expect(configured.locator("[data-whatsapp-webhook]")).toContainText(`/api/v1/provider-callbacks/whatsapp/${numberId}`)
+  await expect(configured.locator("[data-whatsapp-webhook]")).toContainText("test-only-verify-token")
+  await expect(configured.getByLabel(/^Access token/)).toHaveValue("")
+  expect(writes).toEqual([{ displayName: null, phoneNumberId: "106540352242922", defaultCustomerId: customer.id,
+    accessToken: "test-only-whatsapp-token", appSecret: "test-only-whatsapp-app-secret" }])
+  await expect(page.getByText("test-only-whatsapp-token")).toHaveCount(0)
+
+  await page.goto(`/cases?caseId=${caseId}`)
+  await expect(page.locator("[data-reply-unavailable]")).toHaveText("The reply window is closed. You can reply when the customer writes again")
+  await expect(page.getByText("Add files")).toHaveCount(0)
+  await expect(page.getByText("Reply in WhatsApp")).toBeVisible()
   expect(externalRequests).toEqual([])
 })

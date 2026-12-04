@@ -14,9 +14,11 @@ export const inboxStatuses = [
   "resolved",
 ] as const
 
+// DEC-SCREEN-REVIEW-P2-001 (#28): the same words as the Case badge (inboxStatusLabels), so the inbox filter and
+// Statistics name a status the way the Case list does.
 export const inboxWorkflowStatusLabels = {
   NEW: "Nowe",
-  OPEN: "Otwarte",
+  OPEN: "W trakcie weryfikacji",
   WAITING_ON_CUSTOMER: "Oczekuje na klienta",
   RESOLVED: "Rozwiązane",
 } as const
@@ -84,6 +86,8 @@ export interface InboxCase {
   lastMessageFile?: string
   integration?: { name: string; workspace?: string; externalChannelId: string; telegramAccount?: boolean }
   availableActions?: string[]
+  /** WhatsApp only: when the 24-hour reply window after the customer's last message closes (DEC-WHATSAPP-CHANNEL-001). */
+  replyWindowClosesAt?: string
   unreadForCurrentUser: boolean
   snoozedForCurrentUserUntil?: string
   snoozedForCurrentUserAt?: string

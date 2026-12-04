@@ -241,6 +241,10 @@ export async function prepareDesign(page: Page, options: Options = {}) {
       return json(saved ? { ...saved, saved: true } : { look: "VIOLET", mode: "DARK", saved: false })
     }
     if (path === "/users/me/inbox-preferences") return json({ mode: "UNIFIED" })
+    // Roadmap 2026-12: AI stays off in the reference screens and the customer has no team note yet.
+    if (path === "/ai/status") return json({ aiAvailable: false, aiQuotaExhausted: false, translationAvailable: false, translationLimitReached: false, targetLanguage: "en", topics: [] })
+    const customerNote = path.match(/^\/customers\/([^/]+)\/note$/)
+    if (customerNote && method === "GET") return json({ customerId: customerNote[1], version: 0 })
     if (path.startsWith("/admin/") && state.session.role !== "ADMIN") return forbidden()
 
     if (path === "/cases") return json({ items: caseSeeds.map(listItem), nextCursor: null, quickViewCounts: { unassigned: 7, mine: 3, sla: 2, all: 20 } })

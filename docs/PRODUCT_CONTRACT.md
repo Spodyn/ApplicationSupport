@@ -8,7 +8,7 @@ This document is normative. Words such as **must**, **must not**, **only**, **al
 ## 1. V1 scope and tenancy
 
 1. V1 supports **Slack, Microsoft Teams and Telegram**.
-2. AI features are outside v1. The e-mail support channel is owner-approved under DEC-EMAIL-CHANNEL-001 (see the section below). Outgoing system e-mail (account and notification messages) is owner-approved under DEC-SYSTEM-MAIL-001 and is not a support channel.
+2. AI assistance and translation are optional, off by default and owner-approved under DEC-AI-GEMINI-001 and DEC-TRANSLATION-001 (see the section below); no other AI functionality is in v1. The e-mail support channel is owner-approved under DEC-EMAIL-CHANNEL-001, and WhatsApp and Discord under DEC-WHATSAPP-CHANNEL-001 and DEC-DISCORD-CHANNEL-001 (see the sections below). Outgoing system e-mail (account and notification messages) is owner-approved under DEC-SYSTEM-MAIL-001 and is not a support channel.
 3. Every customer has a separate deployment, PostgreSQL database, object storage, secrets and configuration.
 4. Runtime tables do not use a `tenant_id` in v1 and the application exposes no cross-tenant API or tenant selector.
 5. The codebase must remain shared: no customer-specific code forks.
@@ -380,3 +380,106 @@ Owner-approved corrections from the QA feedback round. They add no role, permiss
 - **Attachments:** the common attachment limits apply. Files are quarantined and served or forwarded only after a `CLEAN` scan.
 
 Workflow, the six statuses, roles, permissions and SLA definitions are unchanged. See [EMAIL_CHANNEL.md](EMAIL_CHANNEL.md).
+
+## Owner-approved saved replies (2026-12-04)
+
+DEC-SAVED-REPLIES-001 adds saved replies to the reply composer:
+
+- **Scope:** every user manages their own personal replies. Team replies are visible to everyone and written only by ADMIN; their changes are audited without the reply body.
+- **Lifecycle:** replies are archived, never deleted. An optional shortcut is unique among active replies of one scope and owner.
+- **Insertion:** `/` at the start of an empty reply or the Templates button opens a searchable list with a preview. Variables `{{klient}}`, `{{osoba}}`, `{{agent}}`, `{{kanał}}`, `{{numer_sprawy}}` and `{{godziny_pracy}}` are filled from the Case and the active business hours. A value that is not known stays visible and blocks sending until the agent fills it in.
+- **Formatting:** one format (`**bold**`, `- ` lists, `[text](url)`) is sent as Slack mrkdwn or Teams markdown, and as plain text to Telegram and e-mail.
+- **Statistics:** usage count and last use are shown in Settings → Gotowe odpowiedzi.
+
+Workflow, the six statuses, roles, permissions and SLA definitions are unchanged.
+
+## Owner-approved customer history and note (2026-12-04)
+
+DEC-CUSTOMER-HISTORY-001 adds customer context to the Case details panel:
+
+- **Previous Cases:** "Poprzednie zgłoszenia tego klienta" lists the customer's other Cases from every channel with channel, date, status and the first line. Each item opens its Case. The list uses the existing case list filtered by customer and its visibility rules.
+- **Customer note:** one team note per customer, up to 2000 characters, for example "klient premium, eskalować do Ani". Every authenticated user can read and edit it, like internal Case notes. Edits are protected by a version, show who changed the note and when, and are audited without the note text.
+
+This is not a CRM: no contacts, pipelines or offers. Roles, permissions and workflow are unchanged.
+
+## Owner-approved keyboard shortcuts (2026-12-04)
+
+DEC-SHORTCUTS-001 adds keyboard shortcuts to the Cases screen: J/K for the next and previous Case, R to reply, I for an internal note, E to resolve and ? for the cheat sheet. N keeps opening notifications. They do nothing while the agent is typing, inside a dialog or with a modifier key, and only run actions the server already offers. After resolving, the next open Case in the current list opens. Roles, permissions and workflow are unchanged.
+
+## Owner-approved screen-review P2 fixes (2026-12-04)
+
+DEC-SCREEN-REVIEW-P2-001 applies the P2 items of the screen review:
+
+- **Inbox:** sort by priority (default) or by nearest SLA deadline; filters for customer and channel (this supersedes the earlier decision to hide them); quick views are not repeated in the filter panel.
+- **Conversation:** the header wraps instead of truncating; the Case number is a copy button; "Zgłoś do zignorowania (n z m)" explains the vote; the reply field grows with the text; each user may choose Ctrl+Enter sending, Enter stays the default.
+- **Administration of a Case:** "Przypisz innemu agentowi…" and "Wymuś rozwiązanie…" are separate actions with their own dialogs.
+- **Details and Statistics:** one plain sentence for a missed SLA deadline; Statistics open on an overview with four numbers; status names match the inbox.
+- **Settings:** Notifications holds both channel targets and e-mail rules, and a target can receive a test alert without Case data; the SMTP tab is "Poczta systemowa"; channels can be searched, filtered by platform and monitored in bulk on every platform; customers show active channels and open Cases; business hours offer the full time zone list, Polish public holidays in one click, date-range exceptions and copying Monday to weekdays; the out-of-office message uses Polish variable names and may add an English version after the Polish one in the same message; SLA times take minutes, hours or days and are grouped into customer deadlines and team reminders; empty tables say what to do next.
+
+Items 26 (hiding team chat, @mentions in notes) and 37 (one rule for channels without a customer) still need an owner decision. Roles, permissions, workflow statuses and the SLA calculation are unchanged.
+
+## Owner-approved routing rules (2026-12-04)
+
+DEC-ROUTING-RULES-001 lets administrators give new Cases an owner automatically (Settings → Reguły):
+
+- **Conditions:** channel, customer, or a phrase in the customer's first message (case-insensitive). A rule matches when any of its conditions match; a rule without conditions matches every new Case.
+- **Order:** rules are checked from the top and can be reordered by dragging or with the arrow buttons. Disabled rules are skipped.
+- **Target:** one person, or a group served in turn (round-robin). People who are inactive or have set "Poza biurem do" are skipped; a single-person rule whose person is away passes the Case to the next matching rule.
+- **Effect:** the backend applies the first rule with an available person when intake creates the Case, using the same semantics as the administrative assignment (owner set, NEW to VERIFICATION, SLA claim recorded). The change is audited as a SYSTEM action with the rule id. With no matching rule the Case stays NEW for the team to claim.
+- **Away:** every user can set a personal "away until" (up to a year ahead) in Preferencje skrzynki and clear it with "Jestem z powrotem". It only affects routing; Cases already assigned stay with their owner.
+
+Rules never set any other status, never re-route follow-up messages and do not change roles or permissions. Creating, editing, reordering and deleting rules is limited to administrators and audited. A rule may also list AI Case topics (DEC-AI-GEMINI-001): that condition is checked when background classification has chosen a topic, a few seconds after intake, and only if the Case is still NEW and unowned.
+
+## Owner-approved Web Push and weekly report (2026-12-04)
+
+DEC-WEB-PUSH-001 adds browser push notifications:
+
+- **Per device:** in Preferencje skrzynki a person turns push on for the current browser ("Włącz na tym urządzeniu") and off again; the browser asks for permission. On iPhone and iPad the app must first be added to the home screen. When the server has no VAPID keys the card says push is not configured.
+- **Kinds (per person, all on by default):** a new Case nobody has claimed; a Case someone else assigned to me; a customer reply in my Case (not the first message); an approaching SLA deadline (to the owner, or to everyone for an unclaimed Case).
+- **Content:** Case reference, channel, sender and platform only — never a message body — in the organisation's language. Clicking opens the Case in the application.
+- **Delivery:** durable, deduplicated per event and person, retried with backoff for 24 hours; subscriptions the push service reports as gone are removed. A person keeps at most ten devices.
+
+DEC-WEEKLY-REPORT-001 adds a weekly summary to system e-mail:
+
+- **Opt-in by rule:** an e-mail rule (Settings → Powiadomienia) selects "Raport tygodniowy". Recipients are administrators and fixed addresses; "Właściciel sprawy" does not apply and the editor says so.
+- **When:** Monday from 08:00 in the business-hours time zone, once per ISO week, covering the previous Monday–Sunday.
+- **Content:** new, resolved and currently open Cases; median first response; first-response SLA met (met/due); the five busiest channels; the five oldest open Cases with customer and age. Figures, names and Case references only — never conversation text.
+
+Neither feature changes workflow statuses, roles, permissions or SLA calculation.
+
+## Owner-approved AI assistance and translation (2026-12-04)
+
+DEC-AI-GEMINI-001 adds optional AI assistance:
+
+- **Off by default.** An administrator turns it on in Settings → AI i tłumaczenie. It works only when the server has a provider key; without one the settings say so and the conversation shows no AI controls. The default provider is the free Gemini tier; the provider sits behind one server interface and CI uses a deterministic fake.
+- **Summary:** "Podsumuj" in the conversation header shows a short summary above the messages until it is closed.
+- **Reply suggestion:** "Zaproponuj odpowiedź" next to the templates fills the reply draft (taking what the agent already wrote into account). The agent edits and sends it; AI never sends anything.
+- **Topic and urgency:** new Cases are classified in the background into one topic from the administrator's list (up to 30) and an urgency flag. The list and Case details show "Pilne" and the topic. Routing rules may match a topic.
+- **Data sent:** the conversation text with the labels Customer/Team only — no names, internal notes or attachments — bounded to 60 messages and 15,000 characters.
+- **Daily limit:** when the provider's free daily limit is used up, the UI shows "Limit AI na dziś wyczerpany" and the AI buttons stay inactive until it renews; classification resumes afterwards.
+
+DEC-TRANSLATION-001 adds optional translation (Google Cloud Translation):
+
+- **On click only:** the language of customer messages is detected locally; a message in another language than the organisation's shows e.g. "angielski · Przetłumacz", and the translation appears under the original after the click. Translations are stored and reused.
+- **Reply in the customer's language:** "Wyślij po …" translates the draft for review, lets the agent edit the translation, sends only the translated text and keeps the agent's original next to the sent message ("pokaż oryginał").
+- **Monthly limit:** characters sent to the provider are counted per calendar month against an administrator-set limit (default 500,000). The settings show usage, warn at 80% and translation is blocked when the limit is reached.
+
+Neither feature changes workflow statuses, roles, permissions or SLA calculation; the settings are ADMIN-only and audited.
+
+## Owner-approved WhatsApp and Discord channels (2026-12-04)
+
+**DEC-WHATSAPP-CHANNEL-001.** WhatsApp Business through Meta's Cloud API is a support provider (`WHATSAPP`).
+
+- **Connection:** an ADMIN with `manage_integrations` enters the Phone number ID, a permanent system-user access token and the app secret. The token is checked against the Graph API before saving; both secrets are write-only and encrypted. After saving, the dialog shows the number's own webhook URL and a generated verify token for the Meta app.
+- **Intake:** every webhook must carry a valid `X-Hub-Signature-256`. Each customer phone number is a channel assigned to the number's default customer until remapped, with one active Case per contact. Images, documents and voice notes are recorded as a text placeholder and not imported.
+- **24-hour window:** WhatsApp accepts a free-form reply only within 24 hours of the customer's last message. Message templates are not used. Outside the window the server withholds `REPLY` and rejects sending, and the composer shows "Okno odpowiedzi zamknięte, możesz odpisać, gdy klient napisze ponownie". Internal notes stay available.
+- **Replies:** plain text up to 4096 characters, without attachments, quoting the customer's message when the agent picks one.
+
+**DEC-DISCORD-CHANNEL-001.** Discord text channels are a support provider (`DISCORD`) through the organisation's own bot.
+
+- **Connection:** an ADMIN with `manage_integrations` enters the Application ID, Server ID and bot token (checked against the server, write-only and encrypted) and adds the bot with the invite link, which asks only for reading channels, sending messages and replying in threads. The bot needs the Message Content intent.
+- **Channels:** discovered text and announcement channels start ignored; an administrator turns on the ones that should reach the inbox and maps them to a customer.
+- **Cases:** a message posted directly in a channel opens a Case. A reply to it and messages in its thread join the same Case. Bot and webhook messages are skipped; attachments are not imported.
+- **Replies:** in the Case's thread when it has one, otherwise as a reply to the first message; plain text up to 2000 characters, never pinging anyone, deduplicated with a nonce. Direct messages are out of scope.
+
+Neither channel changes workflow statuses, roles, permissions or SLA definitions.

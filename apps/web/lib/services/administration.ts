@@ -57,6 +57,9 @@ export interface AdministrationSettingsRepository {
   disconnectTelegramAccount(id: string): Promise<void>
   setTeamsConversationMode(input: { integrationId?: string; channelId?: string; mode: import("@/lib/domain/administration").TeamsConversationSelection; revision: number }): Promise<void>
   getProviderSetup(): Promise<import("@/lib/domain/administration").ProviderRuntimeSetup[]>
+  getSlackInstallation(): Promise<import("@/lib/domain/administration").SlackInstallation>
+  /** Returns the Slack authorize URL; the browser navigates there and Slack redirects back to Settings. */
+  startSlackOAuth(): Promise<string>
   setAutomaticDiscovery(id: string, automatic: boolean): Promise<void>
   getResync(id: string): Promise<import("@/lib/domain/administration").IntegrationResyncView>
   saveResync(id: string, settings: import("@/lib/domain/administration").IntegrationResyncSettings): Promise<import("@/lib/domain/administration").IntegrationResyncSettings>
@@ -81,6 +84,10 @@ export interface AdministrationSettingsRepository {
   deactivateCustomer(id: string): Promise<ManagedCustomer>
   toggleNotification(id: string, enabled: boolean): Promise<void>
   replayNotificationDelivery(id: string): Promise<void>
+  /** Sends one synthetic test alert to a saved destination (DEC-SCREEN-REVIEW-P2-001 #46). */
+  testNotification(id: string): Promise<{ sent: boolean; errorCode?: string }>
+  /** Active channels and open Cases per customer for Settings → Customers (DEC-SCREEN-REVIEW-P2-001 #38). */
+  customerUsage(): Promise<Array<{ customerId: string; channelCount: number; openCaseCount: number }>>
 }
 
 let usersState = structuredClone(mockAdministrationUsers)
@@ -246,6 +253,13 @@ export const mockAdministrationSettingsRepository: AdministrationSettingsReposit
     }
   },
   async getProviderSetup() { return ["slack", "teams"].map((platform) => ({ platform: platform as "slack" | "teams", callbackUrl: `https://example.invalid/api/v1/${platform === "slack" ? "providers/slack/events" : "provider-callbacks/teams"}`, botConfigured: false })) },
+  async getSlackInstallation() {
+    requireCurrentAdministrationPermission("manage_integrations")
+    const manifest = JSON.stringify({ display_information: { name: "Application Support" } }, null, 2)
+    return { manifest, createAppUrl: `https://api.slack.com/apps?new_app=1&manifest_json=${encodeURIComponent(manifest)}`,
+      redirectUrl: "https://example.invalid/api/v1/admin/integrations/slack/oauth/callback", eventsUrl: "https://example.invalid/api/v1/providers/slack/events", oauthReady: false }
+  },
+  async startSlackOAuth() { throw new Error(t("Instalacja przez Slack OAuth jest dostępna wyłącznie przez API.")) },
   async setAutomaticDiscovery(id, automatic) { requireCurrentAdministrationPermission("manage_integrations"); const integration = settingsState.integrations.find((i) => i.id === id); if (integration) integration.automaticDiscovery = automatic },
   async getResync(id) { return { settings: mockResync.get(id) ?? { enabled: false, automatic: false, intervalMinutes: 30, lookbackMinutes: 2880 }, runs: [] } },
   async saveResync(id, settings) { requireCurrentAdministrationPermission("manage_integrations"); mockResync.set(id, settings); return settings },
@@ -398,5 +412,17 @@ export const mockAdministrationSettingsRepository: AdministrationSettingsReposit
 
   async replayNotificationDelivery() {
     throw new Error(t("Ponowienie dostawy jest dostępne wyłącznie przez API."))
+  },
+
+  async testNotification() {
+    return delay({ sent: true })
+  },
+
+  async customerUsage() {
+    return delay(settingsState.customers.map((customer) => ({
+      customerId: customer.id,
+      channelCount: settingsState.channels.filter((channel) => channel.customerId === customer.id && channel.active).length,
+      openCaseCount: 0,
+    })))
   },
 }

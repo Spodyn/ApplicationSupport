@@ -19,6 +19,8 @@ cycles and references into another module's internal packages.
 - `sla` — SLA clocks, deadlines and breach projections.
 - `notification` — notification decisions and delivery orchestration.
 - `provider.email` (inside `provider`) — e-mail support channel: IMAP mailbox polling, thread index, inbound worker, attachment transfer and SMTP reply delivery. Uses `mail.MailSecretProtector` for the mailbox password and `integration.ProviderIntegrationProvisioning` to create the `EMAIL` integration.
+- `provider.whatsapp` (inside `provider`) — WhatsApp Business (Cloud API) support channel: number administration, signed webhook intake, inbound worker and text reply delivery with the 24-hour window. Uses `provider.internal.InstalledProviderSecrets` for the write-only access token and app secret (DEC-WHATSAPP-CHANNEL-001).
+- `provider.discord` (inside `provider`) — Discord support channel: server administration, channel discovery, leased gateway WebSocket connection, inbound worker and threaded text reply delivery. Uses `provider.internal.InstalledProviderSecrets` for the write-only bot token (DEC-DISCORD-CHANNEL-001).
 - `mail` — system e-mail: administrator SMTP settings, account e-mail (reset/invitation) and e-mail notification rules; observes notification intents and sends from a durable queue.
 - `analytics` — statistics and reporting projections.
 - `audit` — immutable audit-event model and queries.

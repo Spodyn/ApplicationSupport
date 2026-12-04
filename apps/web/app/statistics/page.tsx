@@ -105,6 +105,8 @@ const platformColors: Record<Channel, string> = {
   teams: "var(--usi-teams)",
   telegram: "var(--usi-telegram)",
   email: "var(--usi-orange)",
+  whatsapp: "var(--usi-ok)",
+  discord: "var(--usi-vio)",
 }
 const statusColors: Record<string, string> = {
   new: "var(--usi-okl)", open: "var(--usi-ac)", verification: "var(--usi-ac)",
@@ -154,6 +156,7 @@ export default function StatisticsRoute() {
   const [platform, setPlatform] = useState(ALL_VALUE)
   const [sourceChannel, setSourceChannel] = useState(ALL_VALUE)
   const [status, setStatus] = useState(ALL_VALUE)
+  const [dashboardView, setDashboardView] = useState<"overview" | "details">("overview")
   const [slaOutcome, setSlaOutcome] = useState(ALL_VALUE)
   const [resolutionReason, setResolutionReason] = useState(ALL_VALUE)
   const [deadlineState, setDeadlineState] = useState(ALL_VALUE)
@@ -334,7 +337,7 @@ export default function StatisticsRoute() {
           ) : analytics.kpis.created === 0 && analytics.kpis.resolved === 0 ? (
             <div className="usi-card"><EmptyState icon={BarChart3} title={t("Brak danych dla wybranego zakresu")} description={t("Zmień daty lub filtry, aby zobaczyć statystyki.")} action={<Button variant="outline" onClick={resetFilters}>{t("Pokaż ostatnie 7 dni")}</Button>} /></div>
           ) : (
-            <AnalyticsDashboard data={analytics} preset={preset} onSelect={applyDimension} />
+            <AnalyticsDashboard data={analytics} preset={preset} onSelect={applyDimension} view={dashboardView} onViewChange={setDashboardView} />
           )}
         </div>
       </main>
@@ -342,8 +345,10 @@ export default function StatisticsRoute() {
   )
 }
 
-function AnalyticsDashboard({ data, preset, onSelect }: { data: AnalyticsResult; preset: DatePreset; onSelect: (dimension: "platform" | "status" | "customer", value: string) => void }) {
+function AnalyticsDashboard({ data, preset, onSelect, view, onViewChange: setView }: { data: AnalyticsResult; preset: DatePreset; onSelect: (dimension: "platform" | "status" | "customer", value: string) => void; view: "overview" | "details"; onViewChange: (view: "overview" | "details") => void }) {
   const t = useT()
+  // DEC-SCREEN-REVIEW-P2-001 (#27): an overview with the four numbers a team lead checks first; every chart and
+  // table stays one click away under "Szczegóły".
   const comparisonLabel = getComparisonLabel(preset, data.comparison?.label)
   const metricCards: Array<{
     metricKey: keyof AnalyticsKpis
@@ -368,8 +373,33 @@ function AnalyticsDashboard({ data, preset, onSelect }: { data: AnalyticsResult;
     { metricKey: "averageWorkingResolutionMinutes", label: t("Śr. czas pracy do rozwiązania"), value: formatMaybeDuration(data.kpis.averageWorkingResolutionMinutes), icon: Clock3, tone: "neutral", definition: t("Czas w godzinach pracy, z wyłączeniem odnotowanych okresów oczekiwania."), direction: "lower" },
   ]
 
+  const overviewKeys: Array<keyof AnalyticsKpis> = ["backlog", "resolved", "slaFirstResponsePercentage", "averageFirstResponseMinutes"]
+  const tabs = (
+    <div role="tablist" aria-label={t("Widok statystyk")} className="flex gap-1 border-b border-border">
+      {([["overview", t("Przegląd")], ["details", t("Szczegóły")]] as const).map(([value, label]) => (
+        <button key={value} type="button" role="tab" aria-selected={view === value} data-statistics-view={value} onClick={() => setView(value)}
+          className={cn("-mb-px border-b-2 px-3 py-2 text-[13px] font-medium", view === value ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>{label}</button>
+      ))}
+    </div>
+  )
+  if (view === "overview") return (
+    <div className="flex flex-col gap-4">
+      {tabs}
+      <section role="tabpanel" data-statistics-overview className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label={t("Przegląd")}>
+        {overviewKeys.map((key) => {
+          const item = metricCards.find((card) => card.metricKey === key)!
+          const { metricKey, ...rest } = item
+          return <MetricCard key={metricKey} metricKey={metricKey} {...rest} label={key === "backlog" ? t("Otwarte sprawy teraz") : rest.label}
+            current={data.kpis[metricKey]} previous={data.comparison?.kpis[metricKey]} comparisonLabel={comparisonLabel} />
+        })}
+      </section>
+      <p className="text-[12.5px] text-muted-foreground">{t("Wykresy, rozkłady i wyniki zespołu są w zakładce Szczegóły.")}</p>
+    </div>
+  )
+
   return (
     <div className="flex flex-col gap-4">
+      {tabs}
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label={t("Najważniejsze wskaźniki")}>
         {metricCards.map(({ metricKey, ...item }) => (
           <MetricCard

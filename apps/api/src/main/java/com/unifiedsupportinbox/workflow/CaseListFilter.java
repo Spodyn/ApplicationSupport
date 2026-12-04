@@ -61,7 +61,7 @@ record CaseListFilter(
     private static String normalizeProvider(String value) {
         if (value == null || value.isBlank()) return null;
         String normalized = value.strip().toUpperCase(Locale.ROOT);
-        if (!java.util.Set.of("SLACK", "TEAMS", "TELEGRAM", "EMAIL").contains(normalized)) {
+        if (!java.util.Set.of("SLACK", "TEAMS", "TELEGRAM", "EMAIL", "WHATSAPP", "DISCORD").contains(normalized)) {
             throw ApiProblemException.validationFailed("Unsupported provider filter.");
         }
         return normalized;

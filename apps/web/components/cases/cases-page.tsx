@@ -11,7 +11,7 @@ import { inboxWorkflowStatusLabels } from "@/lib/domain/inbox"
 import { useSlaClock } from "@/lib/domain/use-sla-clock"
 import { MAX_BULK_SELECTION } from "@/lib/services/bulk-selection"
 import type { InboxListQuery, InboxQuickView } from "@/lib/services/inbox"
-import { useSelectMatchingCases, useInboxPreferences, useInboxPlatformCounts, useCurrentUser, useInboxActivity, useInboxCase, useInboxCases, useInboxFilterOptions, useInboxMessages, useInboxWorkflow, useMarkAllResolvedRead, useMarkInboxCaseRead } from "@/lib/services/queries"
+import { useAiStatus, useCaseInsights, useSelectMatchingCases, useInboxPreferences, useInboxPlatformCounts, useCurrentUser, useInboxActivity, useInboxCase, useInboxCases, useInboxFilterOptions, useInboxMessages, useInboxWorkflow, useMarkAllResolvedRead, useMarkInboxCaseRead } from "@/lib/services/queries"
 import { cn } from "@/lib/utils"
 import { useShell } from "@/components/layout/shell-context"
 import { NotificationBell } from "@/components/layout/notification-bell"
@@ -21,7 +21,9 @@ import { ResizeGrip, usePanelWidth } from "@/components/design-system/panel-resi
 import { BulkCaseToolbar } from "./bulk-case-toolbar"
 import { CaseListItem } from "./case-list-item"
 import { CaseDetails } from "./case-details"
-import { ConversationPanel } from "./conversation-panel"
+import { ConversationPanel, type ConversationShortcuts } from "./conversation-panel"
+import { ShortcutCheatSheet } from "./shortcut-cheat-sheet"
+import { isTypingTarget, shortcutAction } from "@/lib/domain/shortcuts"
 import { providerLabel, toPresentation, type CasePresentation } from "./case-presentation"
 
 const quickViews = [
@@ -39,7 +41,7 @@ function readWideInbox() {
 }
 type AdvancedFilter = "mine" | "unassigned" | "sla" | "unread" | "snoozed" | "active" | "terminal"
 
-export function CasesPage({ onlyMine, initialCaseId }: { onlyMine?: boolean; initialCaseId?: string }) {
+export function CasesPage({ onlyMine, initialCaseId, initialCustomerId }: { onlyMine?: boolean; initialCaseId?: string; initialCustomerId?: string }) {
   const t = useT()
   const router = useRouter()
   const pathname = usePathname()
@@ -75,15 +77,17 @@ export function CasesPage({ onlyMine, initialCaseId }: { onlyMine?: boolean; ini
   }
   return <CaseWorkspace onlyMine={onlyMine} separated={separated} providers={providers} activeProvider={activeProvider}
     initialCaseId={!separated || requestedProvider ? requestedCaseId : undefined}
+    initialCustomerId={initialCustomerId}
     onProviderChange={changePlatform} onOpenCase={openCase} />
 }
 
 function CaseWorkspace({
   onlyMine = false,
-  initialCaseId, separated, providers, activeProvider, onProviderChange, onOpenCase,
+  initialCaseId, initialCustomerId, separated, providers, activeProvider, onProviderChange, onOpenCase,
 }: {
   onlyMine?: boolean
   initialCaseId?: string
+  initialCustomerId?: string
   separated: boolean
   providers: Channel[]
   activeProvider?: Channel
@@ -113,8 +117,11 @@ function CaseWorkspace({
   const [advancedFilters, setAdvancedFilters] = useState<AdvancedFilter[]>([])
   const [serverSearch, setServerSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState<InboxWorkflowStatus | "">("")
-  const [providerFilter, setProviderFilter] = useState<"slack" | "teams" | "telegram" | "email" | "">("")
+  const [providerFilter, setProviderFilter] = useState<Channel | "">("")
   const [ownerFilter, setOwnerFilter] = useState("")
+  const [customerFilter, setCustomerFilter] = useState(initialCustomerId ?? "")
+  const [channelFilter, setChannelFilter] = useState("")
+  const [sortOrder, setSortOrder] = useState<"priority" | "sla_due">("priority")
   const filterMenuRef = useRef<HTMLDivElement>(null)
   const readAttempt = useRef<string | null>(null)
   const listQuery = useMemo<InboxListQuery>(() => ({
@@ -129,8 +136,11 @@ function CaseWorkspace({
     actionableQueue: true,
     provider: separated ? activeProvider : providerFilter || undefined,
     ownerId: ownerFilter || undefined,
+    customerId: customerFilter || undefined,
+    channelId: channelFilter || undefined,
     search: serverSearch || undefined,
-  }), [advancedFilters, ownerFilter, providerFilter, quickFilter, serverSearch, statusFilter, separated, activeProvider])
+    sort: sortOrder === "sla_due" ? "sla_due" : undefined,
+  }), [sortOrder, advancedFilters, ownerFilter, customerFilter, channelFilter, providerFilter, quickFilter, serverSearch, statusFilter, separated, activeProvider])
   const scope = JSON.stringify(listQuery)
   const [selection, setSelection] = useState<{ scope: string; ids: string[] }>({ scope, ids: [] })
   if (selection.scope !== scope) setSelection({ scope, ids: [] })
@@ -170,6 +180,9 @@ function CaseWorkspace({
   const workflow = useInboxWorkflow(selectedId)
   const now = useSlaClock(Boolean(detailQuery.data?.sla.operational || records.some((record) => record.sla.operational)))
   const presentations = useMemo(() => records.map((record) => toPresentation(record, t, now)), [records, t, now])
+  const aiStatus = useAiStatus()
+  const insightsQuery = useCaseInsights(records.map((record) => record.id), Boolean(aiStatus.data?.aiAvailable))
+  const insights = useMemo(() => new Map((insightsQuery.data ?? []).map((insight) => [insight.caseId, insight])), [insightsQuery.data])
   const detail = detailQuery.data
   const listed = presentations.find((item) => item.id === selectedId)
   const detailIsCurrent = detail && (!listed || detailQuery.dataUpdatedAt >= casesQuery.dataUpdatedAt)
@@ -201,7 +214,7 @@ function CaseWorkspace({
   const currentUserId = user.data?.id
 
   // The rail badge shows the unfiltered queue; filtered counts are not reported.
-  const unfiltered = !serverSearch && !advancedFilters.length && !statusFilter && !ownerFilter && (separated || !providerFilter)
+  const unfiltered = !serverSearch && !advancedFilters.length && !statusFilter && !ownerFilter && !customerFilter && !channelFilter && (separated || !providerFilter)
   const reportUnread = shell?.reportUnreadCases
   const unreadTotal = unfiltered ? totalCount("unread") : undefined
   useEffect(() => {
@@ -258,6 +271,48 @@ function CaseWorkspace({
     }
   }
 
+  const conversationShortcuts = useRef<ConversationShortcuts>(null)
+  const [cheatSheetOpen, setCheatSheetOpen] = useState(false)
+  const openListedCase = (id: string) => {
+    setSelectedCaseId(id)
+    onOpenCase(id)
+    setMobileConversationOpen(true)
+    requestAnimationFrame(() => document.querySelector(`[data-case-id="${CSS.escape(id)}"]`)?.scrollIntoView?.({ block: "nearest" }))
+  }
+  /** J/K: move through the Cases of the current view, keeping the list order the agent sees. */
+  const moveSelection = (delta: 1 | -1) => {
+    if (!presentations.length) return
+    const index = presentations.findIndex((item) => item.id === selectedId)
+    const target = presentations[index < 0 ? 0 : Math.min(Math.max(index + delta, 0), presentations.length - 1)]
+    if (target && target.id !== selectedId) openListedCase(target.id)
+  }
+  /** Next-Case mode: after a resolution the following Case of the current view opens (the previous one at the end). */
+  const openNextAfterResolve = (resolvedId: string) => {
+    const index = presentations.findIndex((item) => item.id === resolvedId)
+    const next = index < 0 ? undefined : presentations.slice(index + 1).find((item) => !item.terminal)
+      ?? presentations.slice(0, index).reverse().find((item) => !item.terminal)
+    if (next) openListedCase(next.id)
+  }
+  const shortcutHandler = useRef<(event: KeyboardEvent) => void>(() => {})
+  useEffect(() => {
+    shortcutHandler.current = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || isTypingTarget(event.target)) return
+      const action = shortcutAction(event)
+      if (!action) return
+      // Open dialogs (including the cheat sheet) keep their own keyboard handling.
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
+      event.preventDefault()
+      if (action === "help") setCheatSheetOpen(true)
+      else if (action === "next" || action === "previous") moveSelection(action === "next" ? 1 : -1)
+      else conversationShortcuts.current?.[action]()
+    }
+  })
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => shortcutHandler.current(event)
+    document.addEventListener("keydown", listener)
+    return () => document.removeEventListener("keydown", listener)
+  }, [])
+
   const returnToQueue = () => {
     setDrawerOpen(false)
     setMobileConversationOpen(false)
@@ -284,14 +339,14 @@ function CaseWorkspace({
           mobileConversationOpen ? "hidden md:flex" : "flex w-full",
         )}
         style={{ "--usi-list-width": `${listPanel.width}px` } as React.CSSProperties}
-        aria-label={t("Lista czatów")}
+        aria-label={t("Lista spraw")}
       >
         <div className="flex shrink-0 flex-col gap-3 px-3.5 pb-3 pt-[18px]">
           <div className="flex min-h-8 flex-wrap items-center gap-[9px]">
             <Button variant="ghost" size="icon-sm" className="lg:hidden" onClick={() => shell?.openMobileNav()} aria-label={t("Przełącz panel boczny")}>
               <PanelLeft />
             </Button>
-            <h1 className="usi-h1">{t("Czaty")}</h1>
+            <h1 className="usi-h1">{t("Sprawy")}</h1>
             <span aria-label={t("Liczba spraw")} className="h-[21px] rounded-[11px] border border-border bg-surface2 px-2 text-[11.5px] font-semibold leading-[19px] text-ink2 tabular-nums" data-header-count>{totalCount(quickFilter) ?? "—"}</span>
             <NotificationBell onSelect={onOpenCase} />
             <button
@@ -340,10 +395,8 @@ function CaseWorkspace({
               </button>
               {filterMenuOpen && (
                 <div className="usi-menu absolute right-0 top-[44px] z-30 w-[min(18rem,calc(100vw-2rem))]">
+                  {/* Moje, Nieprzypisane and SLA are the quick-view tiles; the panel holds only the other filters. */}
                   {([
-                    ["mine", t("Moje")],
-                    ["unassigned", t("Nieprzypisane")],
-                    ["sla", "SLA"],
                     ["unread", t("Nieodczytane")],
                     ["snoozed", t("Odłożone")],
                     ["active", t("Aktywne")],
@@ -364,12 +417,15 @@ function CaseWorkspace({
                     )
                   })}
                   <div className="mt-1.5 grid gap-2 border-t border-border px-2 pt-2.5">
+                    <label className="grid grid-cols-[88px_1fr] items-center gap-2 text-xs text-muted-foreground"><span>{t("Sortowanie")}</span><select aria-label={t("Sortowanie")} data-case-sort value={sortOrder} onChange={(event) => setSortOrder(event.target.value === "sla_due" ? "sla_due" : "priority")} className="h-8 min-w-0 rounded-md border border-line2 bg-[var(--usi-inp)] px-2 text-xs text-foreground"><option value="priority">{t("Priorytet")}</option><option value="sla_due">{t("Najbliższy termin SLA")}</option></select></label>
                     <FilterSelect label={t("Status")} value={statusFilter} onChange={(value) => setStatusFilter(value as InboxWorkflowStatus | "")} options={Object.entries(inboxWorkflowStatusLabels).map(([value, label]) => ({ value, label: t(label) }))} />
                     {!separated && <FilterSelect label={t("Dostawca")} value={providerFilter} onChange={(value) => {
                       setProviderFilter(value as typeof providerFilter)
                       onProviderChange(value ? value as Channel : undefined)
-                    }} options={[{ value: "slack", label: "Slack" }, { value: "teams", label: "Teams" }, { value: "telegram", label: "Telegram" }, { value: "email", label: "E-mail" }]} />}
+                    }} options={[{ value: "slack", label: "Slack" }, { value: "teams", label: "Teams" }, { value: "telegram", label: "Telegram" }, { value: "email", label: "E-mail" }, { value: "whatsapp", label: "WhatsApp" }, { value: "discord", label: "Discord" }]} />}
                     <FilterSelect label={t("Właściciel")} value={ownerFilter} onChange={setOwnerFilter} options={(filterOptions.data?.owners ?? []).map((item) => ({ value: item.id, label: item.name }))} />
+                    <FilterSelect label={t("Klient")} value={customerFilter} onChange={setCustomerFilter} options={(filterOptions.data?.customers ?? []).map((item) => ({ value: item.id, label: item.name }))} />
+                    <FilterSelect label={t("Kanał")} value={channelFilter} onChange={setChannelFilter} options={(filterOptions.data?.channels ?? []).map((item) => ({ value: item.id, label: item.name }))} />
                   </div>
                   <button type="button" disabled={markResolvedRead.isPending || (separated && !activeProvider)} onClick={() => { if (window.confirm(listQuery.provider ? t("Potwierdź oznaczenie wszystkich rozwiązanych spraw z platformy {{platform}} jako przeczytane.", { platform: providerLabel(listQuery.provider) }) : t("Potwierdź oznaczenie wszystkich rozwiązanych spraw jako przeczytane."))) markResolvedRead.mutate(listQuery.provider) }} className="usi-mi mt-1.5 !text-link">{t("Oznacz rozwiązane jako przeczytane")}</button>
                 </div>
@@ -412,6 +468,7 @@ function CaseWorkspace({
                 item={item}
                 selected={item.id === selectedId}
                 currentUserId={currentUserId}
+                insight={insights.get(item.id)}
                 onSelect={(trigger) => selectCase(item, trigger)}
               /></div>
             ))
@@ -421,7 +478,7 @@ function CaseWorkspace({
           {casesQuery.hasNextPage && <button type="button" onClick={() => casesQuery.fetchNextPage()} disabled={casesQuery.isFetchingNextPage} className="usi-btn usi-btn-g usi-btn-sm shrink-0 self-center !text-link">{t("Wczytaj więcej")}</button>}
         </div>
       </section>
-      <ResizeGrip label={t("Zmień szerokość listy czatów")} panel={listPanel} direction={1} className="max-lg:!hidden" />
+      <ResizeGrip label={t("Zmień szerokość listy spraw")} panel={listPanel} direction={1} className="max-lg:!hidden" />
 
       {selectedPresentation ? <ConversationPanel
         key={selectedId}
@@ -445,6 +502,8 @@ function CaseWorkspace({
         detailsToggleRef={detailsToggleRef}
         conversationTitleRef={conversationTitleRef}
         className={cn("flex-1", mobileConversationOpen ? "flex" : "hidden md:flex")}
+        shortcutsRef={conversationShortcuts}
+        onResolved={() => openNextAfterResolve(selectedPresentation.id)}
       /> : <section className="hidden min-h-0 flex-1 items-center justify-center bg-background text-[13px] text-muted-foreground md:flex">{casesQuery.isError ? t("Nie udało się wczytać rozmowy.") : t("Wybierz rozmowę")}</section>}
       {selectedPresentation && (wideInbox ? desktopDetailsOpen && (<>
         <ResizeGrip label={t("Zmień szerokość szczegółów sprawy")} panel={detailsPanel} direction={-1} />
@@ -456,16 +515,17 @@ function CaseWorkspace({
               detailsToggleRef.current?.focus()
             }}><PanelRight className="size-4" aria-hidden="true" /></button>
           </div>
-          <CaseDetails item={selectedPresentation} record={detailQuery.data} activity={activity} items={activityItems} contactName={contactName} currentUserId={currentUserId} />
+          <CaseDetails item={selectedPresentation} record={detailQuery.data} activity={activity} items={activityItems} contactName={contactName} currentUserId={currentUserId} insight={selectedPresentation ? insights.get(selectedPresentation.id) : undefined} />
         </aside>
       </>) : (
         <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
           <SheetContent id="case-details" className="w-full max-w-[320px] gap-0 overflow-y-auto border-border bg-panel sm:max-w-[320px]" finalFocus={detailsToggleRef}>
             <SheetTitle className="px-4 pt-5 text-[15px] font-semibold">{t("Szczegóły sprawy")}</SheetTitle>
-            <CaseDetails item={selectedPresentation} record={detailQuery.data} activity={activity} items={activityItems} contactName={contactName} currentUserId={currentUserId} />
+            <CaseDetails item={selectedPresentation} record={detailQuery.data} activity={activity} items={activityItems} contactName={contactName} currentUserId={currentUserId} insight={selectedPresentation ? insights.get(selectedPresentation.id) : undefined} />
           </SheetContent>
         </Sheet>
       ))}
+      <ShortcutCheatSheet open={cheatSheetOpen} onOpenChange={setCheatSheetOpen} />
     </main>
   )
 }

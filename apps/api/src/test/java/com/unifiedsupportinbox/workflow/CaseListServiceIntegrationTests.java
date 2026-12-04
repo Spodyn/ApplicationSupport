@@ -327,6 +327,33 @@ class CaseListServiceIntegrationTests {
         assertThat(third.items()).extracting(CaseListService.CaseListItem::id).containsExactly(waiting, resolved);
     }
 
+    @Test
+    void slaDueSortOrdersActiveCasesByNearestDeadlineAcrossPriorityBuckets() {
+        UUID agent = user(true);
+        String marker = "sla-due-" + UUID.randomUUID();
+        UUID unreadLate = rankedCase(marker + "-unread-late", 25, 30);
+        message(unreadLate, "new unread message");
+        UUID healthyEarly = rankedCase(marker + "-healthy-early", 5, 10);
+        UUID breached = rankedCase(marker + "-breached", -10, -5);
+        UUID healthyLate = rankedCase(marker + "-healthy-late", 15, 20);
+        UUID resolved = rankedCase(marker + "-resolved", -20, -15);
+        jdbc.update("UPDATE cases SET status='RESOLVED', resolved_at=now() WHERE id=?", resolved);
+        var filter = new CaseListFilter(false, false, false, false, null, null, null, null, null, null, marker);
+
+        var priority = cases.list(agent, null, 10, CaseListView.ACTIVE, filter);
+        assertThat(priority.items()).extracting(CaseListService.CaseListItem::id)
+                .containsExactly(breached, unreadLate, healthyEarly, healthyLate, resolved);
+
+        var first = cases.list(agent, null, 2, CaseListView.ACTIVE, filter, CaseListService.QuickView.ALL, CaseListSort.SLA_DUE);
+        assertThat(first.items()).extracting(CaseListService.CaseListItem::id).containsExactly(breached, healthyEarly);
+        var second = cases.list(agent, first.nextCursor(), 2, CaseListView.ACTIVE, filter, CaseListService.QuickView.ALL, CaseListSort.SLA_DUE);
+        assertThat(second.items()).extracting(CaseListService.CaseListItem::id).containsExactly(healthyLate, unreadLate);
+        var third = cases.list(agent, second.nextCursor(), 2, CaseListView.ACTIVE, filter, CaseListService.QuickView.ALL, CaseListSort.SLA_DUE);
+        assertThat(third.items()).extracting(CaseListService.CaseListItem::id).containsExactly(resolved);
+        assertThatThrownBy(() -> cases.list(agent, first.nextCursor(), 2, CaseListView.ACTIVE, filter))
+                .isInstanceOf(com.unifiedsupportinbox.InvalidCursorException.class);
+    }
+
     private static UUID rankedCase(String marker, int warning, int deadline) {
         UUID id = caseId(marker);
         jdbc.update("""

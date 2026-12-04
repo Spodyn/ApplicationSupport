@@ -123,7 +123,7 @@ class ChannelRepository {
                     last_message_at,
                     metadata_json
                 )
-                VALUES (?, ?, ?, ?, ? IN ('TELEGRAM_TOPIC', 'TELEGRAM_CHAT_ACTIVE_CASE'), ?, ?, ?, CAST(? AS jsonb))
+                VALUES (?, ?, ?, ?, ? IN ('TELEGRAM_TOPIC', 'TELEGRAM_CHAT_ACTIVE_CASE', 'DISCORD_ROOT_THREAD'), ?, ?, ?, CAST(? AS jsonb))
                 ON CONFLICT (integration_id, external_channel_id)
                 DO UPDATE SET
                     name = EXCLUDED.name,

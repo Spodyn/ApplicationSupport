@@ -409,8 +409,8 @@ export function buildAnalyticsResult(
     const statusLabels = new Map(current.createdRecords.map((record) => [statusDimension(record), dimensionLabel(record)]))
 
     const sourceDistribution = distribution<Channel>(
-      ["slack", "teams", "telegram", "email"],
-      (platform) => ({ slack: "Slack", teams: "Microsoft Teams", telegram: "Telegram", email: "E-mail" })[platform],
+      ["slack", "teams", "telegram", "email", "whatsapp", "discord"],
+      (platform) => ({ slack: "Slack", teams: "Microsoft Teams", telegram: "Telegram", email: "E-mail", whatsapp: "WhatsApp", discord: "Discord" })[platform],
       (platform) => current.createdRecords.filter((record) => record.platform === platform).length,
     )
     const statusDistribution = distribution(

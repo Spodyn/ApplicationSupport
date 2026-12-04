@@ -21,7 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public class InboundEventStore {
 
-    private static final Set<String> PROVIDERS = Set.of("SLACK", "TEAMS", "TELEGRAM", "EMAIL");
+    private static final Set<String> PROVIDERS = Set.of("SLACK", "TEAMS", "TELEGRAM", "EMAIL", "WHATSAPP", "DISCORD");
     private static final Set<String> FAILURE_CATEGORIES = Set.of(
             "TRANSIENT", "PERMANENT", "MALFORMED", "EXHAUSTED");
 

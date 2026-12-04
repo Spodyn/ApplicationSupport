@@ -1,13 +1,14 @@
 "use client"
 
-import type { ReactNode } from "react"
-import { Inbox, PanelLeft, Palette, type LucideIcon } from "lucide-react"
+import { createContext, useContext, useState, type ReactNode } from "react"
+import { Inbox, MessageSquareText, PanelLeft, Palette, type LucideIcon } from "lucide-react"
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs"
 import { useShell } from "@/components/layout/shell-context"
 import { Button } from "@/components/ui/button"
 import { useT } from "@/lib/i18n/provider"
 import { PersonalizationPanel } from "./personalization-panel"
 import { InboxPreferencesPanel } from "./inbox-preferences-panel"
+import { SavedRepliesPanel } from "./saved-replies-panel"
 
 export interface SettingsEntry {
   value: string
@@ -23,6 +24,13 @@ export interface SettingsGroup {
   entries: SettingsEntry[]
 }
 
+const SettingsNavigation = createContext<(tab: string) => void>(() => {})
+
+/** Opens another settings section, e.g. from the setup checklist. */
+export function useSettingsNavigation() {
+  return useContext(SettingsNavigation)
+}
+
 /** Personal sections every authenticated account owns. */
 function personalGroup(): SettingsGroup {
   return {
@@ -30,6 +38,7 @@ function personalGroup(): SettingsGroup {
     entries: [
       { value: "personalization", label: "Personalizacja", icon: Palette, content: <PersonalizationPanel /> },
       { value: "inbox", label: "Preferencje skrzynki", icon: Inbox, content: <InboxPreferencesPanel /> },
+      { value: "replies", label: "Gotowe odpowiedzi", icon: MessageSquareText, content: <SavedRepliesPanel /> },
     ],
   }
 }
@@ -46,8 +55,11 @@ export function SettingsLayout({ initialTab, subtitle, groups = [], headerAction
   const all = [...groups, personalGroup()]
   const entries = all.flatMap((group) => group.entries)
   const initial = entries.some((entry) => entry.value === initialTab) ? initialTab : entries[0].value
+  const [tab, setTab] = useState(initial)
+  const select = (value: string) => { if (entries.some((entry) => entry.value === value)) setTab(value) }
   return (
-    <TabsPrimitive.Root defaultValue={initial} orientation="vertical" className="flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row">
+    <SettingsNavigation.Provider value={select}>
+    <TabsPrimitive.Root value={tab} onValueChange={(value) => setTab(String(value))} orientation="vertical" className="flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row">
       <aside className="flex shrink-0 flex-col border-b border-border bg-panel lg:w-60 lg:overflow-y-auto lg:border-b-0 lg:border-r lg:px-3 lg:py-[18px]">
         <div className="flex items-start gap-2 px-3 pt-3 lg:px-[11px] lg:pt-0">
           <Button variant="ghost" size="icon-sm" className="lg:hidden" onClick={() => shell?.openMobileNav()} aria-label={t("Przełącz panel boczny")}>
@@ -84,5 +96,6 @@ export function SettingsLayout({ initialTab, subtitle, groups = [], headerAction
         </div>
       </main>
     </TabsPrimitive.Root>
+    </SettingsNavigation.Provider>
   )
 }

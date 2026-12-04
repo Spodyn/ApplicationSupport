@@ -20,7 +20,7 @@ export function CallbackAddress({ value }: { value?: string }) {
 }
 
 const states: Record<string, string> = {
-  MISSING_BOT_CONFIGURATION: "Brakuje konfiguracji bota na VPS",
+  MISSING_BOT_CONFIGURATION: "Brakuje konfiguracji bota na serwerze",
   TEAM_REQUIRED: "Wybierz zespół Teams",
   DEFAULT_CUSTOMER_REQUIRED: "Wybierz domyślnego klienta",
   INSTALLATION_REQUIRED: "Potrzebna instalacja lub zgoda w zespole",

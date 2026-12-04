@@ -1,5 +1,6 @@
 import { translate } from "./catalog"
 import { ApiHttpError } from "@/lib/services/api/http-transport"
+import { aiProblemText } from "@/lib/domain/ai"
 
 const problems: Record<string, string> = {
   VALIDATION_FAILED: "Nieprawidłowe żądanie. Sprawdź wprowadzone wartości.",
@@ -19,4 +20,15 @@ const problems: Record<string, string> = {
 export function userError(error: unknown): string {
   if (error instanceof ApiHttpError) return translate(problems[error.problem?.code ?? ""] ?? "Nie udało się wykonać żądania. Spróbuj ponownie.")
   return error instanceof Error ? translate(error.message) : translate("Spróbuj ponownie.")
+}
+
+/** The stable problem code of an API error, if any. */
+export function problemCode(error: unknown): string | undefined {
+  return error instanceof ApiHttpError ? error.problem?.code : undefined
+}
+
+/** AI and translation errors name the limit or the switched-off feature instead of the generic text. */
+export function aiError(error: unknown, feature: "ai" | "translation"): string {
+  const text = aiProblemText(problemCode(error), feature)
+  return text ? translate(text) : userError(error)
 }

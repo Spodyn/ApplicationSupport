@@ -53,7 +53,7 @@ export function cardTone(item: CasePresentation): CardTone {
 }
 
 export function providerLabel(provider: Channel) {
-  return ({ slack: "Slack", teams: "Microsoft Teams", telegram: "Telegram", email: "E-mail" })[provider] ?? provider
+  return ({ slack: "Slack", teams: "Microsoft Teams", telegram: "Telegram", email: "E-mail", whatsapp: "WhatsApp", discord: "Discord" })[provider] ?? provider
 }
 
 export function timeLabel(value: string): string {
@@ -76,6 +76,13 @@ export function longDateTimeLabel(value: string): string {
   return new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "short" }).format(new Date(value))
 }
 
+/** "Pierwsza odpowiedź za 6 min" / "Kolejna odpowiedź spóźniona o 18 min" instead of FRT/NRT jargon. */
+function deadlineLabel(kind: string | undefined, overdue: boolean, countdown: string, clock: string, t: Translate) {
+  if (kind === "FRT") return overdue ? t("Pierwsza odpowiedź spóźniona o {{duration}}", { duration: countdown }) : t("Pierwsza odpowiedź za {{duration}}", { duration: countdown })
+  if (kind === "NRT") return overdue ? t("Kolejna odpowiedź spóźniona o {{duration}}", { duration: countdown }) : t("Kolejna odpowiedź za {{duration}}", { duration: countdown })
+  return `${clock} · ${overdue ? t("Po terminie o {{duration}}", { duration: countdown }) : countdown}`
+}
+
 export function toPresentation(record: InboxCase, t: Translate, now: number): CasePresentation {
   const statusTone: StatusTone = record.status === "resolved" || record.status === "ignored" ? "terminal"
     : record.status === "new" ? "new" : record.status === "verification" ? "verification"
@@ -89,7 +96,8 @@ export function toPresentation(record: InboxCase, t: Translate, now: number): Ca
   const warning = reading?.warning ?? record.sla.state === "at_risk"
   const dueAt = operational ? new Date(operational.dueAt).toISOString() : record.sla.dueAt
   const remaining = record.sla.remainingBusinessSeconds ?? 0
-  const clock = followUp ? t("Kontakt z klientem") : operational?.kind ?? record.sla.kind ?? "SLA"
+  const kind = followUp ? undefined : operational?.kind ?? record.sla.kind
+  const clock = followUp ? t("Kontakt z klientem") : kind ?? "SLA"
   // English uses the compact "h / min / sec" units that fit the queue cards.
   const countdown = formatDeadlineDuration(reading?.seconds ?? Math.ceil(Math.max(0, overdue ? -remaining : remaining)),
     locale() === "en-GB" ? "en" : locale(), overdue)
@@ -118,9 +126,10 @@ export function toPresentation(record: InboxCase, t: Translate, now: number): Ca
     status: t(record.workflowStatus ? inboxWorkflowStatusLabels[record.workflowStatus] : inboxStatusLabels[record.status]),
     statusTone,
     sla: paused && !terminal ? `SLA · ${t("Wstrzymane")}` : dueAt && !terminal
-      ? `${clock} · ${overdue ? t("Po terminie o {{duration}}", { duration: countdown }) : countdown}`
+      ? deadlineLabel(kind, overdue, countdown, clock, t)
       : t("SLA —"),
-    slaTitle: dueAt && !terminal ? timeLabel(dueAt) : undefined,
+    // The industry abbreviation stays available on hover for people who know it.
+    slaTitle: dueAt && !terminal ? (kind === "FRT" || kind === "NRT" ? `${kind} · ${timeLabel(dueAt)}` : timeLabel(dueAt)) : undefined,
     slaDueAt: dueAt && !terminal ? dueAt : undefined,
     slaTone,
     slaProgress,

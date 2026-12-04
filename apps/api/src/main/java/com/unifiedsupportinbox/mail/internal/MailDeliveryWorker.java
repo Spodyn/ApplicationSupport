@@ -122,6 +122,8 @@ class MailDeliveryWorker {
                 case MailTemplates.NOTIFICATION -> MailTemplates.notification(claim.recipient(), locale, organization.name(),
                         text(payload, "eventType"), text(payload, "severity"), text(payload, "reference"),
                         text(payload, "customer"), link(payload));
+                case MailTemplates.WEEKLY_REPORT -> MailTemplates.weeklyReport(claim.recipient(), locale, organization.name(),
+                        payload, publicBaseUrl);
                 default -> throw new IllegalStateException("Unknown mail template.");
             };
         } finally {

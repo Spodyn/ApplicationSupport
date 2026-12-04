@@ -2,13 +2,15 @@
 
 import { ChevronDown, Clock3, TriangleAlert } from "lucide-react"
 import type { InboxActivity, InboxCase } from "@/lib/domain/inbox"
+import type { CaseInsight } from "@/lib/domain/ai"
 import type { useInboxActivity } from "@/lib/services/queries"
 import { useT } from "@/lib/i18n/provider"
 import { formatDuration } from "@/lib/format"
 import { InitialsAvatar } from "@/components/design-system/initials-avatar"
 import { compactTimeLabel, longDateTimeLabel, timeLabel, type CasePresentation } from "./case-presentation"
+import { CustomerContext } from "./customer-context"
 
-export function CaseDetails({ item, record, activity, items, contactName, currentUserId }: {
+export function CaseDetails({ item, record, activity, items, contactName, currentUserId, insight }: {
   item: CasePresentation
   record?: InboxCase
   activity: ReturnType<typeof useInboxActivity>
@@ -16,6 +18,8 @@ export function CaseDetails({ item, record, activity, items, contactName, curren
   /** Latest customer participant seen in the loaded conversation. */
   contactName?: string
   currentUserId?: string
+  /** DEC-AI-GEMINI-001: topic and urgency chosen by background classification. */
+  insight?: CaseInsight
 }) {
   const t = useT()
   const owner = record ? record.owner?.fullName : item.unassigned ? undefined : item.owner
@@ -33,7 +37,7 @@ export function CaseDetails({ item, record, activity, items, contactName, curren
           <p className="mt-0.5 text-xs leading-normal opacity-90">
             {item.slaDueAt && <span>{t("Termin {{time}}", { time: compactTimeLabel(item.slaDueAt) })}</span>}
             {record?.sla.operational?.businessIntervals && <>{" · "}<span>{t("godziny pracy")}</span></>}
-            {breached && <>{item.slaDueAt ? " · " : ""}<span>{t("Historyczne przekroczenie SLA")}</span></>}
+            {breached && <>{item.slaDueAt ? " · " : ""}<span data-sla-breach-note>{item.terminal ? t("Termin SLA w tej sprawie został przekroczony.") : t("Termin SLA był już raz przekroczony; obowiązuje nowy termin.")}</span></>}
           </p>
         )}
       </div>
@@ -42,6 +46,13 @@ export function CaseDetails({ item, record, activity, items, contactName, curren
         {record && <div className="usi-row">
           <dt>{t("Utworzono")}</dt>
           <dd><time dateTime={record.createdAt} title={timeLabel(record.createdAt)}>{longDateTimeLabel(record.createdAt)}</time></dd>
+        </div>}
+        {insight && <div className="usi-row" data-case-detail-insight>
+          <dt>{t("Temat (AI)")}</dt>
+          <dd className="flex flex-wrap items-center justify-end gap-1.5">
+            {insight.urgent && <span className="usi-chip usi-c-br h-[18px] text-[10.5px]">{t("Pilne")}</span>}
+            <span>{insight.topic ?? "—"}</span>
+          </dd>
         </div>}
         <div className="usi-row">
           <dt>{t("Właściciel")}</dt>
@@ -64,6 +75,10 @@ export function CaseDetails({ item, record, activity, items, contactName, curren
           {contactName && contactName !== record.customer.name && <dd className="-mt-2.5 basis-full text-xs text-muted-foreground">{contactName}</dd>}
         </div>}
       </dl>
+
+      {record && record.customer.id !== "unassigned" && (
+        <CustomerContext customerId={record.customer.id} customerName={record.customer.name} currentCaseId={record.id} />
+      )}
 
       {record?.integration && <>
         <hr className="border-border" />
@@ -126,5 +141,5 @@ export function ActivityDescription({ event }: { event: InboxActivity }) {
   if (event.action === "CASE_SNOOZE" && event.snoozedUntil) {
     return <SnoozeTime until={event.snoozedUntil} from={event.snoozedAt} />
   }
-  return <>{t(event.label)} · {event.author ?? t("System")}{event.historicalSlaBreach && <> · {t("Historyczne przekroczenie SLA")}</>}{event.snoozedUntil && <> · <SnoozeTime until={event.snoozedUntil} from={event.snoozedAt} /></>}</>
+  return <>{t(event.label)} · {event.author ?? t("System")}{event.historicalSlaBreach && <> · {t("po terminie SLA")}</>}{event.snoozedUntil && <> · <SnoozeTime until={event.snoozedUntil} from={event.snoozedAt} /></>}</>
 }

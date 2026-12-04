@@ -21,7 +21,7 @@ import type { AdministrationSettingsRepository } from "@/lib/services/administra
 import { mapApiChannel } from "./channel-adapter"
 import { browserApiTransport } from "./http-transport"
 
-type ApiProvider = "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL"
+type ApiProvider = "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL" | "WHATSAPP" | "DISCORD"
 
 type ApiIntegration = {
   id: string
@@ -222,6 +222,8 @@ function apiProvider(channel: Channel): ApiProvider {
   if (channel === "slack") return "SLACK"
   if (channel === "teams") return "TEAMS"
   if (channel === "email") return "EMAIL"
+  if (channel === "whatsapp") return "WHATSAPP"
+  if (channel === "discord") return "DISCORD"
   return "TELEGRAM"
 }
 
@@ -329,8 +331,8 @@ async function listIntegrations(): Promise<ManagedIntegration[]> {
   })
   return Promise.all(integrations.map(async (integration) => {
     const mapped = mapIntegration(integration)
-    // Only Slack and Teams have bot onboarding; mailboxes are configured through their own endpoint.
-    if (integration.provider === "TELEGRAM" || integration.provider === "EMAIL") return mapped
+    // Only Slack and Teams have bot onboarding; mailboxes, WhatsApp numbers and Discord servers have their own endpoints.
+    if (integration.provider !== "SLACK" && integration.provider !== "TEAMS") return mapped
     const setup = await browserApiTransport.request<ApiOnboarding>({ method: "GET", path: `/api/v1/admin/integrations/${encodeURIComponent(integration.id)}/onboarding` })
     return { ...mapped, automaticDiscovery: setup.automaticDiscovery, callbackUrl: setup.callbackUrl, connectionState: setup.state,
       botConfigured: setup.botConfigured, teamId: setup.teamId ?? undefined, defaultCustomerId: setup.defaultCustomerId ?? undefined,
@@ -606,6 +608,15 @@ export const apiAdministrationSettingsRepository: AdministrationSettingsReposito
     return values.filter((v) => v.provider === "SLACK" || v.provider === "TEAMS").map((v) => ({ platform: v.provider!.toLowerCase() as "slack" | "teams", callbackUrl: v.callbackUrl ?? "", botConfigured: v.botConfigured, clientId: v.clientId,
       packageUrl: v.provider === "TEAMS" && v.botConfigured ? "/api/v1/admin/integrations/teams/package" : undefined }))
   },
+  async getSlackInstallation() {
+    const view = await createApiClient(browserApiTransport).apiSlackInstallationControllerManifest()
+    return { manifest: view.manifest ?? "", createAppUrl: view.createAppUrl ?? "", redirectUrl: view.redirectUrl ?? "", eventsUrl: view.eventsUrl ?? "", oauthReady: view.oauthReady }
+  },
+  async startSlackOAuth() {
+    const view = await createApiClient(browserApiTransport).apiSlackInstallationControllerStart()
+    if (!view.authorizeUrl?.startsWith("https://slack.com/")) throw new Error("Unexpected Slack authorize URL.")
+    return view.authorizeUrl
+  },
   async setAutomaticDiscovery(id, automatic) { await browserApiTransport.request({ method: "PUT", path: `/api/v1/admin/integrations/${encodeURIComponent(id)}/onboarding`, body: { automaticDiscovery: automatic } }) },
   async getResync(id) { return mapResyncView(await browserApiTransport.request<ApiResyncView>({ method: "GET", path: `/api/v1/admin/integrations/${encodeURIComponent(id)}/resync` })) },
   async saveResync(id, settings) { return mapResyncSettings(await browserApiTransport.request<ApiResyncSettings>({ method: "PUT", path: `/api/v1/admin/integrations/${encodeURIComponent(id)}/resync`, body: settings })) },
@@ -865,5 +876,20 @@ export const apiAdministrationSettingsRepository: AdministrationSettingsReposito
     await browserApiTransport.request<void>({
       method: "POST", path: `/api/v1/admin/notifications/deliveries/${encodeURIComponent(id)}/replay`,
     })
+  },
+
+  async testNotification(id) {
+    const result = await browserApiTransport.request<{ sent?: boolean; errorCode?: string | null }>({
+      method: "POST", path: `/api/v1/admin/notifications/destinations/${encodeURIComponent(id)}/test`,
+    })
+    return { sent: result?.sent === true, errorCode: result?.errorCode ?? undefined }
+  },
+
+  async customerUsage() {
+    const rows = await browserApiTransport.request<Array<{ customerId?: string; channelCount?: number; openCaseCount?: number }>>({
+      method: "GET", path: "/api/v1/admin/customers/usage",
+    })
+    return (rows ?? []).flatMap((row) => row.customerId
+      ? [{ customerId: row.customerId, channelCount: Number(row.channelCount ?? 0), openCaseCount: Number(row.openCaseCount ?? 0) }] : [])
   },
 }
