@@ -294,6 +294,13 @@ Deploy and verify the Teams routing compatibility image across every writer befo
 - The `usi.mail.worker.enabled` property (default `true`) controls the sender. Failed deliveries are retried 8 times with backoff and then kept as `FAILED` with an error code; no payload is retained. See [SYSTEM_MAIL.md](SYSTEM_MAIL.md).
 - Weekly report (DEC-WEEKLY-REPORT-001): `usi.mail.weekly-report.enabled` (default `true`) queues it on Monday from 08:00 in the business-hours time zone for rules that select "Raport tygodniowy"; the deduplication key `weekly-report:<ISO week>|<recipient>` keeps it to one e-mail per week across restarts and instances.
 
+## WhatsApp and Discord (DEC-WHATSAPP-CHANNEL-001, DEC-DISCORD-CHANNEL-001)
+
+- **WhatsApp:** the operator needs a Meta Business account with a verified number, a Business app with the WhatsApp product and a permanent system-user token (`whatsapp_business_messaging`). The webhook URL must be publicly reachable over HTTPS. Check with Meta whether the number can also stay in the WhatsApp Business app (coexistence) before moving it. Meta may charge for conversations under its current pricing.
+- **Discord:** create an application and bot in the Developer Portal, turn on the Message Content intent and invite the bot with the dialog's link. The application needs outbound WebSocket access to `gateway.discord.gg`. Servers above 100 members require Discord's verification for the intent.
+- Workers: `usi.whatsapp.inbound-worker.enabled`, `usi.discord.inbound-worker.enabled` and `usi.discord.gateway.enabled` (all on by default). With several application instances the Gateway lease keeps one connection per server.
+- Real-provider acceptance needs a sandbox number/server and stays outside PR CI.
+
 ## AI assistance and translation (DEC-AI-GEMINI-001, DEC-TRANSLATION-001)
 
 - Both are off until an administrator turns them on in Settings → AI i tłumaczenie, and each needs a key on the server: Gemini (`usi.ai.gemini-api-key`; locally `USI_GEMINI_API_KEY`) and Google Cloud Translation (`usi.ai.google-translate-api-key`; locally `USI_GOOGLE_TRANSLATE_API_KEY`). In staging and production the keys are files in the core secrets directory (`USI_CORE_SECRETS_DIRECTORY`), never environment variables. Restrict each key in Google Cloud to its one API.

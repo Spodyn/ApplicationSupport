@@ -18,6 +18,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { InitialsAvatar } from "@/components/design-system/initials-avatar"
 import { notify } from "@/components/design-system/notify"
 import { channelLabels } from "@/lib/domain/labels"
+import { acceptsAttachments, replyLengthLimit, whatsappWindowClosed } from "@/lib/domain/messaging-channels"
 import type { ReplyContext } from "@/lib/domain/saved-replies"
 import { useSendShortcut } from "@/lib/services/send-shortcut"
 import { useInboxDraft } from "./inbox-drafts"
@@ -132,7 +133,11 @@ export function ConversationPanel({
   const newMessageId = openedUnread && messages.at(-1)?.kind === "customer" ? messages.at(-1)?.id : undefined
   const channelReply = item.platform === "slack" ? t("Odpowiedź w wątku Slack")
     : item.platform === "teams" ? t("Odpowiedź w Microsoft Teams")
-    : item.platform === "email" ? t("Odpowiedź e-mailem") : t("Odpowiedź w Telegramie")
+    : item.platform === "email" ? t("Odpowiedź e-mailem")
+    : item.platform === "whatsapp" ? t("Odpowiedź w WhatsApp")
+    : item.platform === "discord" ? t("Odpowiedź w Discordzie") : t("Odpowiedź w Telegramie")
+  // The server withholds REPLY once the window closes; the banner only explains why (DEC-WHATSAPP-CHANNEL-001).
+  const windowClosed = Boolean(record) && whatsappWindowClosed(item.platform, record?.replyWindowClosesAt)
   const replyTarget = lastCustomer?.sender ? `${channelReply} · ${lastCustomer.sender}` : channelReply
   const firstName = (name?: string) => name?.trim().split(/\s+/)[0]
   const replyContext: ReplyContext = {
@@ -145,6 +150,7 @@ export function ConversationPanel({
 
   const addFiles = (selected: File[]) => {
     if (!canReply || noteMode || submitting || sending.current || !selected.length) return
+    if (!acceptsAttachments(item.platform)) return
     const next = [...files, ...selected]
     const error = attachmentLimitError(next)
     setSendError(error ?? null)
@@ -430,6 +436,8 @@ export function ConversationPanel({
         onModeChange={setNoteMode} onDraftChange={setDraft} onNoteChange={setNoteDraft} onAddFiles={addFiles}
         onRemoveFile={(index) => { setFiles(files.filter((_, itemIndex) => itemIndex !== index)); setSendError(null) }}
         onSend={() => void send()} sendShortcut={sendShortcut}
+        attachmentsAllowed={acceptsAttachments(item.platform)} replyLimit={replyLengthLimit(item.platform)}
+        replyUnavailable={windowClosed ? t("Okno odpowiedzi zamknięte, możesz odpisać, gdy klient napisze ponownie") : undefined}
         assist={!noteMode && canReply && (ai?.aiAvailable || customerLanguage) ? <>
           {ai?.aiAvailable && (ai.aiQuotaExhausted
             ? <span data-ai-quota className="whitespace-nowrap text-[12.5px] text-muted-foreground">{t("Limit AI na dziś wyczerpany")}</span>

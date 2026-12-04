@@ -117,7 +117,7 @@ function CaseWorkspace({
   const [advancedFilters, setAdvancedFilters] = useState<AdvancedFilter[]>([])
   const [serverSearch, setServerSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState<InboxWorkflowStatus | "">("")
-  const [providerFilter, setProviderFilter] = useState<"slack" | "teams" | "telegram" | "email" | "">("")
+  const [providerFilter, setProviderFilter] = useState<Channel | "">("")
   const [ownerFilter, setOwnerFilter] = useState("")
   const [customerFilter, setCustomerFilter] = useState(initialCustomerId ?? "")
   const [channelFilter, setChannelFilter] = useState("")
@@ -422,7 +422,7 @@ function CaseWorkspace({
                     {!separated && <FilterSelect label={t("Dostawca")} value={providerFilter} onChange={(value) => {
                       setProviderFilter(value as typeof providerFilter)
                       onProviderChange(value ? value as Channel : undefined)
-                    }} options={[{ value: "slack", label: "Slack" }, { value: "teams", label: "Teams" }, { value: "telegram", label: "Telegram" }, { value: "email", label: "E-mail" }]} />}
+                    }} options={[{ value: "slack", label: "Slack" }, { value: "teams", label: "Teams" }, { value: "telegram", label: "Telegram" }, { value: "email", label: "E-mail" }, { value: "whatsapp", label: "WhatsApp" }, { value: "discord", label: "Discord" }]} />}
                     <FilterSelect label={t("Właściciel")} value={ownerFilter} onChange={setOwnerFilter} options={(filterOptions.data?.owners ?? []).map((item) => ({ value: item.id, label: item.name }))} />
                     <FilterSelect label={t("Klient")} value={customerFilter} onChange={setCustomerFilter} options={(filterOptions.data?.customers ?? []).map((item) => ({ value: item.id, label: item.name }))} />
                     <FilterSelect label={t("Kanał")} value={channelFilter} onChange={setChannelFilter} options={(filterOptions.data?.channels ?? []).map((item) => ({ value: item.id, label: item.name }))} />

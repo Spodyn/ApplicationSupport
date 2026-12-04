@@ -8,7 +8,7 @@ This document is normative. Words such as **must**, **must not**, **only**, **al
 ## 1. V1 scope and tenancy
 
 1. V1 supports **Slack, Microsoft Teams and Telegram**.
-2. AI assistance and translation are optional, off by default and owner-approved under DEC-AI-GEMINI-001 and DEC-TRANSLATION-001 (see the section below); no other AI functionality is in v1. The e-mail support channel is owner-approved under DEC-EMAIL-CHANNEL-001 (see the section below). Outgoing system e-mail (account and notification messages) is owner-approved under DEC-SYSTEM-MAIL-001 and is not a support channel.
+2. AI assistance and translation are optional, off by default and owner-approved under DEC-AI-GEMINI-001 and DEC-TRANSLATION-001 (see the section below); no other AI functionality is in v1. The e-mail support channel is owner-approved under DEC-EMAIL-CHANNEL-001, and WhatsApp and Discord under DEC-WHATSAPP-CHANNEL-001 and DEC-DISCORD-CHANNEL-001 (see the sections below). Outgoing system e-mail (account and notification messages) is owner-approved under DEC-SYSTEM-MAIL-001 and is not a support channel.
 3. Every customer has a separate deployment, PostgreSQL database, object storage, secrets and configuration.
 4. Runtime tables do not use a `tenant_id` in v1 and the application exposes no cross-tenant API or tenant selector.
 5. The codebase must remain shared: no customer-specific code forks.
@@ -465,3 +465,21 @@ DEC-TRANSLATION-001 adds optional translation (Google Cloud Translation):
 - **Monthly limit:** characters sent to the provider are counted per calendar month against an administrator-set limit (default 500,000). The settings show usage, warn at 80% and translation is blocked when the limit is reached.
 
 Neither feature changes workflow statuses, roles, permissions or SLA calculation; the settings are ADMIN-only and audited.
+
+## Owner-approved WhatsApp and Discord channels (2026-12-04)
+
+**DEC-WHATSAPP-CHANNEL-001.** WhatsApp Business through Meta's Cloud API is a support provider (`WHATSAPP`).
+
+- **Connection:** an ADMIN with `manage_integrations` enters the Phone number ID, a permanent system-user access token and the app secret. The token is checked against the Graph API before saving; both secrets are write-only and encrypted. After saving, the dialog shows the number's own webhook URL and a generated verify token for the Meta app.
+- **Intake:** every webhook must carry a valid `X-Hub-Signature-256`. Each customer phone number is a channel assigned to the number's default customer until remapped, with one active Case per contact. Images, documents and voice notes are recorded as a text placeholder and not imported.
+- **24-hour window:** WhatsApp accepts a free-form reply only within 24 hours of the customer's last message. Message templates are not used. Outside the window the server withholds `REPLY` and rejects sending, and the composer shows "Okno odpowiedzi zamknięte, możesz odpisać, gdy klient napisze ponownie". Internal notes stay available.
+- **Replies:** plain text up to 4096 characters, without attachments, quoting the customer's message when the agent picks one.
+
+**DEC-DISCORD-CHANNEL-001.** Discord text channels are a support provider (`DISCORD`) through the organisation's own bot.
+
+- **Connection:** an ADMIN with `manage_integrations` enters the Application ID, Server ID and bot token (checked against the server, write-only and encrypted) and adds the bot with the invite link, which asks only for reading channels, sending messages and replying in threads. The bot needs the Message Content intent.
+- **Channels:** discovered text and announcement channels start ignored; an administrator turns on the ones that should reach the inbox and maps them to a customer.
+- **Cases:** a message posted directly in a channel opens a Case. A reply to it and messages in its thread join the same Case. Bot and webhook messages are skipped; attachments are not imported.
+- **Replies:** in the Case's thread when it has one, otherwise as a reply to the first message; plain text up to 2000 characters, never pinging anyone, deduplicated with a nonce. Direct messages are out of scope.
+
+Neither channel changes workflow statuses, roles, permissions or SLA definitions.

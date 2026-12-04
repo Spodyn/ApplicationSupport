@@ -187,7 +187,13 @@ The trusted-main workflow only qualifies (read-only token). Complete protected m
 - Outgoing `Message-ID` values are derived from the delivery idempotency key, so retries cannot send a second distinct message. The recipient is always the conversation's sender, never an address taken from message content.
 - An administrator can point IMAP/SMTP at any reachable host (same accepted SSRF boundary as system mail).
 
-## Provider install-flow credentials (DEC-ONBOARDING-WIZARD-001)
+## WhatsApp and Discord channels (DEC-WHATSAPP-CHANNEL-001, DEC-DISCORD-CHANNEL-001)
+
+- Administration routes (`/api/v1/admin/integrations/whatsapp|discord`, `/{id}/whatsapp-number`, `/{id}/discord-server/**`) require ROLE_ADMIN plus `manage_integrations`. Changes are audited without secret values.
+- The WhatsApp access token, app secret and Discord bot token are write-only, verified with the provider before saving, stored AES-GCM encrypted in `provider_installed_secrets` and wiped from memory after use. They never return to the browser and are sent only in the `Authorization` header.
+- The WhatsApp webhook is public (no session, no CSRF) by necessity, and is authenticated instead: verification compares the generated verify token in constant time, and every POST must carry a valid `X-Hub-Signature-256` computed with the app secret over the raw body before any parsing. Unsigned or foreign payloads create nothing.
+- Discord replies disable all mentions (`allowed_mentions.parse=[]`), so a reply can never ping `@everyone`, roles or users. New Discord channels are ignored until an administrator turns them on.
+- Customer text from both providers is stored and shown as untrusted text, like every other provider.
 
 - Slack OAuth state is 32 random bytes, bound to the administrator's session, single-use and valid for 10 minutes; a missing, foreign, expired or replayed state installs nothing.
 - The callback is an ADMIN + `manage_integrations` route like every other integration administration route; the token exchange uses HTTP Basic client authentication and runs outside a database transaction.

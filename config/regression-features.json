@@ -4857,6 +4857,187 @@
         "live": "NOT TESTED",
         "note": "No live provider acceptance is claimed."
       }
+    },
+    {
+      "id": "WHATSAPP_CHANNEL",
+      "feature": "WhatsApp Business (Cloud API) support channel with signed webhooks and the 24-hour reply window",
+      "status": "IMPLEMENTED",
+      "risk": "HIGH",
+      "expected": "Only ADMIN with manage_integrations connects a number after the token reads it through the Graph API; access token and app secret are write-only and encrypted; Meta verification echoes the challenge only for the generated verify token and every POST needs a valid X-Hub-Signature-256; each contact is a channel with one active Case mapped to the default customer; text replies up to 4096 characters without attachments go out with the quoted message context; outside 24 hours after the last customer message REPLY is withheld, sending answers CONFLICT and the composer explains the closed window; Test connection reads the number",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/provider/whatsapp/internal/WhatsAppChannelIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/provider/whatsapp/internal/WhatsAppPayloadsTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+        "apps/web/tests/unit/messaging-channels.test.tsx",
+        "apps/web/tests/unit/connect-channel-wizard.test.tsx",
+        "apps/web/tests/e2e/application.spec.ts"
+      ],
+      "gap": "The live Meta Graph API, number verification, pricing and coexistence with the WhatsApp Business app are not exercised in CI; a local HTTP stub stands in",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/whatsapp/internal/WhatsAppNumberService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/whatsapp/internal/WhatsAppWebhookService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/whatsapp/internal/WhatsAppPayloads.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/whatsapp/internal/WhatsAppMessageDeliveryProvider.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/whatsapp/internal/WhatsAppConnectionTester.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/messaging/internal/ProviderReplyRules.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/workflow/CaseDetailService.java",
+        "apps/api/src/main/resources/db/migration/V76__whatsapp_and_discord_channels.sql",
+        "apps/web/components/settings/whatsapp-number-dialog.tsx",
+        "apps/web/components/cases/composer.tsx",
+        "apps/web/lib/domain/messaging-channels.ts"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "WHATSAPP_CHANNEL-POSITIVE",
+          "expected": "An administrator connects a verified number, a signed webhook opens a Case for the contact and a reply within the window is delivered as text"
+        },
+        "negative": {
+          "id": "WHATSAPP_CHANNEL-NEGATIVE",
+          "expected": "A non-admin is refused, a wrong token or unsigned webhook stores nothing, attachments are rejected and error 131047 becomes WHATSAPP_WINDOW_CLOSED"
+        },
+        "boundary": {
+          "id": "WHATSAPP_CHANNEL-BOUNDARY",
+          "expected": "Exactly 24 hours after the last customer message REPLY disappears and sending answers CONFLICT until the customer writes again; replies over 4096 characters are refused"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/whatsapp/internal/WhatsAppChannelIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/provider/whatsapp/internal/WhatsAppChannelIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/whatsapp/internal/WhatsAppPayloadsTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/provider/whatsapp/internal/WhatsAppPayloadsTests.java",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/messaging-channels.test.tsx",
+          "identifier": "apps/web/tests/unit/messaging-channels.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/connect-channel-wizard.test.tsx",
+          "identifier": "apps/web/tests/unit/connect-channel-wizard.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "apps/web/tests/e2e/application.spec.ts",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "3a952d1527d5dfc5b0b661635a25a6cc015aef38",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "No live provider acceptance is claimed."
+      }
+    },
+    {
+      "id": "DISCORD_CHANNEL",
+      "feature": "Discord server text channels through the organisation's bot",
+      "status": "IMPLEMENTED",
+      "risk": "HIGH",
+      "expected": "Only ADMIN with manage_integrations connects a server after the bot token reads it; the token is write-only and encrypted; discovered text channels start ignored and need a customer mapping; a root channel message opens a Case and replies or thread messages join it; agent replies go to the thread or answer the first message as text up to 2000 characters with mentions disabled and an idempotent nonce; 429 is retried after retry_after; Gateway frames are parsed without bots or webhooks and fatal close codes map to stable errors; Test connection reads the server",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/provider/discord/internal/DiscordChannelIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/provider/discord/internal/DiscordGatewayProtocolTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+        "apps/web/tests/unit/messaging-channels.test.tsx",
+        "apps/web/tests/unit/connect-channel-wizard.test.tsx"
+      ],
+      "gap": "The live Discord Gateway WebSocket and REST API are not contacted in CI; a local HTTP stub and dispatched Gateway events stand in, so the reconnect/resume loop is covered only by protocol unit tests",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/discord/internal/DiscordServerService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/discord/internal/DiscordGatewayManager.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/discord/internal/DiscordGatewayConnection.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/discord/internal/DiscordGatewayProtocol.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/discord/internal/DiscordInboundIntake.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/discord/internal/DiscordMessageDeliveryProvider.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/discord/internal/DiscordConnectionTester.java",
+        "apps/api/src/main/resources/db/migration/V76__whatsapp_and_discord_channels.sql",
+        "apps/web/components/settings/discord-server-dialog.tsx",
+        "apps/web/lib/domain/messaging-channels.ts"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "DISCORD_CHANNEL-POSITIVE",
+          "expected": "An administrator connects a server, turns on a channel, a root message opens a Case, a reply and a thread message join it and the agent reply lands in the thread"
+        },
+        "negative": {
+          "id": "DISCORD_CHANNEL-NEGATIVE",
+          "expected": "A non-admin is refused, a wrong token stores nothing, messages in ignored channels and from bots create no Case, attachments are refused"
+        },
+        "boundary": {
+          "id": "DISCORD_CHANNEL-BOUNDARY",
+          "expected": "A reply arriving before the referenced message is processed still joins its Case; replies over 2000 characters are refused; 429 waits for retry_after"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/discord/internal/DiscordChannelIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/provider/discord/internal/DiscordChannelIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/discord/internal/DiscordGatewayProtocolTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/provider/discord/internal/DiscordGatewayProtocolTests.java",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/messaging-channels.test.tsx",
+          "identifier": "apps/web/tests/unit/messaging-channels.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/connect-channel-wizard.test.tsx",
+          "identifier": "apps/web/tests/unit/connect-channel-wizard.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "3a952d1527d5dfc5b0b661635a25a6cc015aef38",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "No live provider acceptance is claimed."
+      }
     }
   ],
   "schemaVersion": 2,

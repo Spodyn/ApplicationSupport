@@ -28,6 +28,8 @@ class BootstrapSecurityConfiguration {
     private static final String SLACK_EVENTS_PATH = "/api/v1/providers/slack/events";
     private static final String TELEGRAM_CALLBACK_PATH = "/api/v1/provider-callbacks/telegram";
     private static final String TEAMS_CALLBACK_PATH = "/api/v1/provider-callbacks/teams";
+    /** DEC-WHATSAPP-CHANNEL-001: Meta verifies with GET and signs every POST with the app secret (X-Hub-Signature-256). */
+    private static final String WHATSAPP_CALLBACK_PATH = "/api/v1/provider-callbacks/whatsapp/*";
 
     @Bean
     SecurityContextRepository securityContextRepository() {
@@ -67,7 +69,7 @@ class BootstrapSecurityConfiguration {
                         .requireExplicitSave(true))
                 .csrf(csrf -> {
                     csrf.spa();
-                    csrf.ignoringRequestMatchers(SLACK_EVENTS_PATH, TELEGRAM_CALLBACK_PATH, TEAMS_CALLBACK_PATH);
+                    csrf.ignoringRequestMatchers(SLACK_EVENTS_PATH, TELEGRAM_CALLBACK_PATH, TEAMS_CALLBACK_PATH, WHATSAPP_CALLBACK_PATH);
                 })
                 .cors(cors -> cors.disable())
                 .headers(headers -> headers
@@ -95,6 +97,8 @@ class BootstrapSecurityConfiguration {
                         .requestMatchers(HttpMethod.POST, SLACK_EVENTS_PATH).permitAll()
                         .requestMatchers(HttpMethod.POST, TELEGRAM_CALLBACK_PATH).permitAll()
                         .requestMatchers(HttpMethod.POST, TEAMS_CALLBACK_PATH).permitAll()
+                        .requestMatchers(HttpMethod.GET, WHATSAPP_CALLBACK_PATH).permitAll()
+                        .requestMatchers(HttpMethod.POST, WHATSAPP_CALLBACK_PATH).permitAll()
                         .requestMatchers(
                                 "/api/v1/auth/logout",
                                 "/api/v1/auth/me").authenticated()

@@ -43,8 +43,8 @@ class SlaAnalyticsService {
     private static String normalizeProvider(String provider) {
         if (provider == null || provider.isBlank()) return null;
         String normalized = provider.strip().toUpperCase(java.util.Locale.ROOT);
-        if (!List.of("SLACK", "TEAMS", "TELEGRAM", "EMAIL").contains(normalized)) {
-            throw ApiProblemException.validationFailed("provider must be SLACK, TEAMS, TELEGRAM, or EMAIL.");
+        if (!List.of("SLACK", "TEAMS", "TELEGRAM", "EMAIL", "WHATSAPP", "DISCORD").contains(normalized)) {
+            throw ApiProblemException.validationFailed("provider must be SLACK, TEAMS, TELEGRAM, EMAIL, WHATSAPP, or DISCORD.");
         }
         return normalized;
     }

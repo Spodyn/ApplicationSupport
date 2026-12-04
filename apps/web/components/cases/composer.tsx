@@ -32,6 +32,7 @@ function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
 export function Composer({
   noteMode, draft, noteDraft, files, canReply, canNote, submitting, hasContent, error, replyTarget,
   onModeChange, onDraftChange, onNoteChange, onAddFiles, onRemoveFile, onSend, inputRef, savedReplies, sendShortcut = "enter", assist, assistError,
+  attachmentsAllowed = true, replyLimit, replyUnavailable,
 }: {
   noteMode: boolean
   draft: string
@@ -59,6 +60,12 @@ export function Composer({
   /** AI and translation actions (DEC-AI-GEMINI-001 / DEC-TRANSLATION-001), shown next to the templates. */
   assist?: ReactNode
   assistError?: string
+  /** False where the provider carries text only (WhatsApp, Discord). */
+  attachmentsAllowed?: boolean
+  /** The provider's maximum reply length; the server enforces it again. */
+  replyLimit?: number
+  /** Why a public reply cannot be sent right now (the WhatsApp 24-hour window); notes stay available. */
+  replyUnavailable?: string
 }) {
   const t = useT()
   const composing = useRef(false)
@@ -92,6 +99,8 @@ export function Composer({
     return formatForPlatform(filled.text, savedReplies?.platform ?? "telegram")
   }
   const missing = noteMode || !savedReplies ? [] : unresolvedVariables(draft)
+  const tooLong = !noteMode && replyLimit !== undefined && draft.length > replyLimit
+  const showLength = !noteMode && replyLimit !== undefined && draft.length > replyLimit * 0.8
   const blocked = missing.length > 0
 
   const selectPlaceholder = (body: string) => {
@@ -138,6 +147,7 @@ export function Composer({
   }
   const send = () => {
     if (blocked) { selectPlaceholder(draft); return }
+    if (tooLong) return
     onSend()
   }
   return (
@@ -160,6 +170,12 @@ export function Composer({
             {noteMode ? <span className="text-[var(--usi-nlb)]">{t("Widoczna tylko w USI")}</span> : replyTarget}
           </span>
         </div>
+        {!noteMode && replyUnavailable && (
+          <div role="status" data-reply-unavailable className="flex items-start gap-1.5 border-b border-border px-3.5 py-2 text-[12.5px] text-ink2">
+            <TriangleAlert aria-hidden="true" className="mt-px size-3.5 shrink-0 text-[var(--usi-orange)]" />
+            <span>{replyUnavailable}</span>
+          </div>
+        )}
         <textarea ref={(element) => { textarea.current = element; assignRef(inputRef, element) }} aria-describedby="composer-help"
           aria-expanded={savedReplies && !noteMode ? pickerOpen : undefined} aria-controls={pickerOpen ? "saved-reply-options" : undefined}
           aria-activedescendant={pickerOpen && !browsing && active ? `saved-reply-${active.id}` : undefined}
@@ -173,7 +189,7 @@ export function Composer({
             if (!event.repeat) send()
           }
         }} onPaste={(event) => {
-          if (noteMode) return
+          if (noteMode || !attachmentsAllowed) return
           const clipboard = event.clipboardData
           const pasted = clipboard.files.length > 0 ? Array.from(clipboard.files) : Array.from(clipboard.items)
             .filter((item) => item.kind === "file")
@@ -191,7 +207,7 @@ export function Composer({
         }} value={noteMode ? noteDraft : draft} maxLength={noteMode ? 10000 : undefined} onChange={(event) => {
           if (noteMode) onNoteChange(event.target.value)
           else { onDraftChange(event.target.value); setActiveIndex(0) }
-        }} disabled={!canWrite || submitting} placeholder={canWrite ? t(noteMode ? "Napisz notatkę..." : "Napisz odpowiedź...") : t("Przejmij case, aby odpowiedzieć")} aria-label={t(noteMode ? "Treść notatki" : "Treść odpowiedzi")} className="block h-[66px] max-h-[40vh] w-full resize-none overflow-y-auto bg-transparent px-3.5 py-[11px] text-sm leading-normal text-foreground !outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed" />
+        }} disabled={!canWrite || submitting} placeholder={canWrite ? t(noteMode ? "Napisz notatkę..." : "Napisz odpowiedź...") : !noteMode && replyUnavailable ? t("Odpowiedź niedostępna") : t("Przejmij case, aby odpowiedzieć")} aria-label={t(noteMode ? "Treść notatki" : "Treść odpowiedzi")} className="block h-[66px] max-h-[40vh] w-full resize-none overflow-y-auto bg-transparent px-3.5 py-[11px] text-sm leading-normal text-foreground !outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed" />
         {!noteMode && files.length > 0 && (
           <div className="flex flex-wrap gap-1.5 px-3 pb-1.5">
             {files.map((file, index) => (
@@ -221,7 +237,7 @@ export function Composer({
           </div>
         )}
         <div className="flex min-w-0 items-center gap-2.5 py-1.5 pl-3 pr-2 pb-2">
-          {!noteMode && (
+          {!noteMode && attachmentsAllowed && (
             <label className={cn("inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded text-[12.5px] text-ink2 focus-within:ring-2 focus-within:ring-ring", !canReply && "pointer-events-none opacity-50")}>
               <Paperclip aria-hidden="true" className="size-[15px]" /> {t("Dodaj pliki")}
               <input type="file" multiple disabled={!canReply || submitting} className="sr-only" onChange={(event) => { onAddFiles(Array.from(event.target.files ?? [])); event.target.value = "" }} />
@@ -238,8 +254,14 @@ export function Composer({
           <p id="composer-help" className="hidden min-w-0 truncate text-[11.5px] text-muted-foreground min-[420px]:block">{sendShortcut === "ctrl_enter"
             ? t(noteMode ? "Ctrl+Enter zapisuje · Enter dodaje nowy wiersz" : "Ctrl+Enter wysyła · Enter dodaje nowy wiersz")
             : t(noteMode ? "Enter zapisuje · Shift+Enter dodaje nowy wiersz" : savedReplies ? "Enter wysyła · Shift+Enter nowy wiersz · / szablony" : "Enter wysyła · Shift+Enter dodaje nowy wiersz")}</p>
-          <button type="button" data-case-action aria-busy={submitting} onClick={send} disabled={!canWrite || !hasContent || submitting || blocked}
-            className={cn("usi-btn ml-auto h-9 px-4", noteMode ? "border-transparent bg-[var(--usi-nlb)] text-[var(--usi-bg)]" : "usi-btn-p")}>
+          {showLength && (
+            <span data-reply-length aria-live="polite" className={cn("ml-auto whitespace-nowrap text-[11.5px] tabular-nums", tooLong ? "text-destructive" : "text-muted-foreground")}
+              title={t("Maksymalna długość odpowiedzi w tym kanale")}>
+              {draft.length} / {replyLimit}
+            </span>
+          )}
+          <button type="button" data-case-action aria-busy={submitting} onClick={send} disabled={!canWrite || !hasContent || submitting || blocked || tooLong}
+            className={cn("usi-btn ml-auto h-9 px-4", showLength && "ml-0", noteMode ? "border-transparent bg-[var(--usi-nlb)] text-[var(--usi-bg)]" : "usi-btn-p")}>
             {!submitting && <Send aria-hidden="true" className="size-3.5" />}
             {noteMode ? t(submitting ? "Zapisywanie…" : "Zapisz notatkę") : t(submitting ? "Wysyłanie…" : "Wyślij")}
           </button>

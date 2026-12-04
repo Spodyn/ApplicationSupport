@@ -257,7 +257,7 @@ export type ApiConnectionOnboardingControllerDiscoveryInput = {
 }
 
 export type ApiConnectionOnboardingControllerRuntimeView = {
-  "provider"?: "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL"
+  "provider"?: "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL" | "WHATSAPP" | "DISCORD"
   "callbackUrl"?: string
   "botConfigured": boolean
   "clientId"?: string
@@ -316,6 +316,32 @@ export type ApiCustomerUsageServiceCustomerUsage = {
   "openCaseCount": number
 }
 
+export type ApiDiscordServerServiceRefreshResult = {
+  "discoveredChannels": number
+}
+
+export type ApiDiscordServerServiceServerInput = {
+  "displayName"?: string | null
+  "applicationId": string
+  "guildId"?: string | null
+  "defaultCustomerId": string
+  "botToken"?: string | null
+}
+
+export type ApiDiscordServerServiceServerView = {
+  "integrationId": string
+  "displayName": string
+  "status": "CONFIGURING" | "ENABLED" | "DISABLED"
+  "applicationId": string
+  "guildId": string
+  "guildName": string | null
+  "defaultCustomerId": string
+  "botTokenConfigured": boolean
+  "installUrl": string
+  "gatewayConnectedAt": string | null
+  "lastErrorCode": string | null
+}
+
 export type ApiEmailMailboxServiceMailboxInput = {
   "displayName"?: string | null
   "address": string
@@ -365,7 +391,7 @@ export type ApiEmailProviderDetectorDetection = {
 
 export type ApiIntegrationView = {
   "id"?: string
-  "provider"?: "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL"
+  "provider"?: "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL" | "WHATSAPP" | "DISCORD"
   "displayName"?: string
   "status"?: "CONFIGURING" | "ENABLED" | "DISABLED"
   "health"?: "UNKNOWN" | "HEALTHY" | "DEGRADED" | "UNAVAILABLE"
@@ -886,6 +912,28 @@ export type ApiUserAdministrationServiceUserView = {
   "permissions"?: Array<string>
 }
 
+export type ApiWhatsAppNumberServiceNumberInput = {
+  "displayName"?: string | null
+  "phoneNumberId"?: string | null
+  "defaultCustomerId": string
+  "accessToken"?: string | null
+  "appSecret"?: string | null
+}
+
+export type ApiWhatsAppNumberServiceNumberView = {
+  "integrationId": string
+  "displayName": string
+  "status": "CONFIGURING" | "ENABLED" | "DISABLED"
+  "phoneNumberId": string
+  "displayPhoneNumber": string
+  "defaultCustomerId": string
+  "accessTokenConfigured": boolean
+  "appSecretConfigured": boolean
+  "webhookUrl": string
+  "verifyToken": string | null
+  "connectedAt": string
+}
+
 export type AppearancePreferences = {
   "look": "VIOLET" | "PRECISION"
   "mode": "LIGHT" | "DARK"
@@ -1023,6 +1071,7 @@ export type CaseDetail = {
   "resolutionWorkingSeconds"?: number | null
   "operationalDeadline"?: CaseOperationalDeadline | null
   "currentUserHasActiveIgnoreVote"?: boolean
+  "replyWindowClosesAt"?: string | null
 }
 
 export type CaseFilterOption = {
@@ -1211,14 +1260,14 @@ export type CaseStatus = "NEW" | "VERIFICATION" | "WAITING_FOR_CUSTOMER" | "PART
 
 export type CaseWorkflowStatus = "NEW" | "OPEN" | "WAITING_ON_CUSTOMER" | "RESOLVED"
 
-export type Channel = "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL"
+export type Channel = "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL" | "WHATSAPP" | "DISCORD"
 
 export type ChannelConfigurationRequest = {
   "ignored": boolean
   "customerId"?: string | null
 }
 
-export type ChannelGroupingStrategy = "SLACK_ROOT_THREAD" | "TEAMS_ROOT_REPLIES" | "TELEGRAM_TOPIC" | "TELEGRAM_CHAT_ACTIVE_CASE" | "EMAIL_THREAD"
+export type ChannelGroupingStrategy = "SLACK_ROOT_THREAD" | "TEAMS_ROOT_REPLIES" | "TELEGRAM_TOPIC" | "TELEGRAM_CHAT_ACTIVE_CASE" | "EMAIL_THREAD" | "WHATSAPP_CONTACT" | "DISCORD_ROOT_THREAD"
 
 export type ChannelOperationalStateRequest = {
   "ignored": boolean

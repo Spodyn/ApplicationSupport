@@ -21,7 +21,7 @@ import type { AdministrationSettingsRepository } from "@/lib/services/administra
 import { mapApiChannel } from "./channel-adapter"
 import { browserApiTransport } from "./http-transport"
 
-type ApiProvider = "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL"
+type ApiProvider = "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL" | "WHATSAPP" | "DISCORD"
 
 type ApiIntegration = {
   id: string
@@ -222,6 +222,8 @@ function apiProvider(channel: Channel): ApiProvider {
   if (channel === "slack") return "SLACK"
   if (channel === "teams") return "TEAMS"
   if (channel === "email") return "EMAIL"
+  if (channel === "whatsapp") return "WHATSAPP"
+  if (channel === "discord") return "DISCORD"
   return "TELEGRAM"
 }
 
@@ -329,8 +331,8 @@ async function listIntegrations(): Promise<ManagedIntegration[]> {
   })
   return Promise.all(integrations.map(async (integration) => {
     const mapped = mapIntegration(integration)
-    // Only Slack and Teams have bot onboarding; mailboxes are configured through their own endpoint.
-    if (integration.provider === "TELEGRAM" || integration.provider === "EMAIL") return mapped
+    // Only Slack and Teams have bot onboarding; mailboxes, WhatsApp numbers and Discord servers have their own endpoints.
+    if (integration.provider !== "SLACK" && integration.provider !== "TEAMS") return mapped
     const setup = await browserApiTransport.request<ApiOnboarding>({ method: "GET", path: `/api/v1/admin/integrations/${encodeURIComponent(integration.id)}/onboarding` })
     return { ...mapped, automaticDiscovery: setup.automaticDiscovery, callbackUrl: setup.callbackUrl, connectionState: setup.state,
       botConfigured: setup.botConfigured, teamId: setup.teamId ?? undefined, defaultCustomerId: setup.defaultCustomerId ?? undefined,

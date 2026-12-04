@@ -7,6 +7,8 @@ import { durationUnitMinutes, splitDuration, toMinutes as durationToMinutes, typ
 import { copyMondayToWorkdays, dateRange, maxExceptionRangeDays, timeZoneOptions, withPolishHolidays } from "@/lib/domain/schedule-helpers"
 import { TelegramAccountDialog } from "./telegram-account-dialog"
 import { EmailMailboxDialog } from "./email-mailbox-dialog"
+import { WhatsAppNumberDialog } from "./whatsapp-number-dialog"
+import { DiscordServerDialog } from "./discord-server-dialog"
 import { ConnectChannelWizard } from "./connect-channel-wizard"
 import { IntegrationGuide, ProviderSetupLinks } from "./integration-guide"
 import { IntegrationResyncPanel } from "./integration-resync-panel"
@@ -506,6 +508,8 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
   const telegramAvailability = useTelegramAccountAvailability()
   const [telegramId, setTelegramId] = useState<string>()
   const [emailMailbox, setEmailMailbox] = useState<{ id?: string }>()
+  const [whatsAppNumber, setWhatsAppNumber] = useState<{ id?: string }>()
+  const [discordServer, setDiscordServer] = useState<{ id?: string }>()
   const [telegramCredentialsOpen, setTelegramCredentialsOpen] = useState(false)
   const [telegramApiId, setTelegramApiId] = useState("")
   const [telegramApiHash, setTelegramApiHash] = useState("")
@@ -673,6 +677,8 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
             <div className="mt-auto flex flex-wrap gap-1.5 border-t border-border pt-3">
               {(integration.platform === "slack" || integration.platform === "teams") && <Button variant="outline" size="sm" onClick={() => openConfiguration(integration)}><Settings2 /> {t("Konfiguruj")}</Button>}
               {integration.platform === "email" && <Button variant="outline" size="sm" onClick={() => setEmailMailbox({ id: integration.id })}><Settings2 /> {t("Konfiguruj skrzynkę")}</Button>}
+              {integration.platform === "whatsapp" && <Button variant="outline" size="sm" onClick={() => setWhatsAppNumber({ id: integration.id })}><Settings2 /> {t("Konfiguruj numer")}</Button>}
+              {integration.platform === "discord" && <Button variant="outline" size="sm" onClick={() => setDiscordServer({ id: integration.id })}><Settings2 /> {t("Konfiguruj serwer")}</Button>}
               {integration.platform === "telegram" && integration.workspaceId === "tdlib-account" && telegramAvailability.data?.available && (
                 <Button variant="outline" size="sm" disabled={integration.status === "disabled"} onClick={() => setTelegramId(integration.id)}>
                   <Settings2 /> {t("Konto Telegram")}
@@ -776,8 +782,11 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
       <ConnectChannelWizard open={wizardOpen} onOpenChange={setWizardOpen} integrations={data} runtime={runtime.data}
         telegramAvailable={Boolean(telegramAvailability.data?.available)}
         onSlackManual={() => openConfiguration()} onTeams={() => openConfiguration(undefined, "teams")} onEmail={() => setEmailMailbox({})}
+        onWhatsApp={() => setWhatsAppNumber({})} onDiscord={() => setDiscordServer({})}
         onTelegram={() => { if (telegramAvailability.data?.credentialsConfigured) void connectTelegram(); else setTelegramCredentialsOpen(true) }} />
       {emailMailbox && <EmailMailboxDialog integrationId={emailMailbox.id} customers={customers} close={() => setEmailMailbox(undefined)} />}
+      {whatsAppNumber && <WhatsAppNumberDialog integrationId={whatsAppNumber.id} customers={customers} close={() => setWhatsAppNumber(undefined)} />}
+      {discordServer && <DiscordServerDialog integrationId={discordServer.id} customers={customers} close={() => setDiscordServer(undefined)} />}
       {telegramId && !telegramCredentialsOpen && (
         <TelegramAccountDialog integrationId={telegramId} close={() => setTelegramId(undefined)}
           editCredentials={() => setTelegramCredentialsOpen(true)} />
@@ -824,6 +833,8 @@ const groupingLabels: Record<string, string> = {
   TELEGRAM_TOPIC: "Temat forum",
   TELEGRAM_CHAT_ACTIVE_CASE: "Aktywny case na czat",
   EMAIL_THREAD: "Wątek wiadomości e-mail",
+  WHATSAPP_CONTACT: "Aktywny case na kontakt",
+  DISCORD_ROOT_THREAD: "Wiadomość z odpowiedziami i wątkiem",
 }
 
 const workspaceLabels: Record<ManagedIntegration["platform"], string> = {
@@ -831,6 +842,8 @@ const workspaceLabels: Record<ManagedIntegration["platform"], string> = {
   teams: "Zespół Microsoft Teams",
   telegram: "Konto Telegram",
   email: "Adres skrzynki",
+  whatsapp: "Numer WhatsApp",
+  discord: "Serwer Discord",
 }
 
 const telegramChatTypes: Record<string, string> = {

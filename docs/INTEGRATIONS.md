@@ -270,6 +270,24 @@ The full contract is in [EMAIL_CHANNEL.md](EMAIL_CHANNEL.md). Summary:
 - **Outbound:** plain-text SMTP reply to the conversation's sender with threading headers. The `Message-ID` is derived from the idempotency key; only `CLEAN` attachments are sent.
 - **Edits/deletes:** e-mail has none; a deleted message only stops a pending attachment transfer (`EMAIL_FILE_MESSAGE_DELETED`).
 
+## 4B. WhatsApp (DEC-WHATSAPP-CHANNEL-001)
+
+- **API:** Meta WhatsApp Business Cloud API through the Graph API (`usi.providers.whatsapp.graph-base-url`, default `v23.0`). Calls run outside database transactions with timeouts and no redirects.
+- **Connection:** `POST /api/v1/admin/integrations/whatsapp` reads the phone number (`display_phone_number`) with the given token before anything is stored. Secrets live under `installed/whatsapp/<phone_number_id>`: `access-token`, `app-secret` and the generated `verify-token`.
+- **Webhook:** `GET /api/v1/provider-callbacks/whatsapp/{integrationId}` answers Meta's verification with `hub.challenge` when `hub.verify_token` matches. `POST` checks `X-Hub-Signature-256` (HMAC-SHA256 of the raw body with the app secret) before parsing, accepts only changes for the number's `phone_number_id` and stores them in the durable inbound queue; a worker turns them into messages.
+- **Grouping:** `WHATSAPP_CONTACT` — one channel per customer `wa_id`, one active Case per contact. Reactions and delivery statuses are ignored; media become a text placeholder.
+- **Replies:** `POST /{phone_number_id}/messages` with `type=text` (at most 4096 characters, link previews off) and `context.message_id` when the agent quotes a message. The server rejects attachments and enforces the 24-hour window from the newest inbound customer message in the contact's channel. Error 131047 is reported as `WHATSAPP_WINDOW_CLOSED`; a timeout without an answer is not retried (`WHATSAPP_DELIVERY_UNCERTAIN`), because the API has no idempotency key.
+- **Test connection:** reads the phone number with the stored token.
+
+## 4C. Discord (DEC-DISCORD-CHANNEL-001)
+
+- **API:** Discord REST v10 (`usi.providers.discord.api-base-url`) and the Gateway (`usi.providers.discord.gateway-url`) with intents GUILDS, GUILD_MESSAGES and MESSAGE_CONTENT. The bot token is sent as `Authorization: Bot …` only.
+- **Connection:** `POST /api/v1/admin/integrations/discord` reads the server with the token (`DISCORD_BOT_NOT_IN_SERVER` when the bot is missing), stores the token under `installed/discord/<guild_id>` and discovers text channels (types 0 and 5), which start ignored. `POST /{id}/discord-server/refresh-channels` repeats discovery.
+- **Gateway:** one connection per server, held through a database lease (60 s) so only one application instance reads it; heartbeat with zombie detection, resume and backoff. Fatal close codes stop reconnecting for ten minutes and are shown in the server dialog (`DISCORD_TOKEN_INVALID`, `DISCORD_MESSAGE_CONTENT_INTENT_DISABLED`).
+- **Grouping:** `DISCORD_ROOT_THREAD` — the conversation is the parent channel; the thread key is the thread id for messages in a thread, the key of the answered message for replies, otherwise the message's own id. Only default and reply messages from people are read; attachments are noted, not imported.
+- **Replies:** into the thread when the Case has one, otherwise to the channel as a reply to the first message (`fail_if_not_exists=false`), at most 2000 characters, `allowed_mentions.parse=[]`, with `nonce` + `enforce_nonce` derived from the idempotency key. HTTP 429 is retried after `retry_after`.
+- **Test connection:** reads the server with the stored token.
+
 ## 5. Attachments across providers
 
 Slack inbound replies, including `thread_broadcast`, use the event's

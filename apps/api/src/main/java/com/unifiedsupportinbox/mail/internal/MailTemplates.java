@@ -136,6 +136,8 @@ final class MailTemplates {
             case "TEAMS" -> "Microsoft Teams";
             case "TELEGRAM" -> "Telegram";
             case "EMAIL" -> "E-mail";
+            case "WHATSAPP" -> "WhatsApp";
+            case "DISCORD" -> "Discord";
             default -> code;
         };
     }

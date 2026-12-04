@@ -5,7 +5,7 @@
  * adapter API będzie mapował wygenerowane DTO na te typy oraz modele obszarowe.
  */
 
-export type Channel = "slack" | "teams" | "telegram" | "email"
+export type Channel = "slack" | "teams" | "telegram" | "email" | "whatsapp" | "discord"
 
 export type SlaState = "on_track" | "at_risk" | "breached" | "paused"
 

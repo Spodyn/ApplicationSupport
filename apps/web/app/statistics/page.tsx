@@ -105,6 +105,8 @@ const platformColors: Record<Channel, string> = {
   teams: "var(--usi-teams)",
   telegram: "var(--usi-telegram)",
   email: "var(--usi-orange)",
+  whatsapp: "var(--usi-ok)",
+  discord: "var(--usi-vio)",
 }
 const statusColors: Record<string, string> = {
   new: "var(--usi-okl)", open: "var(--usi-ac)", verification: "var(--usi-ac)",

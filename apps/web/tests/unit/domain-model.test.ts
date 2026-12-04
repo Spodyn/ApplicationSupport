@@ -63,8 +63,8 @@ describe("kanoniczny workflow inbox", () => {
 })
 
 describe("kanały v1", () => {
-  it("udostępnia wyłącznie Slack, Microsoft Teams, Telegram i e-mail (DEC-EMAIL-CHANNEL-001)", () => {
-    expect(Object.keys(channelLabels)).toEqual(["slack", "teams", "telegram", "email"])
+  it("udostępnia wyłącznie Slack, Microsoft Teams, Telegram, e-mail, WhatsApp i Discord (DEC-EMAIL-CHANNEL-001, DEC-WHATSAPP-CHANNEL-001, DEC-DISCORD-CHANNEL-001)", () => {
+    expect(Object.keys(channelLabels)).toEqual(["slack", "teams", "telegram", "email", "whatsapp", "discord"])
   })
 })
 

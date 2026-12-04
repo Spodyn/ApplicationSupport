@@ -9,7 +9,7 @@ import type {
   CaseResolutionCategory,
 } from "@usi/api-client/generated"
 import type { InboxActivity, InboxCase, InboxMessage } from "@/lib/domain/inbox"
-import type { SlaState } from "@/lib/domain/shared"
+import type { Channel, SlaState } from "@/lib/domain/shared"
 import {
   InboxConflictError,
   type InboxPendingAttachment,
@@ -157,6 +157,7 @@ export function mapCaseDetail(detail: CaseDetail): InboxCase {
       ? { id: detail.relatedCase.id ?? undefined, reference: detail.relatedCase.reference, subject: detail.relatedCase.reference }
       : undefined,
     resolutionCategory: detail.resolutionCategory ?? undefined,
+    replyWindowClosesAt: detail.replyWindowClosesAt ?? undefined,
     integration: {
       name: detail.integration.displayName,
       workspace: detail.integration.workspaceName ?? detail.integration.workspaceExternalId ?? undefined,
@@ -300,7 +301,7 @@ export function createApiInboxRepository(transport: ApiTransport): InboxReposito
         customers: options.customers,
         channels: options.channels,
         owners: options.owners,
-        providers: options.providers.map((provider) => provider.toLowerCase() as "slack" | "teams" | "telegram" | "email"),
+        providers: options.providers.map((provider) => provider.toLowerCase() as Channel),
       }
     },
     async getCase(caseId) {

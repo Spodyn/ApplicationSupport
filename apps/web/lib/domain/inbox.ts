@@ -86,6 +86,8 @@ export interface InboxCase {
   lastMessageFile?: string
   integration?: { name: string; workspace?: string; externalChannelId: string; telegramAccount?: boolean }
   availableActions?: string[]
+  /** WhatsApp only: when the 24-hour reply window after the customer's last message closes (DEC-WHATSAPP-CHANNEL-001). */
+  replyWindowClosesAt?: string
   unreadForCurrentUser: boolean
   snoozedForCurrentUserUntil?: string
   snoozedForCurrentUserAt?: string

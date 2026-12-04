@@ -565,7 +565,8 @@ test("failed preference writes restore the saved mode and display a localized er
 async function preparePage(page: Page, initiallyAuthenticated = true, options: {
   incomingBody?: string; customerName?: string; sendGate?: Promise<void>; english?: boolean; fileName?: string;
   caseActions?: boolean; recoverySource?: "manual" | "automatic"; operationalDeadline?: CaseOperationalDeadline;
-  provider?: "SLACK" | "TEAMS" | "TELEGRAM"; channelName?: string; customerId?: string;
+  provider?: "SLACK" | "TEAMS" | "TELEGRAM" | "WHATSAPP" | "DISCORD"; channelName?: string; customerId?: string;
+  replyWindowClosesAt?: string;
   snooze?: boolean;
   activeIgnoreVote?: boolean;
   listExtras?: Record<string, unknown>;
@@ -704,6 +705,7 @@ async function preparePage(page: Page, initiallyAuthenticated = true, options: {
         claimedAt: null, waitingUntil: null, resolvedAt: null, ignoredAt: null, resolutionCategory: null,
         createdAt: listItem.createdAt, updatedAt: listItem.updatedAt, lastActivityAt: listItem.lastActivityAt,
         version: claimed ? 2 : 1, operationalDeadline: options.operationalDeadline,
+        replyWindowClosesAt: options.replyWindowClosesAt ?? null,
       }) })
       return
     }
@@ -2461,7 +2463,8 @@ test("Settings connects a support mailbox with a write-only password and reports
 
   await page.goto("/settings")
   await page.getByRole("tab", { name: "Integrations" }).click()
-  await page.getByRole("button", { name: "Add e-mail" }).click()
+  await page.getByRole("button", { name: "Add communication channel" }).click()
+  await page.locator("[data-wizard-provider='email']").click()
   const dialog = page.getByRole("dialog", { name: "Add e-mail mailbox" })
   await expect(dialog.getByText("A new e-mail creates a new case")).toBeVisible()
   await expect(dialog.getByLabel("IMAP server")).toHaveValue("imap.gmail.com")
@@ -2746,5 +2749,52 @@ test("AI summary, reply suggestion, urgency and on-click translation go through 
   ])
   expect(calls[2].body).toEqual({ draft: "Sprawdzamy" })
   expect(calls[3].body).toEqual({ text: "Dziękujemy, sprawdzamy eksport faktur.", targetLanguage: "en" })
+  expect(externalRequests).toEqual([])
+})
+
+test("WhatsApp is connected from the wizard with write-only credentials and a closed reply window is explained (DEC-WHATSAPP-CHANNEL-001)", async ({ page }) => {
+  const { externalRequests } = await preparePage(page, true, { english: true, provider: "WHATSAPP", channelName: "+48 600 100 200",
+    replyWindowClosesAt: "2026-01-01T00:00:00Z" })
+  await prepareSettingsApi(page)
+  const customer = { id: "018f0000-0000-7000-8000-000000000601", name: "Acme Retail", active: true }
+  const numberId = "018f0000-0000-7000-8000-000000000602"
+  const writes: unknown[] = []
+  const view = { integrationId: numberId, displayName: "Helpline", status: "ENABLED", phoneNumberId: "106540352242922",
+    displayPhoneNumber: "+48 555 000 111", defaultCustomerId: customer.id, accessTokenConfigured: true, appSecretConfigured: true,
+    webhookUrl: `http://127.0.0.1/api/v1/provider-callbacks/whatsapp/${numberId}`, verifyToken: "test-only-verify-token", connectedAt: "2026-12-04T09:00:00Z" }
+  await page.route("**/api/v1/admin/customers", (route) => route.fulfill({ json: [customer] }))
+  await page.route("**/api/v1/admin/integrations/whatsapp", async (route) => {
+    expect(route.request().headers()["x-xsrf-token"]).toBe("e2e-csrf")
+    writes.push(route.request().postDataJSON())
+    return route.fulfill({ status: 201, json: view })
+  })
+  await page.route(`**/api/v1/admin/integrations/${numberId}/whatsapp-number`, (route) => route.fulfill({ json: view }))
+
+  await page.goto("/settings")
+  await page.getByRole("tab", { name: "Integrations" }).click()
+  await page.getByRole("button", { name: "Add communication channel" }).click()
+  await page.getByRole("button", { name: /^WhatsApp/ }).click()
+  await expect(page.locator("[data-wizard-steps='whatsapp']")).toContainText("only within 24 hours")
+  await page.getByRole("button", { name: "Next: WhatsApp number details" }).click()
+
+  const dialog = page.getByRole("dialog", { name: "Add WhatsApp number" })
+  await dialog.getByRole("textbox", { name: /^Phone number ID/ }).fill("106540352242922")
+  await dialog.getByLabel(/^Access token/).fill("test-only-whatsapp-token")
+  await dialog.getByLabel(/^App secret/).fill("test-only-whatsapp-app-secret")
+  await expect(dialog.getByRole("combobox", { name: "Default customer for new contacts" })).toContainText("Acme Retail")
+  await dialog.getByRole("button", { name: "Connect number" }).click()
+
+  const configured = page.getByRole("dialog", { name: "Configure WhatsApp number" })
+  await expect(configured.locator("[data-whatsapp-webhook]")).toContainText(`/api/v1/provider-callbacks/whatsapp/${numberId}`)
+  await expect(configured.locator("[data-whatsapp-webhook]")).toContainText("test-only-verify-token")
+  await expect(configured.getByLabel(/^Access token/)).toHaveValue("")
+  expect(writes).toEqual([{ displayName: null, phoneNumberId: "106540352242922", defaultCustomerId: customer.id,
+    accessToken: "test-only-whatsapp-token", appSecret: "test-only-whatsapp-app-secret" }])
+  await expect(page.getByText("test-only-whatsapp-token")).toHaveCount(0)
+
+  await page.goto(`/cases?caseId=${caseId}`)
+  await expect(page.locator("[data-reply-unavailable]")).toHaveText("The reply window is closed. You can reply when the customer writes again")
+  await expect(page.getByText("Add files")).toHaveCount(0)
+  await expect(page.getByText("Reply in WhatsApp")).toBeVisible()
   expect(externalRequests).toEqual([])
 })

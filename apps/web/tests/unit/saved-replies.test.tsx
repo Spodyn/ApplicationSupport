@@ -39,6 +39,8 @@ describe("saved reply helpers", () => {
       teams: { text: body, markdown: true },
       telegram: { text: "Uwaga\n• krok 1\n• instrukcja (https://example.test/a)", markdown: false },
       email: { text: "Uwaga\n• krok 1\n• instrukcja (https://example.test/a)", markdown: false },
+      whatsapp: { text: "Uwaga\n• krok 1\n• instrukcja (https://example.test/a)", markdown: false },
+      discord: { text: "Uwaga\n• krok 1\n• instrukcja (https://example.test/a)", markdown: false },
     }
     for (const [platform, expected] of Object.entries(formats)) expect(formatForPlatform(body, platform as Channel)).toEqual(expected)
     expect(formatForPlatform("Zwykły tekst", "slack").markdown).toBe(false)

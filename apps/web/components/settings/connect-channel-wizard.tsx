@@ -21,6 +21,8 @@ const descriptions: Record<WizardProvider, string> = {
   teams: "Kanały standardowe i czaty grupowe jednego zespołu.",
   telegram: "Czaty prywatne, grupy i tematy forum z osobnego konta.",
   email: "Skrzynka wsparcia przez IMAP i SMTP, np. Gmail lub poczta firmowa.",
+  whatsapp: "Numer WhatsApp Business przez Cloud API Meta. Odpowiedzi w ciągu 24 godzin od wiadomości klienta.",
+  discord: "Kanały tekstowe serwera z botem. Odpowiedzi w wątku albo pod pierwszą wiadomością.",
 }
 
 /**
@@ -28,7 +30,7 @@ const descriptions: Record<WizardProvider, string> = {
  * provider-specific path. The last step hands over to the existing configuration dialogs, so validation and
  * server-side checks stay in one place.
  */
-export function ConnectChannelWizard({ open, onOpenChange, integrations, runtime, telegramAvailable, onSlackManual, onTeams, onTelegram, onEmail }: {
+export function ConnectChannelWizard({ open, onOpenChange, integrations, runtime, telegramAvailable, onSlackManual, onTeams, onTelegram, onEmail, onWhatsApp, onDiscord }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   integrations: ManagedIntegration[]
@@ -38,6 +40,8 @@ export function ConnectChannelWizard({ open, onOpenChange, integrations, runtime
   onTeams: () => void
   onTelegram: () => void
   onEmail: () => void
+  onWhatsApp: () => void
+  onDiscord: () => void
 }) {
   const t = useT()
   const [step, setStep] = useState<Step>("choose")
@@ -66,7 +70,7 @@ export function ConnectChannelWizard({ open, onOpenChange, integrations, runtime
         </DialogHeader>
         {step === "choose" && (
           <ul className="grid gap-2.5 sm:grid-cols-2" aria-label={t("Platformy")}>
-            {(["slack", "teams", "telegram", "email"] as const).map((provider) => (
+            {(["slack", "teams", "telegram", "email", "whatsapp", "discord"] as const).map((provider) => (
               <li key={provider} className="grid"><button type="button" data-wizard-provider={provider} disabled={Boolean(unavailable[provider])}
                 onClick={() => provider === "email" ? handOver(onEmail) : setStep(provider)}
                 className="flex items-start gap-3 rounded-lg border border-border p-3 text-left transition-colors hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-60">
@@ -82,11 +86,15 @@ export function ConnectChannelWizard({ open, onOpenChange, integrations, runtime
         {step === "slack" && <SlackSteps onManual={() => handOver(onSlackManual)} />}
         {step === "teams" && <TeamsSteps runtime={runtime?.find((item) => item.platform === "teams")} />}
         {step === "telegram" && <TelegramSteps />}
+        {step === "whatsapp" && <WhatsAppSteps />}
+        {step === "discord" && <DiscordSteps />}
         {step !== "choose" && (
           <DialogFooter className="sm:justify-between">
             <Button variant="outline" onClick={() => setStep("choose")}><ArrowLeft /> {t("Wróć")}</Button>
             {step === "teams" && <Button onClick={() => handOver(onTeams)}>{t("Dalej: wybierz zespół i klienta")}</Button>}
             {step === "telegram" && <Button onClick={() => handOver(onTelegram)}>{t("Dalej: dane aplikacji Telegram")}</Button>}
+            {step === "whatsapp" && <Button onClick={() => handOver(onWhatsApp)}>{t("Dalej: dane numeru WhatsApp")}</Button>}
+            {step === "discord" && <Button onClick={() => handOver(onDiscord)}>{t("Dalej: dane bota Discord")}</Button>}
           </DialogFooter>
         )}
       </DialogContent>
@@ -223,6 +231,50 @@ function TelegramSteps() {
         <li>{t("Załóż konto Telegram na służbowy numer telefonu i dodaj je do grup klientów.")}</li>
         <li>{t("Na my.telegram.org utwórz aplikację (API development tools) i skopiuj api_id oraz api_hash.")}</li>
         <li>{t("W następnym kroku wpisz te dane, a potem zaloguj konto kodem z Telegrama.")}</li>
+      </StepList>
+    </div>
+  )
+}
+
+/** DEC-WHATSAPP-CHANNEL-001: what to prepare in Meta before the number form. */
+function WhatsAppSteps() {
+  const t = useT()
+  return (
+    <div className="grid gap-4" data-wizard-steps="whatsapp">
+      <p role="note" className="usi-alert usi-a-warn text-xs">
+        <Info aria-hidden="true" className="size-4 shrink-0" />
+        {t("WhatsApp przyjmuje odpowiedź tylko w ciągu 24 godzin od ostatniej wiadomości klienta. Szablony wiadomości nie są używane, więc po tym czasie odpiszesz, gdy klient napisze ponownie. Załączniki nie są przesyłane.")}
+      </p>
+      <StepList>
+        <li className="grid gap-1.5">
+          <span>{t("W Meta for Developers utwórz aplikację typu Business i dodaj produkt WhatsApp. Numer musi być zweryfikowany w Meta Business. Sprawdź u Meta, czy ten sam numer może jednocześnie działać w aplikacji WhatsApp Business na telefonie.")}</span>
+          <Button size="sm" variant="outline" className="self-start" render={<a href="https://developers.facebook.com/apps" target="_blank" rel="noopener noreferrer" />}>
+            <ExternalLink /> {t("Otwórz Meta for Developers")}
+          </Button>
+        </li>
+        <li>{t("W WhatsApp → API Setup skopiuj Phone number ID. W ustawieniach firmy utwórz użytkownika systemowego z uprawnieniem whatsapp_business_messaging i wygeneruj stały token dostępu.")}</li>
+        <li>{t("W ustawieniach aplikacji (Podstawowe) skopiuj App secret — serwer sprawdza nim podpis każdego webhooka.")}</li>
+        <li>{t("W następnym kroku wpisz te dane. Po zapisaniu dostaniesz adres webhooka i token weryfikacyjny do wklejenia w WhatsApp → Configuration.")}</li>
+      </StepList>
+    </div>
+  )
+}
+
+/** DEC-DISCORD-CHANNEL-001: what to prepare in the Discord Developer Portal before the server form. */
+function DiscordSteps() {
+  const t = useT()
+  return (
+    <div className="grid gap-4" data-wizard-steps="discord">
+      <StepList>
+        <li className="grid gap-1.5">
+          <span>{t("W Discord Developer Portal utwórz aplikację (New Application) i skopiuj jej Application ID.")}</span>
+          <Button size="sm" variant="outline" className="self-start" render={<a href="https://discord.com/developers/applications" target="_blank" rel="noopener noreferrer" />}>
+            <ExternalLink /> {t("Otwórz Developer Portal")}
+          </Button>
+        </li>
+        <li>{t("W sekcji Bot kliknij Reset Token i skopiuj token. W Privileged Gateway Intents włącz Message Content Intent — bez tego bot nie widzi treści wiadomości.")}</li>
+        <li>{t("W Discordzie włącz tryb dewelopera (Ustawienia → Zaawansowane), kliknij serwer prawym przyciskiem i skopiuj ID serwera.")}</li>
+        <li>{t("W następnym kroku wpisz te dane i dodaj bota do serwera linkiem zaproszenia. Kanały tekstowe pojawią się w zakładce Kanały jako wyłączone — włącz te, które mają trafiać do skrzynki.")}</li>
       </StepList>
     </div>
   )

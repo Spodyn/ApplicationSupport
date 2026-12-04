@@ -24,7 +24,7 @@ vi.mock("@/lib/services/queries", () => ({
 const teams: ManagedIntegration = { id: "t1", platform: "teams", displayName: "Teams", status: "enabled", health: "healthy", workspace: "Acme", workspaceId: "x", hasSecretReference: true }
 
 function wizard(overrides: Partial<Parameters<typeof ConnectChannelWizard>[0]> = {}) {
-  const handlers = { onSlackManual: vi.fn(), onTeams: vi.fn(), onTelegram: vi.fn(), onEmail: vi.fn(), onOpenChange: vi.fn() }
+  const handlers = { onSlackManual: vi.fn(), onTeams: vi.fn(), onTelegram: vi.fn(), onEmail: vi.fn(), onWhatsApp: vi.fn(), onDiscord: vi.fn(), onOpenChange: vi.fn() }
   render(<LanguageProvider initialLanguage="pl"><ConnectChannelWizard open integrations={[]} telegramAvailable
     runtime={[{ platform: "teams", callbackUrl: "https://usi.example.test/api/v1/provider-callbacks/teams", botConfigured: true, clientId: "33333333-3333-4333-8333-333333333333", packageUrl: "/api/v1/admin/integrations/teams/package" }]}
     {...handlers} {...overrides} /></LanguageProvider>)
@@ -92,6 +92,22 @@ describe("Dodaj kanał komunikacji", () => {
     expect(screen.getByRole("note")).toHaveTextContent("Użyj osobnego numeru tylko do wsparcia")
     fireEvent.click(screen.getByRole("button", { name: "Dalej: dane aplikacji Telegram" }))
     expect(handlers.onTelegram).toHaveBeenCalled()
+  })
+
+  it("states the WhatsApp 24-hour rule before handing over to the number form", () => {
+    const handlers = wizard()
+    fireEvent.click(screen.getByRole("button", { name: /^WhatsApp/ }))
+    expect(document.querySelector("[data-wizard-steps='whatsapp']")).toHaveTextContent("tylko w ciągu 24 godzin")
+    fireEvent.click(screen.getByRole("button", { name: "Dalej: dane numeru WhatsApp" }))
+    expect(handlers.onWhatsApp).toHaveBeenCalled()
+  })
+
+  it("asks for the Message Content intent before handing over to the Discord bot form", () => {
+    const handlers = wizard()
+    fireEvent.click(screen.getByRole("button", { name: /^Discord/ }))
+    expect(document.querySelector("[data-wizard-steps='discord']")).toHaveTextContent("Message Content Intent")
+    fireEvent.click(screen.getByRole("button", { name: "Dalej: dane bota Discord" }))
+    expect(handlers.onDiscord).toHaveBeenCalled()
   })
 })
 

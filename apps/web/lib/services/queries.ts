@@ -29,6 +29,7 @@ import type { DirectSendInput } from "./direct-messages"
 import type { AnalyticsFilters } from "@/lib/domain/analytics"
 import type { MailNotificationRule, MailSettingsInput } from "@/lib/domain/mail"
 import type { EmailMailboxInput } from "@/lib/domain/email-mailbox"
+import type { DiscordServerInput, WhatsAppNumberInput } from "@/lib/domain/messaging-channels"
 import type { SavedReplyInput } from "@/lib/domain/saved-replies"
 import type { RoutingCatalog, RoutingRuleInput } from "@/lib/domain/routing"
 import type { AiAdminSettings, AiSettingsInput, CaseTranslations } from "@/lib/domain/ai"
@@ -49,6 +50,8 @@ export const queryKeys = {
   mailRules: ["mail", "rules"] as const,
   mailDeliveries: ["mail", "deliveries"] as const,
   emailMailbox: (integrationId: string) => ["email-mailbox", integrationId] as const,
+  whatsAppNumber: (integrationId: string) => ["whatsapp-number", integrationId] as const,
+  discordServer: (integrationId: string) => ["discord-server", integrationId] as const,
   customerNote: (customerId: string) => ["customer-note", customerId] as const,
   customerHistory: (customerId: string) => ["support-inbox", "customer-history", customerId] as const,
   savedReplies: (includeArchived = false) => ["saved-replies", includeArchived ? "all" : "active"] as const,
@@ -1029,6 +1032,70 @@ export function useEmailMailbox(integrationId: string | undefined) {
     queryFn: () => serviceRegistry.emailMailboxes.get(integrationId ?? ""),
     enabled: Boolean(integrationId),
   })
+}
+
+/** DEC-WHATSAPP-CHANNEL-001: one connected WhatsApp Business number. */
+export function useWhatsAppNumber(integrationId: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.whatsAppNumber(integrationId ?? ""),
+    queryFn: () => serviceRegistry.messagingChannels.getWhatsAppNumber(integrationId ?? ""),
+    enabled: Boolean(integrationId),
+  })
+}
+
+export function useWhatsAppNumberActions() {
+  const client = useQueryClient()
+  const refresh = () => client.invalidateQueries({ queryKey: queryKeys.administrationSettings() })
+  const create = useMutation({
+    mutationFn: (input: WhatsAppNumberInput) => serviceRegistry.messagingChannels.createWhatsAppNumber(input),
+    onSuccess: (number) => {
+      client.setQueryData(queryKeys.whatsAppNumber(number.integrationId), number)
+      return refresh()
+    },
+  })
+  const update = useMutation({
+    mutationFn: ({ integrationId, input }: { integrationId: string; input: WhatsAppNumberInput }) =>
+      serviceRegistry.messagingChannels.updateWhatsAppNumber(integrationId, input),
+    onSuccess: (number) => {
+      client.setQueryData(queryKeys.whatsAppNumber(number.integrationId), number)
+      return refresh()
+    },
+  })
+  return { create, update }
+}
+
+/** DEC-DISCORD-CHANNEL-001: one connected Discord server. */
+export function useDiscordServer(integrationId: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.discordServer(integrationId ?? ""),
+    queryFn: () => serviceRegistry.messagingChannels.getDiscordServer(integrationId ?? ""),
+    enabled: Boolean(integrationId),
+  })
+}
+
+export function useDiscordServerActions() {
+  const client = useQueryClient()
+  const refresh = () => client.invalidateQueries({ queryKey: queryKeys.administrationSettings() })
+  const create = useMutation({
+    mutationFn: (input: DiscordServerInput) => serviceRegistry.messagingChannels.createDiscordServer(input),
+    onSuccess: (server) => {
+      client.setQueryData(queryKeys.discordServer(server.integrationId), server)
+      return refresh()
+    },
+  })
+  const update = useMutation({
+    mutationFn: ({ integrationId, input }: { integrationId: string; input: DiscordServerInput }) =>
+      serviceRegistry.messagingChannels.updateDiscordServer(integrationId, input),
+    onSuccess: (server) => {
+      client.setQueryData(queryKeys.discordServer(server.integrationId), server)
+      return refresh()
+    },
+  })
+  const refreshChannels = useMutation({
+    mutationFn: (integrationId: string) => serviceRegistry.messagingChannels.refreshDiscordChannels(integrationId),
+    onSuccess: () => refresh(),
+  })
+  return { create, update, refreshChannels }
 }
 
 export function useEmailMailboxActions() {

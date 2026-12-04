@@ -4,5 +4,7 @@ public enum IntegrationProvider {
     SLACK,
     TEAMS,
     TELEGRAM,
-    EMAIL
+    EMAIL,
+    WHATSAPP,
+    DISCORD
 }

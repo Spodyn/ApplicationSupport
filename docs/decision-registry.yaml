@@ -743,6 +743,18 @@ decisions:
     source: [OWNER_ROADMAP_2026_12_DECISIONS]
     rule: Optional translation, off by default, through Google Cloud Translation on the server. The language of customer messages is detected locally (no provider call); a message in another language than the organisation's shows its language and a "Przetłumacz" button, and translation happens only on click. Translations are stored and reused, so reopening costs nothing. An agent may send a reply in the customer's language - "Wyślij po …" shows the translation for review and editing, sends only the translated text and keeps the agent's original next to the sent message in history. Characters sent to the provider are counted per calendar month against an administrator-set limit; the settings warn at 80% and translation is blocked when the limit is reached.
     canonical_docs: [PRODUCT_CONTRACT.md, SECURITY.md, OPERATIONS.md]
+  - id: DEC-WHATSAPP-CHANNEL-001
+    status: owner-approved
+    date: '2026-12-04'
+    source: [OWNER_ROADMAP_2026_12_DECISIONS]
+    rule: 'WhatsApp Business (Meta Cloud API) is a support provider (WHATSAPP). An ADMIN with manage_integrations connects a number with a Phone number ID, a system-user access token and the app secret; the token is verified against the Graph API before saving and both secrets are write-only and encrypted. Each number has its own webhook URL and generated verify token; every webhook must carry a valid X-Hub-Signature-256 HMAC. Each customer phone number is a channel mapped to the number''s default customer, with one active Case per contact (WHATSAPP_CONTACT). Replies are plain text up to 4096 characters, without attachments, and only within 24 hours of the customer''s last message: outside the window the server withholds REPLY, rejects sending and the composer says "Okno odpowiedzi zamknięte, możesz odpisać, gdy klient napisze ponownie". Message templates are not used. Incoming media are recorded as a text placeholder, not imported.'
+    canonical_docs: [PRODUCT_CONTRACT.md, INTEGRATIONS.md, SECURITY.md, OPERATIONS.md]
+  - id: DEC-DISCORD-CHANNEL-001
+    status: owner-approved
+    date: '2026-12-04'
+    source: [OWNER_ROADMAP_2026_12_DECISIONS]
+    rule: 'Discord is a support provider (DISCORD) through the organisation''s own bot. An ADMIN with manage_integrations connects a server with the Application ID, Server ID and bot token (verified against the server, write-only and encrypted) and invites the bot with the minimal permissions. The bot reads text channels through the Gateway with the Message Content intent; discovered channels start ignored and need a customer mapping before they create Cases. A message posted directly in a channel opens a Case; replies to it and messages in its thread join that Case (DISCORD_ROOT_THREAD). Agent replies go into the thread, or answer the first message, as plain text up to 2000 characters with mentions disabled and an idempotent nonce; attachments are not imported or sent. Direct messages are out of scope.'
+    canonical_docs: [PRODUCT_CONTRACT.md, INTEGRATIONS.md, SECURITY.md, OPERATIONS.md]
 
 technical_resolutions:
   - id: TECH-TEAMS-SELECTED-FILES-001
