@@ -19,6 +19,7 @@ import {
   Building2,
   CalendarClock,
   CheckCircle2,
+  Circle,
   Clock3,
   Info,
   Mail,
@@ -71,7 +72,7 @@ import { ErrorState } from "@/components/design-system/data-states"
 import { SettingsPageSkeleton } from "@/components/design-system/page-skeletons"
 import { notify } from "@/components/design-system/notify"
 import { PlatformMark } from "@/components/design-system/platform-mark"
-import { SettingsLayout, type SettingsGroup } from "./settings-layout"
+import { SettingsLayout, useSettingsNavigation, type SettingsGroup } from "./settings-layout"
 import { SettingsSection } from "./settings-section"
 import { MailSettingsPanel } from "./mail-settings-panel"
 import { EnabledState, Field, Notice, SaveButton, SettingSwitch, SettingsCard, notificationTypeLabels } from "./settings-primitives"
@@ -119,7 +120,7 @@ export function AdministrationSettingsPage({ initialTab = "general" }: { initial
     {
       label: "Obszar roboczy",
       entries: [
-        { value: "general", label: "Ogólne", icon: Settings2, content: section((data) => <GeneralPanel data={data.general} actions={actions} />) },
+        { value: "general", label: "Ogólne", icon: Settings2, content: section((data) => <><SetupChecklist data={data} /><GeneralPanel data={data.general} actions={actions} /></>) },
         { value: "schedule", label: "Godziny pracy", icon: CalendarClock, content: section((data) => <SchedulePanel data={data.schedule} actions={actions} />) },
         { value: "out-of-office", label: "Poza biurem", icon: MoonStar, content: section((data) => <OutOfOfficePanel data={data.outOfOffice} actions={actions} />) },
         { value: "notifications", label: "Powiadomienia", icon: BellRing, content: section((data) => <NotificationsPanel data={data.notifications} deliveries={data.notificationDeliveries ?? []} integrations={data.integrations} actions={actions} />) },
@@ -127,7 +128,7 @@ export function AdministrationSettingsPage({ initialTab = "general" }: { initial
     },
     {
       label: "Poziomy usług",
-      entries: [{ value: "sla", label: "SLA", icon: Timer, content: section((data) => <SlaPanel data={data.sla} actions={actions} />) }],
+      entries: [{ value: "sla", label: "SLA", icon: Timer, content: section((data) => <SlaPanel data={data.sla} schedule={data.schedule} actions={actions} />) }],
     },
     {
       label: "Połączenia",
@@ -158,6 +159,40 @@ export function AdministrationSettingsPage({ initialTab = "general" }: { initial
 
 type SettingsActions = ReturnType<typeof useAdministrationSettingsActions>
 
+/** "Configure USI" checklist: every step is derived from saved settings, not tracked separately. */
+function SetupChecklist({ data }: { data: AdministrationSettings }) {
+  const t = useT()
+  const open = useSettingsNavigation()
+  const steps = [
+    { tab: "customers", label: t("Dodaj klienta"), hint: t("Klient grupuje kanały i sprawy jednej firmy."), done: data.customers.some((customer) => customer.active) },
+    { tab: "integrations", label: t("Podłącz i włącz kanał komunikacji"), hint: t("Slack, Microsoft Teams, Telegram lub e-mail."), done: data.integrations.some((integration) => integration.status === "enabled") },
+    { tab: "channels", label: t("Przypisz kanały do klientów"), hint: t("Tylko monitorowane kanały tworzą sprawy."), done: data.channels.some((channel) => channel.active && !channel.ignored && Boolean(channel.customerId)) },
+    { tab: "schedule", label: t("Ustaw godziny pracy"), hint: t("Od nich zależą terminy SLA i odpowiedzi poza biurem."), done: data.schedule.days.some((day) => day.enabled) },
+    { tab: "notifications", label: t("Dodaj cel powiadomień"), hint: t("Alerty SLA trafią na wybrany kanał zespołu."), done: data.notifications.length > 0 },
+  ]
+  const completed = steps.filter((step) => step.done).length
+  if (completed === steps.length) return null
+  return (
+    <SettingsCard title={t("Skonfiguruj USI")} description={t("Ukończono {{done}} z {{total}} kroków.", { done: completed, total: steps.length })}>
+      <div className="h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label={t("Postęp konfiguracji")} aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={completed}>
+        <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${(completed / steps.length) * 100}%` }} />
+      </div>
+      <ol className="grid gap-1.5">
+        {steps.map((step) => (
+          <li key={step.tab} data-setup-step={step.tab} data-done={step.done || undefined} className="flex items-center gap-3 rounded-lg border p-2.5">
+            {step.done ? <CheckCircle2 aria-hidden="true" className="size-4 shrink-0 text-[var(--usi-okt)]" /> : <Circle aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />}
+            <div className="min-w-0 flex-1">
+              <p className={`text-sm font-medium ${step.done ? "text-muted-foreground line-through" : ""}`}>{step.label}</p>
+              <p className="text-xs text-muted-foreground">{step.hint}</p>
+            </div>
+            {!step.done && <Button variant="outline" size="sm" onClick={() => open(step.tab)}>{t("Przejdź")}</Button>}
+          </li>
+        ))}
+      </ol>
+    </SettingsCard>
+  )
+}
+
 function GeneralPanel({ data, actions }: { data: GeneralSettings; actions: SettingsActions }) {
   const t = useT()
   const [form, setForm] = useSettingsForm(data)
@@ -176,10 +211,10 @@ function GeneralPanel({ data, actions }: { data: GeneralSettings; actions: Setti
   )
 }
 
-function SlaPanel({ data, actions }: { data: SlaSettings; actions: SettingsActions }) {
+function SlaPanel({ data, schedule, actions }: { data: SlaSettings; schedule: WorkScheduleSettings; actions: SettingsActions }) {
   const t = useT()
   const [form, setForm] = useSettingsForm(data)
-  const example = calculateSlaExample(form)
+  const example = calculateSlaExample(form, schedule)
 
   const numberFields: { key: keyof Pick<SlaSettings, "firstResponseMinutes" | "nextResponseMinutes" | "customerWaitingMinutes" | "unclaimedReminderMinutes" | "inProgressReminderMinutes" | "warningBeforeDeadlineMinutes" | "repeatedBreachMinutes">; label: string; hint: string }[] = [
     { key: "firstResponseMinutes", label: t("SLA pierwszej odpowiedzi"), hint: t("Od czasu wiadomości u dostawcy do potwierdzonej odpowiedzi.") },
@@ -208,13 +243,13 @@ function SlaPanel({ data, actions }: { data: SlaSettings; actions: SettingsActio
       </SettingsCard>
 
       <Card className="h-fit border-softbd bg-soft/40">
-        <CardHeader><CardTitle className="flex items-center gap-2"><Clock3 className="size-4 text-primary" /> {t("Przykład na żywo")}</CardTitle><CardDescription>{t("Poniedziałek, 16:30. Przykładowy kalendarz: dni robocze 08:00–17:00.")}</CardDescription></CardHeader>
+        <CardHeader><CardTitle className="flex items-center gap-2"><Clock3 className="size-4 text-primary" /> {t("Przykład na żywo")}</CardTitle><CardDescription>{t("Wiadomość z poniedziałku, 16:30, liczona według zapisanych godzin pracy.")}</CardDescription></CardHeader>
         <CardContent className="grid gap-4">
           <TimelineItem label={t("Otrzymano")} value={example.received} />
-          <TimelineItem label={t("Ostrzeżenie")} value={example.warning} accent="warning" />
-          <TimelineItem label={t("Termin SLA")} value={example.deadline} accent="destructive" />
+          <TimelineItem label={t("Ostrzeżenie")} value={example.warning ?? t("Brak godzin pracy")} accent="warning" />
+          <TimelineItem label={t("Termin SLA")} value={example.deadline ?? t("Brak godzin pracy")} accent="destructive" />
           <p className="rounded-md bg-muted p-3 text-xs text-muted-foreground">
-            {t("FRT i NRT korzystają z kalendarza zapisanego przy sprawie.")}
+            {t("Terminy pierwszej i kolejnej odpowiedzi liczą się według godzin pracy zapisanych przy sprawie.")}
           </p>
         </CardContent>
       </Card>
@@ -228,12 +263,25 @@ function SchedulePanel({ data, actions }: { data: WorkScheduleSettings; actions:
   const [exceptionOpen, setExceptionOpen] = useState(false)
   const [exception, setException] = useState<Omit<ScheduleException, "id">>({ date: "", name: "", closed: true })
 
+  // Exceptions are saved immediately and independently of unsaved weekly-hours edits.
+  const saveExceptions = async (exceptions: ScheduleException[], message: string) => {
+    try {
+      await actions.saveSection.mutateAsync({ key: "schedule", value: { ...data, exceptions } })
+      setForm((current) => ({ ...current, exceptions }))
+      notify.success(message)
+      return true
+    } catch (error) {
+      notify.error(t("Nie udało się zapisać wyjątku"), getErrorMessage(error))
+      return false
+    }
+  }
+
   const updateDay = (index: number, patch: Partial<WorkScheduleSettings["days"][number]>) => {
     setForm((current) => ({ ...current, days: current.days.map((day, dayIndex) => dayIndex === index ? { ...day, ...patch } : day) }))
   }
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
+    <div className="grid gap-4">
       <SettingsCard title={t("Tygodniowy harmonogram")} description={t("Godziny używane przez SLA, automatyczne odpowiedzi i przypomnienia.")}>
         <Field label={t("Strefa czasowa")}>
           <Select value={form.timezone} onValueChange={(value) => setForm({ ...form, timezone: String(value) })}>
@@ -255,7 +303,7 @@ function SchedulePanel({ data, actions }: { data: WorkScheduleSettings; actions:
                     onValueChange={(value) => updateDay(index, value === "closed" ? { enabled: false } : value === "all_day"
                       ? { enabled: true, start: "00:00", end: "24:00" }
                       : { enabled: true, start: "09:00", end: "17:00", breakEnabled: false })}>
-                    <SelectTrigger className="w-44" aria-label={t("{{value0}}: tryb dnia", { value0: t(day.label) })}><SelectValue>{t(!day.enabled ? "Zamknięte" : day.start === "00:00" && day.end === "24:00" ? "Cały dzień" : "Własne godziny pracy")}</SelectValue></SelectTrigger>
+                    <SelectTrigger className="w-56" aria-label={t("{{value0}}: tryb dnia", { value0: t(day.label) })}><SelectValue>{t(!day.enabled ? "Zamknięte" : day.start === "00:00" && day.end === "24:00" ? "Cały dzień" : "Własne godziny pracy")}</SelectValue></SelectTrigger>
                     <SelectContent><SelectItem value="closed">{t("Zamknięte")}</SelectItem><SelectItem value="custom">{t("Własne godziny pracy")}</SelectItem><SelectItem value="all_day">{t("Cały dzień")}</SelectItem></SelectContent>
                   </Select></TableCell>
                   <TableCell>{day.enabled && day.start === "00:00" && day.end === "24:00" ? <span className="whitespace-nowrap text-sm">00:00–24:00</span> : <div className="flex items-center gap-1.5"><Input type="time" value={day.start} disabled={!day.enabled} onChange={(event) => updateDay(index, { start: event.target.value })} className="w-28" aria-label={t("{{value0}}: początek", { value0: t(day.label) })} /><span className="text-muted-foreground">–</span><Input type={day.end === "24:00" ? "text" : "time"} value={day.end} disabled={!day.enabled} onChange={(event) => updateDay(index, { end: event.target.value })} className="w-28" aria-label={t("{{value0}}: koniec", { value0: t(day.label) })} /></div>}</TableCell>
@@ -275,11 +323,11 @@ function SchedulePanel({ data, actions }: { data: WorkScheduleSettings; actions:
             <div key={item.id} className="flex items-center gap-3 rounded-lg border p-3">
               <div className="flex size-9 items-center justify-center rounded-lg bg-muted"><CalendarClock className="size-4" /></div>
               <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{item.nameIsDefault ? t(item.name) : item.name}</p><p className="text-xs text-muted-foreground">{formatDate(item.date)} · {item.closed ? t("zamknięte") : `${item.start}–${item.end}`}</p></div>
-              <Button variant="ghost" size="icon-sm" aria-label={t("Usuń {{value0}}", { value0: item.name })} onClick={() => setForm({ ...form, exceptions: form.exceptions.filter((entry) => entry.id !== item.id) })}><Trash2 /></Button>
+              <Button variant="ghost" size="icon-sm" aria-label={t("Usuń {{value0}}", { value0: item.name })} disabled={actions.saveSection.isPending} onClick={() => void saveExceptions(data.exceptions.filter((entry) => entry.id !== item.id), t("Usunięto wyjątek"))}><Trash2 /></Button>
             </div>
           ))}
         </div>
-        <p className="text-xs text-muted-foreground">{t("Usunięcia zostaną zastosowane po zapisaniu harmonogramu.")}</p>
+        {form.exceptions.length === 0 && <p className="text-sm text-muted-foreground">{t("Brak wyjątków. Dodaj święta i dni o innych godzinach pracy.")}</p>}
       </SettingsCard>
 
       <Dialog open={exceptionOpen} onOpenChange={setExceptionOpen}>
@@ -291,7 +339,7 @@ function SchedulePanel({ data, actions }: { data: WorkScheduleSettings; actions:
             <SettingSwitch label={t("Dzień zamknięty")} description={t("W tym dniu SLA nie będzie naliczane.")} checked={exception.closed} onChange={(checked) => setException({ ...exception, closed: checked })} />
             {!exception.closed && <div className="grid grid-cols-2 gap-3"><Field label={t("Od")}><Input type="time" value={exception.start ?? "08:00"} onChange={(event) => setException({ ...exception, start: event.target.value })} /></Field><Field label={t("Do")}><Input type="time" value={exception.end ?? "16:00"} onChange={(event) => setException({ ...exception, end: event.target.value })} /></Field></div>}
           </div>
-          <DialogFooter><DialogClose render={<Button variant="outline" />}>{t("Anuluj")}</DialogClose><Button onClick={() => { if (!exception.date || !exception.name.trim()) { notify.warning(t("Uzupełnij nazwę i datę")); return }; setForm({ ...form, exceptions: [...form.exceptions, { ...exception, id: `ex-${Date.now()}` }] }); setExceptionOpen(false); setException({ date: "", name: "", closed: true }); notify.success(t("Dodano wyjątek"), t("Zapisz harmonogram, aby utrwalić zmianę.")) }}>{t("Dodaj wyjątek")}</Button></DialogFooter>
+          <DialogFooter><DialogClose render={<Button variant="outline" />}>{t("Anuluj")}</DialogClose><Button disabled={actions.saveSection.isPending} onClick={async () => { if (!exception.date || !exception.name.trim()) { notify.warning(t("Uzupełnij nazwę i datę")); return }; if (await saveExceptions([...data.exceptions, { ...exception, id: `ex-${Date.now()}` }], t("Dodano wyjątek"))) { setExceptionOpen(false); setException({ date: "", name: "", closed: true }) } }}>{t("Dodaj wyjątek")}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
@@ -426,8 +474,6 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
     }
   }
 
-  const unavailable = data.filter((item) => item.status !== "enabled")
-
   return (
     <SettingsSection title={t("Integracje")} description={t("Konfiguruj połączenia i ignorowane kanały Slack, Teams, Telegram i e-mail.")} actions={
       <div className="flex flex-wrap gap-2.5">
@@ -448,11 +494,6 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
       <Notice tone="info" icon={Info} title={t("Konfiguracja chroniona")}>
         {t("Dane integracji, klientów i kanałów są zapisywane w backendzie. Sekrety Slack pozostają wyłącznie w zewnętrznym katalogu sekretów.")}
       </Notice>
-      {unavailable.length > 0 && (
-        <Notice tone="warn" icon={Unplug} title={t("Nie wszystkie integracje są włączone")}>
-          {unavailable.map((item) => channelLabels[item.platform]).join(", ")} {t("— sprawdź status w zakładce Integracje. Odbiór nowych wiadomości z tych źródeł może być ograniczony.")}
-        </Notice>
-      )}
       <Notice tone="warn" icon={TriangleAlert} title={t("Zakres Microsoft Teams")}>
         {t("Ta instancja obsługuje standardowe kanały jednego wybranego zespołu Teams. Kanały prywatne i udostępnione nie są obsługiwane.")}
       </Notice>
@@ -472,10 +513,10 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
               </span>
             </div>
             <dl>
-              <div className="usi-dl"><dt>{t("Obszar roboczy / dzierżawa")}</dt><dd className="usi-mono truncate text-xs">{integration.workspace || "—"}</dd></div>
+              <div className="usi-dl"><dt>{t(workspaceLabels[integration.platform])}</dt><dd className="usi-mono truncate text-xs">{integration.workspace || "—"}</dd></div>
               <div className="usi-dl"><dt>{t("Ostatnie zdarzenie")}</dt><dd className="usi-mono-p">{integration.lastEventAt ? formatDateTime(integration.lastEventAt) : t("Brak")}</dd></div>
               <div className="usi-dl">
-                <dt>{t("Health check")}</dt>
+                <dt>{t("Stan połączenia")}</dt>
                 <dd className={`flex items-center gap-1.5 ${integration.health === "healthy" ? "text-[var(--usi-okt)]" : integration.health === "degraded" ? "text-[var(--usi-rkt)]" : integration.health === "unknown" ? "text-muted-foreground" : "text-[var(--usi-brt)]"}`}>
                   {integration.health === "healthy"
                     ? <CheckCircle2 aria-hidden="true" className="size-3.5" />
@@ -488,6 +529,14 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
                 </dd>
               </div>
             </dl>
+            {integration.status !== "enabled" && (
+              <p role="note" data-integration-repair className="usi-alert usi-a-warn text-xs">
+                <TriangleAlert aria-hidden="true" className="size-4 shrink-0" />
+                {integration.status === "configuring"
+                  ? t("Dokończ konfigurację i włącz integrację. Do tego czasu nowe wiadomości z tego źródła nie trafiają do skrzynki.")
+                  : t("Integracja jest wyłączona. Nowe wiadomości z tego źródła nie trafiają do skrzynki.")}
+              </p>
+            )}
             {(integration.platform === "slack" || integration.platform === "teams") && <ProviderConnectionStatus integration={integration} runtime={runtime.data?.find((r) => r.platform === integration.platform)} pending={actions.setAutomaticDiscovery.isPending} setAutomatic={(automatic) => {
               void actions.setAutomaticDiscovery.mutateAsync({ id: integration.id, automatic }).catch((error) => notify.error(t("Nie udało się zapisać wykrywania kanałów."), getErrorMessage(error)))
             }} />}
@@ -528,18 +577,23 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
             {configured?.platform === "teams" ? <>
               <Field label={t("Link do zespołu Teams lub Team ID")} hint={t("W Teams wybierz zespół → Więcej opcji → Pobierz link do zespołu. Z linku odczytamy groupId.")}><Input value={teamInput} onChange={(event) => setTeamInput(event.target.value)} /></Field>
               <Field label={t("Domyślny klient")}><Select value={defaultCustomer} onValueChange={(value) => setDefaultCustomer(String(value))}><SelectTrigger className="w-full" aria-label={t("Domyślny klient")}><SelectValue placeholder={t("Wybierz klienta")} /></SelectTrigger><SelectContent>{customers.filter((c) => c.active).map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent></Select></Field>
-              {!customers.some((c) => c.active) && <p className="text-xs text-[var(--usi-orange)]">{t("Najpierw dodaj klienta w Settings → Customers.")}</p>}
+              {!customers.some((c) => c.active) && <p className="text-xs text-[var(--usi-orange)]">{t("Najpierw dodaj klienta w Ustawienia → Klienci.")}</p>}
               <p className="text-xs text-muted-foreground">{t("Nowe kanały standardowe otrzymają tego klienta. Indywidualne ustawienia istniejących kanałów zostaną zachowane.")}</p>
             </> : <>
-              <Field label={t("Slack Workspace ID")} hint={t("Identyfikator team_id zwracany przez Slack, np. T012ABCDEF.")}><Input value={workspaceId} onChange={(event) => setWorkspaceId(event.target.value)} placeholder="T012ABCDEF" /></Field>
+              <ol className="grid list-decimal gap-1 rounded-lg bg-muted/60 p-3 pl-7 text-xs text-muted-foreground">
+                <li>{t("Utwórz aplikację Slack i zainstaluj ją w obszarze roboczym (linki powyżej).")}</li>
+                <li>{t("Otwórz Slacka w przeglądarce. Adres ma postać app.slack.com/client/T012ABCDEF/… — część zaczynająca się od T to identyfikator obszaru roboczego.")}</li>
+                <li>{t("Wpisz go poniżej i zapisz połączenie.")}</li>
+                <li>{t("W każdym kanale, który ma trafiać do skrzynki, wpisz /invite @nazwa-aplikacji.")}</li>
+              </ol>
+              <Field label={t("Identyfikator obszaru roboczego Slack (team_id)")} hint={t("Zaczyna się od litery T, np. T012ABCDEF.")}><Input value={workspaceId} onChange={(event) => setWorkspaceId(event.target.value)} placeholder="T012ABCDEF" /></Field>
               <details><summary className="cursor-pointer text-xs text-muted-foreground">{t("Zaawansowane")}</summary><div className="mt-3 grid gap-3">
-                <Field label={t("Nazwa workspace")}><Input value={workspaceName} onChange={(event) => setWorkspaceName(event.target.value)} /></Field>
+                <Field label={t("Nazwa obszaru roboczego")}><Input value={workspaceName} onChange={(event) => setWorkspaceName(event.target.value)} /></Field>
                 <Field label={t("Referencja sekretu")} hint={t("Opcjonalnie: inna referencja magazynu serwera. Puste pole zachowuje istniejącą lub domyślną konfigurację.")}><Input value={secretRef} onChange={(event) => setSecretRef(event.target.value)} /></Field>
               </div></details>
-              <p className="text-xs text-muted-foreground">{t("Zaproś bota do kanału w Slacku")}</p>
             </>}
             <div className="flex items-center justify-between gap-2"><Label htmlFor="new-connection-discovery">{t("Automatycznie wykrywaj kanały")}</Label><Switch id="new-connection-discovery" checked={automaticDiscovery} onCheckedChange={setAutomaticDiscovery} /></div>
-            {runtime.data?.find((r) => r.platform === configured?.platform)?.botConfigured === false && <p role="note" className="usi-alert usi-a-warn"><Info aria-hidden="true" className="size-4" />{t("Brakuje konfiguracji bota na VPS. Możesz zapisać połączenie i dokończyć konfigurację serwera przed testem i włączeniem integracji.")}</p>}
+            {runtime.data?.find((r) => r.platform === configured?.platform)?.botConfigured === false && <p role="note" className="usi-alert usi-a-warn"><Info aria-hidden="true" className="size-4" />{t("Na serwerze brakuje danych bota (tokenu i sekretu). Możesz zapisać połączenie teraz, a test i włączenie wykonać po uzupełnieniu konfiguracji serwera.")}</p>}
           </div>
           <DialogFooter>
             <DialogClose render={<Button variant="outline" />}>{t("Anuluj")}</DialogClose>
@@ -581,6 +635,11 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
             <DialogDescription>{t("Wpisz api_id i api_hash utworzone w API development tools na my.telegram.org.")}</DialogDescription>
           </DialogHeader>
           <ProviderSetupLinks provider="telegram" />
+          <ol className="grid list-decimal gap-1 rounded-lg bg-muted/60 p-3 pl-7 text-xs text-muted-foreground">
+            <li>{t("Zaloguj się na my.telegram.org numerem telefonu konta, które ma obsługiwać rozmowy.")}</li>
+            <li>{t("Wybierz API development tools i wypełnij formularz (nazwa i krótka nazwa aplikacji, platforma: Web).")}</li>
+            <li>{t("Skopiuj App api_id i App api_hash do pól poniżej.")}</li>
+          </ol>
           <form className="space-y-3" onSubmit={(event) => {
             event.preventDefault()
             void saveTelegramCredentials()
@@ -630,6 +689,22 @@ function CustomersPanel({ data, actions }: { data: ManagedCustomer[]; actions: S
       <ConfirmDialog open={Boolean(deactivated)} onOpenChange={(value) => !value && setDeactivated(null)} title={t("Dezaktywować klienta?")} description={deactivated ? t("Klient „{{value0}}” nie będzie dostępny do nowych przypisań.", { value0: deactivated.name }) : undefined} confirmLabel={t("Dezaktywuj")} destructive onConfirm={() => { if (!deactivated) return; void actions.deactivateCustomer.mutateAsync(deactivated.id).then(() => { notify.success(t("Klient został dezaktywowany"), deactivated.name); setDeactivated(null) }).catch((error) => notify.error(t("Nie udało się dezaktywować klienta"), getErrorMessage(error))) }} />
     </SettingsCard>
   )
+}
+
+/** Grouping rules in plain words; raw strategy codes never reach the interface. */
+const groupingLabels: Record<string, string> = {
+  SLACK_ROOT_THREAD: "Wiadomość z wątkiem",
+  TEAMS_ROOT_REPLIES: "Post z odpowiedziami",
+  TELEGRAM_TOPIC: "Temat forum",
+  TELEGRAM_CHAT_ACTIVE_CASE: "Aktywny case na czat",
+  EMAIL_THREAD: "Wątek wiadomości e-mail",
+}
+
+const workspaceLabels: Record<ManagedIntegration["platform"], string> = {
+  slack: "Obszar roboczy Slack",
+  teams: "Zespół Microsoft Teams",
+  telegram: "Konto Telegram",
+  email: "Adres skrzynki",
 }
 
 const telegramChatTypes: Record<string, string> = {
@@ -711,7 +786,7 @@ function ChannelsPanel({ data, integrations, customers, actions }: { data: Manag
         <div className="flex flex-wrap items-center gap-2">
           <Input className="w-52" aria-label={t("Szukaj rozmów Telegrama")} placeholder={t("Szukaj rozmów Telegrama")} value={chatSearch} onChange={(event) => setChatSearch(event.target.value)} />
           <Select value={chatFilter} onValueChange={(value) => setChatFilter(value ?? "all")}>
-            <SelectTrigger aria-label={t("Filtr rozmów Telegrama")} className="w-44"><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-label={t("Filtr rozmów Telegrama")} className="w-44"><SelectValue>{t(chatFilter === "monitored" ? "Monitorowany" : chatFilter === "ignored" ? "Ignorowany" : "Wszystkie")}</SelectValue></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">{t("Wszystkie")}</SelectItem>
               <SelectItem value="monitored">{t("Monitorowany")}</SelectItem>
@@ -737,13 +812,13 @@ function ChannelsPanel({ data, integrations, customers, actions }: { data: Manag
                     onChange={(event) => setSelection([channel.id], event.target.checked)} />
                 )}</TableCell>}
                 <TableCell><div className="flex items-center gap-2"><PlatformMark channel={channel.platform} /> <span className="text-xs">{channelLabels[channel.platform]}</span></div></TableCell>
-                <TableCell className="font-medium">{channel.channelName}{channel.telegramChatType && telegramChatTypes[channel.telegramChatType] && <> · {t(telegramChatTypes[channel.telegramChatType])}</>} · {channel.active ? t("Aktywny") : t("Nieaktywny")}</TableCell>
-                <TableCell><Select value={channel.customerId ?? "__unmapped__"} onValueChange={(value) => void configure(channel, value === "__unmapped__" ? undefined : String(value), channel.ignored)}><SelectTrigger className="w-52" aria-label={`${t("Klient")}: ${channel.channelName}`}><SelectValue>{channel.customerId ? (customers.find((customer) => customer.id === channel.customerId)?.name || channel.customer || t("Klient")) : t("Nie przypisano")}</SelectValue></SelectTrigger><SelectContent><SelectItem value="__unmapped__">{t("Nie przypisano")}</SelectItem>{customers.filter((customer) => customer.active).map((customer) => <SelectItem key={customer.id} value={customer.id}>{customer.name}</SelectItem>)}</SelectContent></Select></TableCell>
+                <TableCell className="max-w-56 font-medium"><span className="block truncate" title={channel.channelName}>{channel.channelName}</span>{channel.telegramChatType && telegramChatTypes[channel.telegramChatType] && <span className="block text-xs font-normal text-muted-foreground">{t(telegramChatTypes[channel.telegramChatType])}</span>}</TableCell>
+                <TableCell><Select value={channel.customerId ?? "__unmapped__"} onValueChange={(value) => void configure(channel, value === "__unmapped__" ? undefined : String(value), channel.ignored)}><SelectTrigger className="w-44" aria-label={`${t("Klient")}: ${channel.channelName}`}><SelectValue>{channel.customerId ? (customers.find((customer) => customer.id === channel.customerId)?.name || channel.customer || t("Klient")) : t("Nie przypisano")}</SelectValue></SelectTrigger><SelectContent><SelectItem value="__unmapped__">{t("Nie przypisano")}</SelectItem>{customers.filter((customer) => customer.active).map((customer) => <SelectItem key={customer.id} value={customer.id}>{customer.name}</SelectItem>)}</SelectContent></Select></TableCell>
                 <TableCell><div className="flex items-center gap-2"><Switch checked={!channel.ignored} onCheckedChange={(checked) => void configure(channel, channel.customerId, !checked)} aria-label={`${channel.channelName}: monitoring`} /><span data-channel-state className={`text-xs ${channelState(channel).ready ? "text-[var(--usi-okt)]" : "text-[var(--usi-rkt)]"}`}>{channelState(channel).label}</span></div></TableCell>
                 <TableCell className="text-xs">{channel.platform === "teams" && channel.effectiveConversationMode !== undefined ? <TeamsConversationModeControl id={channel.id} selection={channel.conversationSelection ?? "INHERIT"} effective={channel.effectiveConversationMode ?? "THREAD_BASED"} pending={actions.setTeamsConversationMode.isPending} onChange={(mode) => {
                   void actions.setTeamsConversationMode.mutateAsync({ channelId: channel.id, mode, revision: channel.conversationRevision ?? 0 }).catch((error) => notify.error(t("Nie udało się zapisać trybu konwersacji."), getErrorMessage(error)))
-                }} /> : channel.platform === "telegram" ? <Select value={channel.groupingStrategy} onValueChange={(value) => { if (channel.customerId) void actions.configureChannel.mutateAsync({ id: channel.id, customerId: channel.customerId, ignored: channel.ignored, groupingStrategy: value as ChannelGroupingStrategy }).catch((error) => notify.error(t("Nie udało się zapisać grupowania"), getErrorMessage(error))) }}><SelectTrigger aria-label={t("{{value0}}: grupowanie", { value0: channel.channelName })}><SelectValue /></SelectTrigger><SelectContent><SelectItem value="TELEGRAM_TOPIC">{t("Temat forum")}</SelectItem><SelectItem value="TELEGRAM_CHAT_ACTIVE_CASE">{t("Aktywny case na czat")}</SelectItem></SelectContent></Select> : channel.groupingStrategy === "SLACK_ROOT_THREAD" ? t("Root + wątek") : channel.groupingStrategy}</TableCell>
-                <TableCell className="text-xs text-muted-foreground">{channel.lastMessageAt ? formatDateTime(channel.lastMessageAt) : t("Brak")}</TableCell>
+                }} /> : channel.platform === "telegram" ? <Select value={channel.groupingStrategy} onValueChange={(value) => { if (channel.customerId) void actions.configureChannel.mutateAsync({ id: channel.id, customerId: channel.customerId, ignored: channel.ignored, groupingStrategy: value as ChannelGroupingStrategy }).catch((error) => notify.error(t("Nie udało się zapisać grupowania"), getErrorMessage(error))) }}><SelectTrigger aria-label={t("{{value0}}: grupowanie", { value0: channel.channelName })}><SelectValue>{t(groupingLabels[channel.groupingStrategy] ?? channel.groupingStrategy)}</SelectValue></SelectTrigger><SelectContent><SelectItem value="TELEGRAM_TOPIC">{t("Temat forum")}</SelectItem><SelectItem value="TELEGRAM_CHAT_ACTIVE_CASE">{t("Aktywny case na czat")}</SelectItem></SelectContent></Select> : t(groupingLabels[channel.groupingStrategy] ?? "Według ustawień dostawcy")}</TableCell>
+                <TableCell className="whitespace-nowrap text-xs text-muted-foreground">{channel.lastMessageAt ? formatDateTime(channel.lastMessageAt) : t("Brak")}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -930,44 +1005,59 @@ async function saveSection<K extends keyof AdministrationSettings>(actions: Sett
   }
 }
 
-function calculateSlaExample(settings: SlaSettings) {
+export function calculateSlaExample(settings: SlaSettings, schedule: WorkScheduleSettings) {
+  // A fixed Monday keeps the example stable; only the saved working hours change it.
   const start = new Date(2026, 7, 3, 16, 30)
-  const add = (minutes: number) => addBusinessMinutes(start, minutes)
-  const format = (date: Date) => new Intl.DateTimeFormat(locale(), { weekday: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(date)
+  const add = (minutes: number) => addBusinessMinutes(start, minutes, schedule)
+  const format = (date: Date | null) => date ? new Intl.DateTimeFormat(locale(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(date) : null
   return {
-    received: format(start),
+    received: format(start) ?? "",
     warning: format(add(settings.firstResponseMinutes * 0.75)),
     deadline: format(add(settings.firstResponseMinutes)),
   }
 }
 
-function addBusinessMinutes(start: Date, amount: number) {
-  const date = new Date(start)
+const dayKeys = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const
+const toMinutes = (value: string | undefined, fallback: number) => {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(value ?? "")
+  return match ? Number(match[1]) * 60 + Number(match[2]) : fallback
+}
+const isoDate = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`
+
+/** Working intervals of one calendar day, in minutes after midnight: exceptions first, then the weekly day. */
+function workingIntervals(date: Date, schedule: WorkScheduleSettings): [number, number][] {
+  const exception = schedule.exceptions.find((item) => item.date === isoDate(date))
+  if (exception) return exception.closed ? [] : [[toMinutes(exception.start, 0), toMinutes(exception.end, 1440)]]
+  const day = schedule.days.find((item) => item.key === dayKeys[date.getDay()])
+  if (!day?.enabled) return []
+  const start = toMinutes(day.start, 0)
+  const end = toMinutes(day.end, 1440)
+  if (!day.breakEnabled) return [[start, end]]
+  const breakStart = toMinutes(day.breakStart, start)
+  const breakEnd = toMinutes(day.breakEnd, breakStart)
+  return [[start, Math.min(end, breakStart)], [Math.max(start, breakEnd), end]].filter(([from, to]) => to > from) as [number, number][]
+}
+
+/** Adds working minutes using the saved schedule; null when no working time exists within a year. */
+export function addBusinessMinutes(start: Date, amount: number, schedule: WorkScheduleSettings): Date | null {
   let remaining = amount
-  while (remaining > 0) {
-    if (date.getDay() === 0 || date.getDay() === 6) {
-      date.setDate(date.getDate() + (date.getDay() === 6 ? 2 : 1))
-      date.setHours(8, 0, 0, 0)
-      continue
+  const day = new Date(start.getFullYear(), start.getMonth(), start.getDate())
+  let from = start.getHours() * 60 + start.getMinutes()
+  for (let offset = 0; offset < 370; offset++) {
+    for (const [open, close] of workingIntervals(day, schedule)) {
+      const begin = Math.max(open, from)
+      if (close <= begin) continue
+      if (remaining <= close - begin) {
+        const result = new Date(day)
+        result.setMinutes(begin + remaining)
+        return result
+      }
+      remaining -= close - begin
     }
-    if (date.getHours() < 8) date.setHours(8, 0, 0, 0)
-    if (date.getHours() >= 17) {
-      date.setDate(date.getDate() + 1)
-      date.setHours(8, 0, 0, 0)
-      continue
-    }
-    const closing = new Date(date)
-    closing.setHours(17, 0, 0, 0)
-    const available = Math.max(0, (closing.getTime() - date.getTime()) / 60_000)
-    const consumed = Math.min(available, remaining)
-    date.setTime(date.getTime() + consumed * 60_000)
-    remaining -= consumed
-    if (remaining > 0) {
-      date.setDate(date.getDate() + 1)
-      date.setHours(8, 0, 0, 0)
-    }
+    day.setDate(day.getDate() + 1)
+    from = 0
   }
-  return date
+  return null
 }
 
 function getErrorMessage(error: unknown) {

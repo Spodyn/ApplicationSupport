@@ -1349,7 +1349,8 @@
         "apps/web/tests/e2e/application.spec.ts",
         "apps/web/tests/fullstack/workflows.spec.ts",
         "apps/api/src/test/java/com/unifiedsupportinbox/sla/internal/ScheduleChangeOpenCaseIntegrationTests.java",
-        "apps/api/src/test/java/com/unifiedsupportinbox/messaging/internal/MessageDeliveryWorkerIntegrationTests.java"
+        "apps/api/src/test/java/com/unifiedsupportinbox/messaging/internal/MessageDeliveryWorkerIntegrationTests.java",
+        "apps/web/tests/unit/settings-setup-and-schedule.test.tsx"
       ],
       "gap": "Some settings UI work remains in separate draft PRs",
       "sources": [
@@ -1434,6 +1435,13 @@
           "layer": "integration",
           "ci": "integration",
           "kind": "test"
+        },
+        {
+          "source": "apps/web/tests/unit/settings-setup-and-schedule.test.tsx",
+          "identifier": "apps/web/tests/unit/settings-setup-and-schedule.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
         }
       ],
       "verification": {
