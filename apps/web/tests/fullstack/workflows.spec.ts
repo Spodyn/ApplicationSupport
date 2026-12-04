@@ -356,9 +356,10 @@ test('notification Settings persists the actual configured identity without send
   await page.getByRole('tab', {name: 'Notifications', exact: true}).click()
   await page.getByRole('button', {name: 'Add destination', exact: true}).click()
   const dialog = page.getByRole('dialog', {name: 'Add notification destination', exact: true})
-  await expect(dialog.getByRole('combobox')).not.toHaveText(/int-slack|^[0-9a-f-]{36}$/)
+  await expect(dialog.getByRole('combobox', {name: 'Integration'})).not.toHaveText(/int-slack|^[0-9a-f-]{36}$/)
   await dialog.getByRole('textbox', {name: 'Name', exact: true}).fill(name)
-  await dialog.getByRole('textbox', {name: 'Destination channel', exact: true}).fill(fixtures.get(page)!.externalChannelId)
+  // Targets are picked from the discovered channels since the P2 screen review.
+  await dialog.getByLabel('Destination channel', {exact: true}).selectOption(fixtures.get(page)!.externalChannelId)
   await dialog.getByRole('switch').click()
   const created = page.waitForResponse(response => response.url().endsWith('/api/v1/admin/notifications/destinations')
     && response.request().method() === 'POST')
@@ -632,7 +633,8 @@ test.describe('closed calendar', () => {
         page.getByRole('region', {name: /^Conversation /}), page.getByRole('complementary', {name: 'Case details'})]
         .map(surface => surface.locator('[data-sla-countdown]'))
       for (const badge of badges) await expect(badge).toContainText(kind === 'FRT' ? /Pierwsza odpowiedź|First response/ : /Kolejna odpowiedź|Next response/)
-      for (const badge of badges) await expect(badge).toContainText('overdue')
+      // P2 screen review: the badge says which response is late and by how much.
+      for (const badge of badges) await expect(badge).toContainText('late by')
       // A visible reminder proves persistence, not receipt of every coalesced Case
       // hint. Observe the real read acknowledgement and committed signals first.
       const history = await (await page.request.get(path + '/messages')).json()
@@ -1858,22 +1860,22 @@ test('English starts clean and the profile language follows each account in the 
   const hydrationErrors: string[] = []
   page.on('pageerror', error => hydrationErrors.push(error.message))
   await login(page, a.email, true)
-  await expect(page.getByRole('heading', {name: 'Cases'})).toBeVisible()
+  await expect(page.getByRole('heading', {name: 'Cases', exact: true})).toBeVisible()
   await selectLanguage(page, 'Polski', 'en')
   await page.reload()
-  await expect(page.getByRole('heading', {name: 'Sprawy'})).toBeVisible()
+  await expect(page.getByRole('heading', {name: 'Sprawy', exact: true})).toBeVisible()
   await page.getByRole('button', {name: /Otwórz menu profilu:/}).click()
   await page.getByRole('menuitem', {name: 'Wyloguj się'}).click()
   await expect(page).toHaveURL(/\/login$/)
 
   await login(page, b.email, true)
-  await expect(page.getByRole('heading', {name: 'Cases'})).toBeVisible()
+  await expect(page.getByRole('heading', {name: 'Cases', exact: true})).toBeVisible()
   await selectLanguage(page, 'English', 'en')
   await page.getByRole('button', {name: /Open profile menu:/}).click()
   await page.getByRole('menuitem', {name: 'Sign out'}).click()
   await expect(page).toHaveURL(/\/login$/)
   await login(page, a.email, true)
-  await expect(page.getByRole('heading', {name: 'Sprawy'})).toBeVisible()
+  await expect(page.getByRole('heading', {name: 'Sprawy', exact: true})).toBeVisible()
 
   await page.setViewportSize({width: 390, height: 840})
   await page.getByRole('button', {name: 'Przełącz panel boczny'}).click()
@@ -2290,7 +2292,8 @@ test('appearance persists on the account across sign-out and another browser wit
   expect(await preference(page)()).toEqual({look: 'VIOLET', mode: 'DARK', saved: false})
 
   await page.getByRole('link', {name: 'Settings', exact: true}).click()
-  await expect(page.getByRole('tab')).toHaveText(['Personalization', 'Inbox preferences'])
+  // Every user manages personal saved replies (DEC-SAVED-REPLIES-001).
+  await expect(page.getByRole('tab')).toHaveText(['Personalization', 'Inbox preferences', 'Saved replies'])
   await page.getByRole('radio', {name: 'Azure Precision'}).check()
   await page.getByRole('radio', {name: 'Light'}).check()
   await expect.poll(preference(page)).toEqual({look: 'PRECISION', mode: 'LIGHT', saved: true})
