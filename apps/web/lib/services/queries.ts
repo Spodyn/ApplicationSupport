@@ -31,6 +31,7 @@ import type { MailNotificationRule, MailSettingsInput } from "@/lib/domain/mail"
 import type { EmailMailboxInput } from "@/lib/domain/email-mailbox"
 import type { SavedReplyInput } from "@/lib/domain/saved-replies"
 import type { RoutingCatalog, RoutingRuleInput } from "@/lib/domain/routing"
+import type { AiAdminSettings, AiSettingsInput, CaseTranslations } from "@/lib/domain/ai"
 
 export type AdministrationSectionInput = {
   [K in Exclude<keyof AdministrationSettings, "notificationDeliveries">]: {
@@ -55,6 +56,10 @@ export const queryKeys = {
   awayStatus: (accountId: string) => ["away-status", accountId] as const,
   pushStatus: (accountId: string) => ["push-status", accountId] as const,
   pushDevice: (accountId: string) => ["push-device", accountId] as const,
+  aiStatus: () => ["ai", "status"] as const,
+  aiSettings: () => ["ai", "settings"] as const,
+  aiInsights: (caseIds: string[]) => ["ai", "insights", ...caseIds] as const,
+  caseTranslations: (caseId: string) => ["ai", "translations", caseId] as const,
   directMessages: () => ["direct-messages"] as const,
   directConversations: (accountId: string) => ["direct-messages", accountId, "list"] as const,
   directConversation: (accountId: string, id: string) => ["direct-messages", accountId, "conversation", id] as const,
@@ -868,6 +873,106 @@ export function usePushDeviceToggle(accountId: string) {
       client.setQueryData(queryKeys.pushDevice(accountId), endpoint)
       void client.invalidateQueries({ queryKey: queryKeys.pushStatus(accountId) })
     },
+  })
+}
+
+/** DEC-AI-GEMINI-001 / DEC-TRANSLATION-001: what AI and translation can do right now; the server decides. */
+export function useAiStatus(enabled = true) {
+  return useQuery({ queryKey: queryKeys.aiStatus(), queryFn: () => serviceRegistry.ai.status(), enabled, staleTime: 60_000 })
+}
+
+export function useAiAdminSettings(enabled = true) {
+  return useQuery({ queryKey: queryKeys.aiSettings(), queryFn: () => serviceRegistry.ai.adminSettings(), enabled })
+}
+
+export function useSaveAiSettings() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: AiSettingsInput) => serviceRegistry.ai.saveSettings(input),
+    onSuccess: (settings) => {
+      client.setQueryData<AiAdminSettings>(queryKeys.aiSettings(), settings)
+      void client.invalidateQueries({ queryKey: queryKeys.aiStatus() })
+    },
+  })
+}
+
+/** Topic and urgency of the listed Cases; unclassified Cases are simply missing. */
+export function useCaseInsights(caseIds: string[], enabled: boolean) {
+  const ids = [...new Set(caseIds)].sort().slice(0, 200)
+  return useQuery({
+    queryKey: queryKeys.aiInsights(ids),
+    queryFn: () => serviceRegistry.ai.insights(ids),
+    enabled: enabled && ids.length > 0,
+    staleTime: 30_000,
+    placeholderData: (previous) => previous,
+  })
+}
+
+/** A daily-limit answer refreshes the status so every AI button shows the limit message. */
+function useAiTextMutation<T>(run: (input: T) => Promise<string>) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: run,
+    onError: () => void client.invalidateQueries({ queryKey: queryKeys.aiStatus() }),
+  })
+}
+
+export function useAiSummary(caseId: string) {
+  return useAiTextMutation<void>(() => serviceRegistry.ai.summary(caseId))
+}
+
+export function useAiReplySuggestion(caseId: string) {
+  return useAiTextMutation((draft: string) => serviceRegistry.ai.replySuggestion(caseId, draft))
+}
+
+export function useCaseTranslations(caseId: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.caseTranslations(caseId ?? ""),
+    queryFn: () => serviceRegistry.ai.caseTranslations(caseId ?? ""),
+    enabled: enabled && Boolean(caseId),
+    staleTime: 30_000,
+  })
+}
+
+export function useTranslateMessage(caseId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (messageId: string) => serviceRegistry.ai.translateMessage(messageId),
+    onSuccess: (translation) => client.setQueryData<CaseTranslations>(queryKeys.caseTranslations(caseId), (current) => current && {
+      ...current, inbound: { ...current.inbound, [translation.messageId]: translation },
+    }),
+    onError: () => void client.invalidateQueries({ queryKey: queryKeys.aiStatus() }),
+  })
+}
+
+/** The reply in the customer's language for review; asked once per text (no automatic retries — each call is billed). */
+export function useTranslationPreview(text: string, targetLanguage: string, enabled: boolean) {
+  const client = useQueryClient()
+  return useQuery({
+    queryKey: ["ai", "translation-preview", targetLanguage, text] as const,
+    queryFn: async () => {
+      try {
+        return await serviceRegistry.ai.previewTranslation(text, targetLanguage)
+      } catch (error) {
+        void client.invalidateQueries({ queryKey: queryKeys.aiStatus() })
+        throw error
+      }
+    },
+    enabled: enabled && Boolean(text.trim()),
+    retry: false,
+    staleTime: Infinity,
+    gcTime: 60_000,
+    refetchOnWindowFocus: false,
+  })
+}
+
+/** Keeps the agent's original next to a reply sent translated. Best-effort: the reply is already sent. */
+export function useRecordTranslationOrigin(caseId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ messageId, originalText, targetLanguage }: { messageId: string; originalText: string; targetLanguage: string }) =>
+      serviceRegistry.ai.recordOrigin(messageId, originalText, targetLanguage),
+    onSettled: () => client.invalidateQueries({ queryKey: queryKeys.caseTranslations(caseId) }),
   })
 }
 

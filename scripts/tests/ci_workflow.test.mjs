@@ -42,7 +42,7 @@ test('validation base handles a first branch push but refuses an invalid authori
 
 test('traceability rejects erased features, broken test links and out-of-repository paths', () => {
   const inventory = JSON.parse(readFileSync(new URL('../../config/regression-features.json', import.meta.url), 'utf8'))
-  assert.equal(checkInventory(inventory), 47)
+  assert.equal(checkInventory(inventory), 49)
   assert.throws(() => checkInventory({features: []}), /Required feature mappings missing/)
   const missing = structuredClone(inventory)
   missing.features = missing.features.filter(feature => feature.id !== 'AUTH')
@@ -79,7 +79,7 @@ test('coverage reduction requires an explicit reason and a mapped replacement', 
   assert.throws(() => checkInventory(inventory, baseline), /Unexplained coverage reduction/)
   const explained = structuredClone(inventory)
   explained.coverageChanges = [{feature: 'AUTH', removed: 'retired-test.java', reason: 'Consolidated equivalent assertions', replacements: [inventory.features[0].tests[0]]}]
-  assert.equal(checkInventory(explained, baseline), 47)
+  assert.equal(checkInventory(explained, baseline), 49)
   explained.coverageChanges[0].replacements = ['unmapped.java']
   assert.throws(() => checkInventory(explained, baseline), /Unexplained coverage reduction/)
 })

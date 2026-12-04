@@ -31,7 +31,8 @@ class ModulithArchitectureTests {
             "provider",
             "replies",
             "routing",
-            "push");
+            "push",
+            "ai");
 
     @Test
     void verifiesModularMonolithStructure() {

@@ -1,14 +1,18 @@
 "use client"
 
 import { useImperativeHandle, useLayoutEffect, useRef, useState, type Ref, type RefObject } from "react"
-import { AlarmClock, ArrowLeft, Check, PanelRight, RotateCcw, ShieldCheck, ThumbsDown, UserRound } from "lucide-react"
+import { AlarmClock, ArrowLeft, Check, Languages, PanelRight, RotateCcw, ShieldCheck, Sparkles, ThumbsDown, UserRound } from "lucide-react"
 import type { InboxActivity, InboxCase, InboxMessage } from "@/lib/domain/inbox"
 import { localSnoozeDateTime, validCustomSnooze, type SnoozeBusinessPreset } from "@/lib/domain/snooze"
 import { attachmentLimitError } from "@/lib/services/attachment-limits"
 import type { InboxSendInput } from "@/lib/services/inbox"
-import { useCurrentUser, useInboxAssignees, type useInboxWorkflow } from "@/lib/services/queries"
-import { userError } from "@/lib/i18n/errors"
-import { useT } from "@/lib/i18n/provider"
+import {
+  useAiReplySuggestion, useAiStatus, useAiSummary, useCaseTranslations, useCurrentUser, useInboxAssignees, useRecordTranslationOrigin,
+  useTranslateMessage, type useInboxWorkflow,
+} from "@/lib/services/queries"
+import { aiError, userError } from "@/lib/i18n/errors"
+import { languageName, replyLanguage } from "@/lib/domain/ai"
+import { useLanguagePreference, useT } from "@/lib/i18n/provider"
 import { cn } from "@/lib/utils"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { InitialsAvatar } from "@/components/design-system/initials-avatar"
@@ -23,6 +27,7 @@ import { Composer } from "./composer"
 import { PreviousCaseHistory } from "./previous-case-history"
 import { SnoozeTime } from "./case-details"
 import { statusChipClass, type CasePresentation } from "./case-presentation"
+import { ConversationSummary, SendTranslatedDialog } from "./ai-assist"
 
 /** Keyboard shortcuts reach the open conversation through this handle; each returns false when unavailable. */
 export interface ConversationShortcuts {
@@ -95,6 +100,17 @@ export function ConversationPanel({
   const { data: currentUser } = useCurrentUser()
   const sendShortcut = useSendShortcut(currentUser?.id)
   const canManageIntegrations = currentUser?.role === "admin" && currentUser.effectivePermissions.includes("manage_integrations")
+  // DEC-AI-GEMINI-001 / DEC-TRANSLATION-001: the server's status decides which assistance is offered.
+  const interfaceLanguage = useLanguagePreference().selectedLanguage
+  const ai = useAiStatus().data
+  const summary = useAiSummary(item.id)
+  const suggestion = useAiReplySuggestion(item.id)
+  const translations = useCaseTranslations(record?.id, Boolean(ai?.translationAvailable))
+  const translateMessage = useTranslateMessage(item.id)
+  const recordOrigin = useRecordTranslationOrigin(item.id)
+  const [translatedOpen, setTranslatedOpen] = useState(false)
+  const [translatedError, setTranslatedError] = useState<string | null>(null)
+  const translatedAttempt = useRef<{ text: string; key: string } | null>(null)
   const availableAssignees = (assignees.data ?? []).filter((agent) => agent.eligible && agent.id !== record?.owner?.id)
   const validAssignee = availableAssignees.some((agent) => agent.id === assigneeId)
   const actionPending = workflow.ignore.isPending
@@ -166,6 +182,44 @@ export function ConversationPanel({
       updateDraft({ body: "", files: [], submission: undefined, replyToMessageId: undefined, markdown: false })
     } catch (error) {
       setSendError(error instanceof Error ? error : new Error(t("Nie udało się wysłać odpowiedzi.")))
+    } finally {
+      sending.current = false
+      updateDraft({ sending: false })
+    }
+  }
+
+  // The customer's language for "Wyślij po …": the latest customer message written in another language.
+  const customerLanguage = ai?.translationAvailable
+    ? replyLanguage(translations.data, messages.filter((message) => message.kind === "customer" && !message.deleted).map((message) => message.id))
+    : undefined
+
+  const suggestReply = () => suggestion.mutate(draft, {
+    onSuccess: (text) => {
+      if (!text.trim()) return
+      updateDraft({ body: text, submission: undefined, markdown: false })
+      requestAnimationFrame(() => replyInput.current?.focus())
+    },
+  })
+
+  /** Sends only the reviewed translation, then keeps the agent's original next to the sent message. */
+  const sendTranslated = async (translated: string) => {
+    if (!canReply || !customerLanguage || sending.current || submitting || !translated.trim()) return
+    sending.current = true
+    updateDraft({ sending: true })
+    setTranslatedError(null)
+    // A retry of the same text reuses its key, so a lost response cannot send the reply twice.
+    if (translatedAttempt.current?.text !== translated) translatedAttempt.current = { text: translated, key: crypto.randomUUID() }
+    const original = draft
+    try {
+      const sent = await workflow.sendMessage.mutateAsync({
+        body: translated, attachments: files, idempotencyKey: translatedAttempt.current.key, replyToMessageId: quotedId, bodyFormat: "plain",
+      })
+      translatedAttempt.current = null
+      updateDraft({ body: "", files: [], submission: undefined, replyToMessageId: undefined, markdown: false })
+      setTranslatedOpen(false)
+      if (sent.id) recordOrigin.mutate({ messageId: sent.id, originalText: original, targetLanguage: customerLanguage })
+    } catch (error) {
+      setTranslatedError(userError(error))
     } finally {
       sending.current = false
       updateDraft({ sending: false })
@@ -316,6 +370,10 @@ export function ConversationPanel({
           </button>}
           {canReassign && <button type="button" onClick={() => setActionDialog("admin")} className="usi-btn usi-btn-sm usi-btn-adm"><ShieldCheck className="size-[15px]" aria-hidden="true" />{t("Przypisz innemu agentowi…")}</button>}
           {canForceResolve && <button type="button" onClick={() => setActionDialog("force")} className="usi-btn usi-btn-sm usi-btn-adm"><ShieldCheck className="size-[15px]" aria-hidden="true" />{t("Wymuś rozwiązanie…")}</button>}
+          {ai?.aiAvailable && record && <button type="button" data-ai-summary-trigger onClick={() => summary.mutate()}
+            disabled={summary.isPending || ai.aiQuotaExhausted || messages.length === 0} aria-busy={summary.isPending}
+            title={ai.aiQuotaExhausted ? t("Limit AI na dziś wyczerpany") : t("Krótkie podsumowanie rozmowy przygotowane przez AI")}
+            className="usi-btn usi-btn-sm usi-btn-g sm:ml-auto"><Sparkles className="size-4" aria-hidden="true" />{summary.isPending ? t("Podsumowywanie…") : t("Podsumuj")}</button>}
         </div>
         {record?.snoozedForCurrentUserUntil && <p className="mt-2 text-xs text-ink2" data-active-snooze>
           <SnoozeTime until={record.snoozedForCurrentUserUntil} from={record.snoozedForCurrentUserAt} />
@@ -324,6 +382,7 @@ export function ConversationPanel({
         {workflow.claim.isError && <p role="alert" className="mt-2 text-xs text-destructive">{userError(workflow.claim.error)}</p>}
         {(workflow.cancelSnooze.isError || workflow.retryMessage.isError) && <p role="alert" className="mt-2 text-xs text-destructive">{t("Nie udało się odświeżyć stanu sprawy.")}</p>}
       </header>
+      <ConversationSummary text={summary.data} pending={summary.isPending} error={summary.error} onClose={() => summary.reset()} />
 
       <div ref={scroller} data-conversation-scroller onScroll={(event) => {
         const element = event.currentTarget
@@ -343,7 +402,15 @@ export function ConversationPanel({
                   setQuotedId(message.id)
                   replyInput.current?.focus()
                 } : undefined}
-                canManageIntegrations={canManageIntegrations} currentUserName={currentUser?.fullName} newMessageId={newMessageId} />
+                canManageIntegrations={canManageIntegrations} currentUserName={currentUser?.fullName} newMessageId={newMessageId}
+                translations={translations.data && {
+                  data: translations.data,
+                  available: Boolean(ai?.translationAvailable && !ai.translationLimitReached),
+                  pendingId: translateMessage.isPending ? translateMessage.variables : undefined,
+                  onTranslate: (messageId) => translateMessage.mutate(messageId, {
+                    onError: (error) => notify.error(t("Nie udało się przetłumaczyć wiadomości."), aiError(error, "translation")),
+                  }),
+                }} />
             )}
         </div>
       </div>
@@ -362,11 +429,31 @@ export function ConversationPanel({
           : t("Odpowiedź na wiadomość od {{author}}", { author: quoted.sender })}
         onModeChange={setNoteMode} onDraftChange={setDraft} onNoteChange={setNoteDraft} onAddFiles={addFiles}
         onRemoveFile={(index) => { setFiles(files.filter((_, itemIndex) => itemIndex !== index)); setSendError(null) }}
-        onSend={() => void send()} sendShortcut={sendShortcut} savedReplies={{
+        onSend={() => void send()} sendShortcut={sendShortcut}
+        assist={!noteMode && canReply && (ai?.aiAvailable || customerLanguage) ? <>
+          {ai?.aiAvailable && (ai.aiQuotaExhausted
+            ? <span data-ai-quota className="whitespace-nowrap text-[12.5px] text-muted-foreground">{t("Limit AI na dziś wyczerpany")}</span>
+            : <button type="button" data-ai-suggest onClick={suggestReply} disabled={submitting || suggestion.isPending} aria-busy={suggestion.isPending}
+              title={t("AI przygotuje szkic na podstawie rozmowy i tego, co już napisałeś. Sprawdź go przed wysłaniem.")}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded text-[12.5px] text-ink2 hover:text-foreground disabled:pointer-events-none disabled:opacity-50">
+              <Sparkles aria-hidden="true" className="size-[15px]" /> {suggestion.isPending ? t("Przygotowywanie…") : t("Zaproponuj odpowiedź")}
+            </button>)}
+          {customerLanguage && <button type="button" data-send-translated-trigger onClick={() => { setTranslatedError(null); setTranslatedOpen(true) }}
+            disabled={submitting || !draft.trim() || Boolean(ai?.translationLimitReached)}
+            title={ai?.translationLimitReached ? t("Osiągnięto miesięczny limit tłumaczeń.") : undefined}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded text-[12.5px] text-ink2 hover:text-foreground disabled:pointer-events-none disabled:opacity-50">
+            <Languages aria-hidden="true" className="size-[15px]" /> {t("Wyślij po: {{language}}", { language: languageName(customerLanguage, interfaceLanguage) })}
+          </button>}
+        </> : undefined}
+        assistError={suggestion.isError && !noteMode ? aiError(suggestion.error, "ai") : undefined}
+        savedReplies={{
           platform: item.platform,
           context: replyContext,
           onInsert: (body, markdown) => updateDraft({ body, submission: undefined, markdown: markdown || Boolean(savedDraft.markdown && body.trim()) }),
         }} />
+
+      {translatedOpen && customerLanguage && <SendTranslatedDialog draft={draft} language={customerLanguage} submitting={submitting}
+        sendError={translatedError} onClose={() => setTranslatedOpen(false)} onSend={(text) => void sendTranslated(text)} />}
 
       <Dialog open={Boolean(actionDialog)} onOpenChange={(open) => { if (!open && !actionPending) closeDialog() }}>
         <DialogContent showCloseButton={false} className="conversation-panel sm:max-w-md">

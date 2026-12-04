@@ -8,7 +8,7 @@
 
 Unified Support Inbox (USI) provides one support workspace for customer conversations arriving through Slack, Microsoft Teams and Telegram. It groups provider conversations into Cases, protects workflow from double ownership/duplicate events, tracks personal read state, measures SLA in business time, supports personal reminders, provides operational/admin oversight and preserves an audited history subject to retention.
 
-E-mail as a support channel and AI functionality are outside v1. Each customer runs in a separate deployment/data boundary.
+E-mail as a support channel (DEC-EMAIL-CHANNEL-001) and optional AI assistance and translation (DEC-AI-GEMINI-001, DEC-TRANSLATION-001) are owner-approved additions; see [PRODUCT_CONTRACT.md](PRODUCT_CONTRACT.md). Each customer runs in a separate deployment/data boundary.
 
 ## 2. Users and administration
 

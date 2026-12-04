@@ -14,6 +14,8 @@ export interface RoutingRule {
   channelIds: string[]
   customerIds: string[]
   phrases: string[]
+  /** AI topics (DEC-AI-GEMINI-001); checked once background classification has picked a topic. */
+  topics: string[]
   targetType: RoutingTargetType
   targetUserIds: string[]
   lastAssignedUserId?: string
@@ -38,6 +40,7 @@ export interface RoutingRuleInput {
   channelIds: string[]
   customerIds: string[]
   phrases: string[]
+  topics: string[]
   targetType: RoutingTargetType
   targetUserIds: string[]
   version?: number

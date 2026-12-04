@@ -46,8 +46,34 @@ class AssignmentRuleRouter implements NewCaseRouting {
         return null;
     }
 
+    @Override
+    @Transactional
+    public UUID routeClassified(UUID caseId, String topic, String correlationId) {
+        if (topic == null || topic.isBlank()) return null;
+        List<NewCase> pending = jdbc.query("""
+                SELECT c.id, c.channel_id, c.customer_id,
+                       (SELECT m.body FROM messages m WHERE m.case_id = c.id AND m.inbound AND m.kind = 'CUSTOMER'
+                        ORDER BY m.created_at, m.id LIMIT 1) AS first_body
+                FROM cases c WHERE c.id = ? AND c.status = 'NEW' AND c.owner_user_id IS NULL
+                FOR UPDATE OF c
+                """, (rs, row) -> new NewCase(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getObject(3, UUID.class),
+                rs.getString(4), topic, correlationId), caseId);
+        if (pending.isEmpty()) return null;
+        // Only a topic condition can have changed since intake, so only rules with one are worth evaluating again.
+        NewCase newCase = pending.getFirst();
+        for (AssignmentRule rule : rules.enabled()) {
+            if (rule.topics().isEmpty() || !matches(rule, newCase)) continue;
+            UUID owner = rule.targetType() == AssignmentRule.TargetType.ROUND_ROBIN
+                    ? roundRobin(rule, newCase)
+                    : single(rule, newCase);
+            if (owner != null) return owner;
+        }
+        return null;
+    }
+
     static boolean matches(AssignmentRule rule, NewCase newCase) {
-        if (rule.channelIds().isEmpty() && rule.customerIds().isEmpty() && rule.phrases().isEmpty()) return true;
+        if (rule.channelIds().isEmpty() && rule.customerIds().isEmpty() && rule.phrases().isEmpty() && rule.topics().isEmpty()) return true;
+        if (newCase.topic() != null && rule.topics().stream().anyMatch(topic -> topic.equalsIgnoreCase(newCase.topic()))) return true;
         if (newCase.channelId() != null && rule.channelIds().contains(newCase.channelId())) return true;
         if (newCase.customerId() != null && rule.customerIds().contains(newCase.customerId())) return true;
         String text = newCase.firstMessageText() == null ? "" : newCase.firstMessageText().toLowerCase(Locale.ROOT);

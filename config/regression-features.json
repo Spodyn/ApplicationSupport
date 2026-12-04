@@ -4661,6 +4661,202 @@
         "live": "NOT TESTED",
         "note": "No live provider acceptance is claimed."
       }
+    },
+    {
+      "id": "AI_ASSIST",
+      "feature": "Optional AI assistance: conversation summary, reply suggestion, background topic and urgency, topic routing condition",
+      "status": "IMPLEMENTED",
+      "risk": "HIGH",
+      "expected": "AI is off until an administrator enables it and the server has a provider key; summary and reply suggestion run on the server and send only Customer/Team-labelled, bounded conversation text without names or internal notes; the suggestion fills the draft and never sends; new Cases are classified in the background with SKIP LOCKED leases into one administrator topic and an urgency flag, retried with backoff, and a routing rule with that topic assigns a still unowned NEW Case; a used-up daily provider limit returns RATE_LIMITED, pauses classification and the UI shows 'Limit AI na dziś wyczerpany'; settings are ADMIN-only and audited",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/ai/internal/AiAndTranslationIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/ai/internal/GeminiTextProviderTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/routing/internal/AssignmentRuleRoutingIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/ModulithArchitectureTests.java",
+        "apps/web/tests/unit/ai-assist.test.ts",
+        "apps/web/tests/unit/routing-rules.test.ts",
+        "apps/web/tests/e2e/application.spec.ts"
+      ],
+      "gap": "The live Gemini API (model behaviour, free-tier quota, regional terms) is not called in CI; a local HTTP stub and scripted providers stand in",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/AiAssistService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/AiClassificationWorker.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/ConversationText.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/GeminiTextProvider.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/AiSettingsService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/AiController.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/routing/internal/AssignmentRuleRouter.java",
+        "apps/api/src/main/resources/db/migration/V75__ai_and_translation.sql",
+        "apps/web/components/settings/ai-settings-panel.tsx",
+        "apps/web/components/cases/ai-assist.tsx",
+        "apps/web/components/cases/conversation-panel.tsx",
+        "apps/web/lib/domain/ai.ts"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "AI_ASSIST-POSITIVE",
+          "expected": "An enabled, configured AI summarises a conversation and suggests a reply into the draft; a new Case gets a topic and urgency shown as 'Pilne' and a topic rule assigns it"
+        },
+        "negative": {
+          "id": "AI_ASSIST-NEGATIVE",
+          "expected": "Disabled or keyless AI answers CONFLICT and shows no controls; non-admins cannot change settings; a topic outside the list becomes 'Inne'; an already owned Case is not re-routed"
+        },
+        "boundary": {
+          "id": "AI_ASSIST-BOUNDARY",
+          "expected": "A used-up daily limit returns RATE_LIMITED, pauses the worker and shows 'Limit AI na dziś wyczerpany'; prompts stay within 60 messages and 15,000 characters"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/ai/internal/AiAndTranslationIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/ai/internal/AiAndTranslationIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/ai/internal/GeminiTextProviderTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/ai/internal/GeminiTextProviderTests.java",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/routing/internal/AssignmentRuleRoutingIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/routing/internal/AssignmentRuleRoutingIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/ModulithArchitectureTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/ModulithArchitectureTests.java",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/ai-assist.test.ts",
+          "identifier": "apps/web/tests/unit/ai-assist.test.ts",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/routing-rules.test.ts",
+          "identifier": "apps/web/tests/unit/routing-rules.test.ts",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "apps/web/tests/e2e/application.spec.ts",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "3a952d1527d5dfc5b0b661635a25a6cc015aef38",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "No live provider acceptance is claimed."
+      }
+    },
+    {
+      "id": "TRANSLATION",
+      "feature": "On-click translation of customer messages and replies sent in the customer's language with a monthly character limit",
+      "status": "IMPLEMENTED",
+      "risk": "MEDIUM",
+      "expected": "Customer message languages are detected locally without a provider call; translation runs only on click on the server, is stored and reused; 'Wyślij po …' previews and lets the agent edit the translation, sends only the translated text and keeps the agent's original next to the sent message (author only, within 15 minutes, once); characters are reserved atomically against the monthly limit, the settings warn at 80% and translation is blocked at the limit",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/ai/internal/AiAndTranslationIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/ai/internal/LanguageDetectorTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+        "apps/web/tests/unit/ai-assist.test.ts",
+        "apps/web/tests/e2e/application.spec.ts"
+      ],
+      "gap": "The live Google Cloud Translation API is not called in CI; scripted providers stand in, and language detection is heuristic",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/TranslationService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/LanguageDetector.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/GoogleTranslationProvider.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/AiSettingsRepository.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/TranslationController.java",
+        "apps/web/components/cases/ai-assist.tsx",
+        "apps/web/components/cases/message-timeline.tsx",
+        "apps/web/lib/domain/ai.ts"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "TRANSLATION-POSITIVE",
+          "expected": "An English customer message shows 'angielski · Przetłumacz' and its stored translation after the click; a reply sent in English keeps the Polish original in history"
+        },
+        "negative": {
+          "id": "TRANSLATION-NEGATIVE",
+          "expected": "Disabled translation answers CONFLICT; only customer messages can be translated; another person cannot record the original of someone's reply"
+        },
+        "boundary": {
+          "id": "TRANSLATION-BOUNDARY",
+          "expected": "Reopening reuses the stored translation without a provider call; the limit warns at 80% and blocks once reached; texts over 5,000 characters are refused"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/ai/internal/AiAndTranslationIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/ai/internal/AiAndTranslationIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/ai/internal/LanguageDetectorTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/ai/internal/LanguageDetectorTests.java",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/ai-assist.test.ts",
+          "identifier": "apps/web/tests/unit/ai-assist.test.ts",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "apps/web/tests/e2e/application.spec.ts",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "3a952d1527d5dfc5b0b661635a25a6cc015aef38",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "No live provider acceptance is claimed."
+      }
     }
   ],
   "schemaVersion": 2,

@@ -158,7 +158,7 @@ class InboundRootMessageCommandService implements InboundMessageCommandHandler {
         if (caseResult.created() && caseResult.status() == CaseStatus.NEW) {
             // DEC-ROUTING-RULES-001: rules give a brand-new Case its owner; a follow-up message never re-routes.
             routing.route(new NewCaseRouting.NewCase(caseResult.caseId(), caseResult.channelId(), caseResult.customerId(),
-                    command.body(), command.correlationId()));
+                    command.body(), null, command.correlationId()));
         }
         outOfOffice.customerMessageReceived(caseResult.caseId(), null, command.correlationId());
         return new Result(messageId, caseResult.caseId(), true);

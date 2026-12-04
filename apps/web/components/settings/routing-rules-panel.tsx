@@ -17,14 +17,14 @@ import {
 import { formatDateTime } from "@/lib/format"
 import { userError } from "@/lib/i18n/errors"
 import { useT } from "@/lib/i18n/provider"
-import { useRoutingRuleMutations, useRoutingRules } from "@/lib/services/queries"
+import { useAiStatus, useRoutingRuleMutations, useRoutingRules } from "@/lib/services/queries"
 import { cn } from "@/lib/utils"
 import { Field } from "./settings-primitives"
 import { SettingsSection } from "./settings-section"
 
 type Draft = RoutingRuleInput & { id?: string }
 
-const emptyDraft: Draft = { name: "", enabled: true, channelIds: [], customerIds: [], phrases: [], targetType: "user", targetUserIds: [] }
+const emptyDraft: Draft = { name: "", enabled: true, channelIds: [], customerIds: [], phrases: [], topics: [], targetType: "user", targetUserIds: [] }
 
 /** DEC-ROUTING-RULES-001: ordered rules that give new Cases an owner; reordered by dragging or with the arrows. */
 export function RoutingRulesPanel({ channels, customers }: { channels: ManagedChannel[]; customers: ManagedCustomer[] }) {
@@ -106,7 +106,7 @@ export function RoutingRulesPanel({ channels, customers }: { channels: ManagedCh
 
 function toInput(rule: RoutingRule): RoutingRuleInput {
   return {
-    name: rule.name, enabled: rule.enabled, channelIds: rule.channelIds, customerIds: rule.customerIds, phrases: rule.phrases,
+    name: rule.name, enabled: rule.enabled, channelIds: rule.channelIds, customerIds: rule.customerIds, phrases: rule.phrases, topics: rule.topics,
     targetType: rule.targetType, targetUserIds: rule.targetUserIds, version: rule.version,
   }
 }
@@ -118,6 +118,7 @@ function conditionSummary(rule: RoutingRule, channels: ManagedChannel[], custome
     ...rule.channelIds.map((id) => { const channel = channels.find((item) => item.id === id); return channel ? `#${channel.channelName}` : t("usunięty kanał") }),
     ...rule.customerIds.map((id) => customers.find((item) => item.id === id)?.name ?? t("usunięty klient")),
     ...rule.phrases.map((phrase) => `„${phrase}”`),
+    ...rule.topics.map((topic) => t("temat: {{topic}}", { topic })),
   ]
   return parts.length ? t("Gdy: {{conditions}}", { conditions: parts.join(` ${t("lub")} `) }) : t("Gdy: każda nowa sprawa")
 }
@@ -148,6 +149,9 @@ function RoutingRuleDialog({ draft, channels, customers, people, onClose }: {
   const [form, setForm] = useState<Draft>(draft)
   const [phrasesText, setPhrasesText] = useState(draft.phrases.join("\n"))
   const [channelQuery, setChannelQuery] = useState("")
+  const aiStatus = useAiStatus()
+  // Topics come from the AI settings; a topic removed there stays selectable here until the rule drops it.
+  const topicOptions = [...new Set([...(aiStatus.data?.aiAvailable ? aiStatus.data.topics : []), ...form.topics])]
   const creating = !form.id
   const input: RoutingRuleInput = { ...form, phrases: parsePhrases(phrasesText) }
   const problem = validateRule(input)
@@ -212,6 +216,21 @@ function RoutingRuleDialog({ draft, channels, customers, people, onClose }: {
             <Field label={t("Tekst zawiera frazę")} hint={t("Jedna fraza w wierszu lub po przecinku. Wielkość liter nie ma znaczenia; sprawdzana jest pierwsza wiadomość klienta.")}>
               <textarea value={phrasesText} onChange={(event) => setPhrasesText(event.target.value)} className="usi-textarea h-20" placeholder={t("np. faktura, awaria")} />
             </Field>
+            {topicOptions.length > 0 && (
+              <div className="grid gap-1.5 text-[13px]">
+                <span className="font-medium">{t("Temat AI")}</span>
+                <div role="group" aria-label={t("Tematy AI reguły")} className="flex flex-wrap gap-x-4 gap-y-1">
+                  {topicOptions.map((topic) => (
+                    <label key={topic} className="inline-flex items-center gap-2">
+                      <input type="checkbox" className="size-4 accent-[var(--usi-ac)]" checked={form.topics.includes(topic)}
+                        onChange={(event) => setForm({ ...form, topics: toggleId(form.topics, topic, event.target.checked) })} />
+                      {topic}
+                    </label>
+                  ))}
+                </div>
+                <span className="text-xs text-muted-foreground">{t("Sprawdzany po nadaniu tematu przez AI, zwykle kilkanaście sekund po utworzeniu sprawy — jeśli nikt jej jeszcze nie przejął.")}</span>
+              </div>
+            )}
           </fieldset>
           <fieldset className="grid gap-2">
             <legend className="mb-1 text-[13px] font-medium">{t("Przypisz do")}</legend>

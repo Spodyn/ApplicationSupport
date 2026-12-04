@@ -1,13 +1,16 @@
 "use client"
 
-import { AlarmClock, Search } from "lucide-react"
+import { AlarmClock, Search, Zap } from "lucide-react"
+import type { CaseInsight } from "@/lib/domain/ai"
 import { useT } from "@/lib/i18n/provider"
 import { PlatformMark } from "@/components/design-system/platform-mark"
 import { InitialsAvatar } from "@/components/design-system/initials-avatar"
 import { cardTone, compactTimeLabel, timeLabel, type CasePresentation } from "./case-presentation"
 
-export function CaseListItem({ item, selected, currentUserId, onSelect }: {
+export function CaseListItem({ item, selected, currentUserId, onSelect, insight }: {
   item: CasePresentation
+  /** DEC-AI-GEMINI-001: topic and urgency once background classification has run. */
+  insight?: CaseInsight
   selected: boolean
   currentUserId?: string
   onSelect: (trigger: HTMLButtonElement) => void
@@ -53,6 +56,14 @@ export function CaseListItem({ item, selected, currentUserId, onSelect }: {
             <InitialsAvatar name={item.owner} size={22} tone={mine ? "me" : "soft"} />
             <span data-case-owner className="truncate">{mine ? t("Ty") : item.owner}</span>
           </span>
+        )}
+        {insight?.urgent && !item.terminal && (
+          <span data-case-urgent className="usi-chip usi-c-br h-[18px] shrink-0 gap-1 text-[10.5px]" title={t("Oznaczone przez AI jako pilne")}>
+            <Zap className="size-3" aria-hidden="true" />{t("Pilne")}
+          </span>
+        )}
+        {insight?.topic && (
+          <span data-case-topic={insight.topic} className="usi-chip h-[18px] min-w-0 shrink truncate text-[10.5px]" title={t("Temat nadany przez AI")}>{insight.topic}</span>
         )}
         {item.snoozedUntil && (
           <span data-case-snoozed-until={item.snoozedUntil} title={timeLabel(item.snoozedUntil)} className="usi-chip h-[18px] shrink-0 gap-1 text-[10.5px]">

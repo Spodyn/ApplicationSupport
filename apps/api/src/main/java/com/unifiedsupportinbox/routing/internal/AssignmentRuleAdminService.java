@@ -24,6 +24,7 @@ class AssignmentRuleAdminService {
 
     static final int MAX_RULES = 100;
     static final int MAX_PHRASE_LENGTH = 100;
+    static final int MAX_TOPIC_LENGTH = 60;
     private static final String ADMIN_AUTHORITY = "ROLE_ADMIN";
 
     private final AssignmentRuleRepository rules;
@@ -128,6 +129,15 @@ class AssignmentRuleAdminService {
         if (phrases.size() > 50 || phrases.stream().anyMatch(phrase -> phrase.length() > MAX_PHRASE_LENGTH)) {
             throw ApiProblemException.validationFailed("At most 50 phrases of up to " + MAX_PHRASE_LENGTH + " characters.");
         }
+        Set<String> seenTopics = new HashSet<>();
+        List<String> topics = (input.topics() == null ? List.<String>of() : input.topics()).stream()
+                .map(topic -> topic == null ? "" : topic.strip())
+                .filter(topic -> !topic.isEmpty())
+                .filter(topic -> seenTopics.add(topic.toLowerCase(Locale.ROOT)))
+                .toList();
+        if (topics.size() > 30 || topics.stream().anyMatch(topic -> topic.length() > MAX_TOPIC_LENGTH)) {
+            throw ApiProblemException.validationFailed("At most 30 topics of up to " + MAX_TOPIC_LENGTH + " characters.");
+        }
         if (rules.count("users", targets, "AND role IN ('USER', 'ADMIN')") != targets.size()) {
             throw ApiProblemException.validationFailed("Every person must be an existing user.");
         }
@@ -138,7 +148,7 @@ class AssignmentRuleAdminService {
             throw ApiProblemException.validationFailed("Every customer must exist.");
         }
         return new AssignmentRuleRepository.Input(name, input.enabled() == null || input.enabled(), channels, customers,
-                phrases, input.targetType(), targets);
+                phrases, topics, input.targetType(), targets);
     }
 
     private static List<UUID> distinct(List<UUID> values) {
@@ -155,6 +165,7 @@ class AssignmentRuleAdminService {
         metadata.put("channelCount", rule.channelIds().size());
         metadata.put("customerCount", rule.customerIds().size());
         metadata.put("phraseCount", rule.phrases().size());
+        metadata.put("topics", rule.topics());
         audit.append(AuditActors.type(actor), AuditActors.userId(actor), action, "ASSIGNMENT_RULE", rule.id(), null, metadata);
     }
 
@@ -166,15 +177,15 @@ class AssignmentRuleAdminService {
 
     private static RuleView view(AssignmentRule rule) {
         return new RuleView(rule.id(), rule.position(), rule.name(), rule.enabled(), rule.channelIds(), rule.customerIds(),
-                rule.phrases(), rule.targetType(), rule.targetUserIds(), rule.lastAssignedUserId(), rule.updatedAt(), rule.version());
+                rule.phrases(), rule.topics(), rule.targetType(), rule.targetUserIds(), rule.lastAssignedUserId(), rule.updatedAt(), rule.version());
     }
 
     record RuleInput(String name, Boolean enabled, List<UUID> channelIds, List<UUID> customerIds, List<String> phrases,
-            AssignmentRule.TargetType targetType, List<UUID> targetUserIds, Long version) {
+            List<String> topics, AssignmentRule.TargetType targetType, List<UUID> targetUserIds, Long version) {
     }
 
     record RuleView(UUID id, int position, String name, boolean enabled, List<UUID> channelIds, List<UUID> customerIds,
-            List<String> phrases, AssignmentRule.TargetType targetType, List<UUID> targetUserIds, UUID lastAssignedUserId,
+            List<String> phrases, List<String> topics, AssignmentRule.TargetType targetType, List<UUID> targetUserIds, UUID lastAssignedUserId,
             Instant updatedAt, long version) {
     }
 

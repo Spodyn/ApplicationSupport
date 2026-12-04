@@ -294,6 +294,13 @@ Deploy and verify the Teams routing compatibility image across every writer befo
 - The `usi.mail.worker.enabled` property (default `true`) controls the sender. Failed deliveries are retried 8 times with backoff and then kept as `FAILED` with an error code; no payload is retained. See [SYSTEM_MAIL.md](SYSTEM_MAIL.md).
 - Weekly report (DEC-WEEKLY-REPORT-001): `usi.mail.weekly-report.enabled` (default `true`) queues it on Monday from 08:00 in the business-hours time zone for rules that select "Raport tygodniowy"; the deduplication key `weekly-report:<ISO week>|<recipient>` keeps it to one e-mail per week across restarts and instances.
 
+## AI assistance and translation (DEC-AI-GEMINI-001, DEC-TRANSLATION-001)
+
+- Both are off until an administrator turns them on in Settings → AI i tłumaczenie, and each needs a key on the server: Gemini (`usi.ai.gemini-api-key`; locally `USI_GEMINI_API_KEY`) and Google Cloud Translation (`usi.ai.google-translate-api-key`; locally `USI_GOOGLE_TRANSLATE_API_KEY`). In staging and production the keys are files in the core secrets directory (`USI_CORE_SECRETS_DIRECTORY`), never environment variables. Restrict each key in Google Cloud to its one API.
+- `USI_GEMINI_MODEL` (default `gemini-flash-latest`) selects the Gemini model. `usi.ai.provider` (`gemini`, `fake`, `none`) and `usi.ai.translation-provider` (`google`, `fake`, `none`) select the implementation; tests use `fake`.
+- `usi.ai.worker.enabled` (default `true`) classifies new Cases every `usi.ai.worker.poll-interval` (20 s) in batches of five with `SKIP LOCKED` leases; failures retry with backoff and stop after five attempts (`case_ai_insights.last_error_code`). When the daily free limit is used up, the worker and the buttons pause until it renews.
+- Translation usage is kept per month in `translation_usage`; the administrator sets the monthly limit (1,000–100,000,000 characters, default 500,000).
+
 ## Web Push (DEC-WEB-PUSH-001)
 
 - Push stays off until all three values are set: the public key `USI_PUSH_VAPID_PUBLIC_KEY` (base64url, 65-byte uncompressed P-256 point), the contact `USI_PUSH_VAPID_SUBJECT` (`mailto:` or `https:`) and the private key (base64url, 32-byte scalar). Locally the private key may be `USI_PUSH_VAPID_PRIVATE_KEY`; in staging and production it is the file `usi.push.vapid-private-key` in the core secrets directory (`USI_CORE_SECRETS_DIRECTORY`, read through configtree), never an environment variable.

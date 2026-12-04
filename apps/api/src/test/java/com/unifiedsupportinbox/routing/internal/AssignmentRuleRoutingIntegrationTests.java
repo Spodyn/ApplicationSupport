@@ -136,7 +136,7 @@ class AssignmentRuleRoutingIntegrationTests {
         UUID disabledTarget = user("Disabled target", "USER");
         UUID awayPerson = user("Away person", "USER");
         UUID fallback = user("Fallback", "USER");
-        RuleInput disabled = new RuleInput("Wyłączona", false, List.of(), List.of(customerId), List.of(), AssignmentRule.TargetType.USER,
+        RuleInput disabled = new RuleInput("Wyłączona", false, List.of(), List.of(customerId), List.of(), List.of(), AssignmentRule.TargetType.USER,
                 List.of(disabledTarget), null);
         admin.create(adminAuth(), disabled);
         admin.create(adminAuth(), rule("Klient", "USER", List.of(awayPerson), List.of(), List.of(customerId), List.of()));
@@ -166,10 +166,10 @@ class AssignmentRuleRoutingIntegrationTests {
         assertThat(reordered.rules()).extracting(AssignmentRuleAdminService.RuleView::id).containsExactly(b.id(), a.id());
         assertThatThrownBy(() -> admin.reorder(adminAuth(), List.of(a.id()))).isInstanceOf(ApiProblemException.class);
 
-        var renamed = admin.update(adminAuth(), a.id(), new RuleInput("A2", true, List.of(), List.of(), List.of(),
+        var renamed = admin.update(adminAuth(), a.id(), new RuleInput("A2", true, List.of(), List.of(), List.of(), List.of(),
                 AssignmentRule.TargetType.USER, List.of(person), a.version() + 1));
         assertThat(renamed.name()).isEqualTo("A2");
-        assertThatThrownBy(() -> admin.update(adminAuth(), a.id(), new RuleInput("A3", true, List.of(), List.of(), List.of(),
+        assertThatThrownBy(() -> admin.update(adminAuth(), a.id(), new RuleInput("A3", true, List.of(), List.of(), List.of(), List.of(),
                 AssignmentRule.TargetType.USER, List.of(person), a.version()))).isInstanceOf(ApiProblemException.class);
 
         admin.delete(adminAuth(), b.id());
@@ -215,7 +215,7 @@ class AssignmentRuleRoutingIntegrationTests {
 
     private static RuleInput rule(String name, String type, List<UUID> targets, List<UUID> channels, List<UUID> customers,
             List<String> phrases) {
-        return new RuleInput(name, true, channels, customers, phrases, AssignmentRule.TargetType.valueOf(type), targets, null);
+        return new RuleInput(name, true, channels, customers, phrases, List.of(), AssignmentRule.TargetType.valueOf(type), targets, null);
     }
 
     private Authentication adminAuth() {

@@ -12,6 +12,7 @@ record AssignmentRule(
         List<UUID> channelIds,
         List<UUID> customerIds,
         List<String> phrases,
+        List<String> topics,
         TargetType targetType,
         List<UUID> targetUserIds,
         UUID lastAssignedUserId,

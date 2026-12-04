@@ -50,6 +50,51 @@ export type AdminUserPage = {
   "nextCursor": string | null
 }
 
+export type ApiAiControllerInsight = {
+  "caseId"?: string
+  "topic"?: string
+  "urgent": boolean
+}
+
+export type ApiAiControllerSuggestionInput = {
+  "draft"?: string
+}
+
+export type ApiAiControllerTextResult = {
+  "text"?: string
+}
+
+export type ApiAiSettingsServiceAdminView = {
+  "aiEnabled": boolean
+  "translationEnabled": boolean
+  "translationMonthlyLimit": number
+  "topics"?: Array<string>
+  "version": number
+  "aiConfigured": boolean
+  "aiProvider"?: string
+  "aiQuotaExhausted": boolean
+  "translationConfigured": boolean
+  "translationUsedThisMonth": number
+  "translationWarning": boolean
+}
+
+export type ApiAiSettingsServiceSettingsInput = {
+  "aiEnabled"?: boolean
+  "translationEnabled"?: boolean
+  "translationMonthlyLimit"?: number
+  "topics"?: Array<string>
+  "version"?: number
+}
+
+export type ApiAiSettingsServiceStatus = {
+  "aiAvailable": boolean
+  "aiQuotaExhausted": boolean
+  "translationAvailable": boolean
+  "translationLimitReached": boolean
+  "targetLanguage"?: string
+  "topics"?: Array<string>
+}
+
 export type ApiAnalyticsRecordsControllerDashboardFacts = {
   "records"?: Array<ApiAnalyticsRecordsControllerFact>
   "users"?: Array<ApiAnalyticsRecordsControllerUserOption>
@@ -121,6 +166,7 @@ export type ApiAssignmentRuleAdminServiceRuleInput = {
   "channelIds"?: Array<string>
   "customerIds"?: Array<string>
   "phrases"?: Array<string>
+  "topics"?: Array<string>
   "targetType"?: "USER" | "ROUND_ROBIN"
   "targetUserIds"?: Array<string>
   "version"?: number
@@ -134,6 +180,7 @@ export type ApiAssignmentRuleAdminServiceRuleView = {
   "channelIds"?: Array<string>
   "customerIds"?: Array<string>
   "phrases"?: Array<string>
+  "topics"?: Array<string>
   "targetType"?: "USER" | "ROUND_ROBIN"
   "targetUserIds"?: Array<string>
   "lastAssignedUserId"?: string
@@ -776,6 +823,33 @@ export type ApiTeamsConversationConfigurationServiceSetting = {
   "defaultMode": "THREAD_BASED" | "CHANNEL_BASED"
   "revision": number
   "channels": Array<ApiTeamsConversationConfigurationServiceChannelSetting>
+}
+
+export type ApiTranslationControllerOriginInput = {
+  "originalText"?: string
+  "targetLanguage"?: string
+}
+
+export type ApiTranslationControllerPreviewRequest = {
+  "text"?: string
+  "targetLanguage"?: string
+}
+
+export type ApiTranslationControllerPreviewResult = {
+  "text"?: string
+}
+
+export type ApiTranslationServiceCaseTranslations = {
+  "targetLanguage"?: string
+  "items"?: Array<ApiTranslationServiceItem>
+}
+
+export type ApiTranslationServiceItem = {
+  "messageId"?: string
+  "direction"?: string
+  "sourceLanguage"?: string
+  "targetLanguage"?: string
+  "text"?: string
 }
 
 export type ApiUserAdministrationControllerResetRequest = {

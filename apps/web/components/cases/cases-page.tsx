@@ -11,7 +11,7 @@ import { inboxWorkflowStatusLabels } from "@/lib/domain/inbox"
 import { useSlaClock } from "@/lib/domain/use-sla-clock"
 import { MAX_BULK_SELECTION } from "@/lib/services/bulk-selection"
 import type { InboxListQuery, InboxQuickView } from "@/lib/services/inbox"
-import { useSelectMatchingCases, useInboxPreferences, useInboxPlatformCounts, useCurrentUser, useInboxActivity, useInboxCase, useInboxCases, useInboxFilterOptions, useInboxMessages, useInboxWorkflow, useMarkAllResolvedRead, useMarkInboxCaseRead } from "@/lib/services/queries"
+import { useAiStatus, useCaseInsights, useSelectMatchingCases, useInboxPreferences, useInboxPlatformCounts, useCurrentUser, useInboxActivity, useInboxCase, useInboxCases, useInboxFilterOptions, useInboxMessages, useInboxWorkflow, useMarkAllResolvedRead, useMarkInboxCaseRead } from "@/lib/services/queries"
 import { cn } from "@/lib/utils"
 import { useShell } from "@/components/layout/shell-context"
 import { NotificationBell } from "@/components/layout/notification-bell"
@@ -180,6 +180,9 @@ function CaseWorkspace({
   const workflow = useInboxWorkflow(selectedId)
   const now = useSlaClock(Boolean(detailQuery.data?.sla.operational || records.some((record) => record.sla.operational)))
   const presentations = useMemo(() => records.map((record) => toPresentation(record, t, now)), [records, t, now])
+  const aiStatus = useAiStatus()
+  const insightsQuery = useCaseInsights(records.map((record) => record.id), Boolean(aiStatus.data?.aiAvailable))
+  const insights = useMemo(() => new Map((insightsQuery.data ?? []).map((insight) => [insight.caseId, insight])), [insightsQuery.data])
   const detail = detailQuery.data
   const listed = presentations.find((item) => item.id === selectedId)
   const detailIsCurrent = detail && (!listed || detailQuery.dataUpdatedAt >= casesQuery.dataUpdatedAt)
@@ -465,6 +468,7 @@ function CaseWorkspace({
                 item={item}
                 selected={item.id === selectedId}
                 currentUserId={currentUserId}
+                insight={insights.get(item.id)}
                 onSelect={(trigger) => selectCase(item, trigger)}
               /></div>
             ))
@@ -511,13 +515,13 @@ function CaseWorkspace({
               detailsToggleRef.current?.focus()
             }}><PanelRight className="size-4" aria-hidden="true" /></button>
           </div>
-          <CaseDetails item={selectedPresentation} record={detailQuery.data} activity={activity} items={activityItems} contactName={contactName} currentUserId={currentUserId} />
+          <CaseDetails item={selectedPresentation} record={detailQuery.data} activity={activity} items={activityItems} contactName={contactName} currentUserId={currentUserId} insight={selectedPresentation ? insights.get(selectedPresentation.id) : undefined} />
         </aside>
       </>) : (
         <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
           <SheetContent id="case-details" className="w-full max-w-[320px] gap-0 overflow-y-auto border-border bg-panel sm:max-w-[320px]" finalFocus={detailsToggleRef}>
             <SheetTitle className="px-4 pt-5 text-[15px] font-semibold">{t("Szczegóły sprawy")}</SheetTitle>
-            <CaseDetails item={selectedPresentation} record={detailQuery.data} activity={activity} items={activityItems} contactName={contactName} currentUserId={currentUserId} />
+            <CaseDetails item={selectedPresentation} record={detailQuery.data} activity={activity} items={activityItems} contactName={contactName} currentUserId={currentUserId} insight={selectedPresentation ? insights.get(selectedPresentation.id) : undefined} />
           </SheetContent>
         </Sheet>
       ))}

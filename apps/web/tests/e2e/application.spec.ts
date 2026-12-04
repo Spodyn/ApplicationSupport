@@ -2637,7 +2637,7 @@ test("Routing rules are added, reordered and skip people who set an absence (DEC
   await dialog.getByRole("button", { name: "Add rule" }).click()
   await expect(dialog).toBeHidden()
   expect(writes[0]).toEqual({ method: "POST", path: "/api/v1/admin/assignment-rules", body: { name: "Invoices", enabled: true, channelIds: [],
-    customerIds: [customer.id], phrases: ["invoice", "refund"], targetType: "USER", targetUserIds: [authenticatedSession.id] } })
+    customerIds: [customer.id], phrases: ["invoice", "refund"], topics: [], targetType: "USER", targetUserIds: [authenticatedSession.id] } })
   await expect(list.locator("[data-routing-rule='Invoices']")).toContainText("When: Acme Retail or „invoice” or „refund”")
 
   await page.getByRole("button", { name: "Move up: Invoices" }).click()
@@ -2655,5 +2655,96 @@ test("Routing rules are added, reordered and skip people who set an absence (DEC
   await away.getByRole("button", { name: "I'm back" }).click()
   await expect(away).toContainText("You are available to routing rules.")
   expect(writes[3].body).toEqual({})
+  expect(externalRequests).toEqual([])
+})
+
+test("AI summary, reply suggestion, urgency and on-click translation go through the server only (DEC-AI-GEMINI-001, DEC-TRANSLATION-001)", async ({ page }) => {
+  const { externalRequests, sends, supportMessages } = await preparePage(page, true, { english: true, incomingBody: "Hello, our invoice export stopped working this morning." })
+  const calls: Array<{ method: string; path: string; body: unknown }> = []
+  let quotaExhausted = false
+  let origin: { messageId: string; originalText: string; targetLanguage: string } | undefined
+  await page.route("**/api/v1/ai/status", (route) => route.fulfill({ json: { aiAvailable: true, aiQuotaExhausted: quotaExhausted,
+    translationAvailable: true, translationLimitReached: false, targetLanguage: "pl", topics: ["Awaria", "Inne"] } }))
+  await page.route("**/api/v1/cases/ai-insights**", (route) => route.fulfill({ json: [{ caseId, topic: "Awaria", urgent: true }] }))
+  await page.route(`**/api/v1/cases/${caseId}/translations`, (route) => route.fulfill({ json: { targetLanguage: "pl", items: [
+    { messageId: inboundMessageId, direction: "INBOUND", sourceLanguage: "en" },
+    ...(origin ? [{ messageId: origin.messageId, direction: "OUTBOUND", targetLanguage: origin.targetLanguage, text: origin.originalText }] : []),
+  ] } }))
+  await page.route((url) => /^\/api\/v1\/(cases|messages|translations)\/.*\/?(ai\/summary|ai\/reply-suggestion|translation|translation-origin|preview)$/.test(url.pathname), async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    calls.push({ method: request.method(), path, body: request.postDataJSON() })
+    if (path.endsWith("/ai/summary")) {
+      if (calls.filter((call) => call.path.endsWith("/ai/summary")).length > 1) {
+        quotaExhausted = true
+        return route.fulfill({ status: 429, contentType: "application/problem+json",
+          json: { code: "RATE_LIMITED", title: "Too many requests", status: 429, detail: "AI limit reached.", correlationId: "e2e-ai" } })
+      }
+      return route.fulfill({ json: { text: "Klient zgłasza, że eksport faktur przestał działać rano." } })
+    }
+    if (path.endsWith("/ai/reply-suggestion")) return route.fulfill({ json: { text: "Thank you, we are checking the invoice export now." } })
+    if (path.endsWith("/translation-origin")) {
+      origin = { messageId: path.split("/")[4], ...request.postDataJSON() }
+      return route.fulfill({ status: 204 })
+    }
+    if (path.endsWith("/translation")) return route.fulfill({ json: { messageId: inboundMessageId, direction: "INBOUND", sourceLanguage: "en",
+      targetLanguage: "pl", text: "Dzień dobry, nasz eksport faktur przestał dziś rano działać." } })
+    return route.fulfill({ json: { text: "Thank you, we are already checking the invoice export." } })
+  })
+
+  await page.goto(`/cases?caseId=${caseId}`)
+  const card = page.locator(`button[data-case-id="${caseId}"]`)
+  await expect(card.locator("[data-case-urgent]")).toHaveText("Urgent")
+  await expect(card.locator("[data-case-topic]")).toHaveText("Awaria")
+
+  const incoming = page.locator(`[data-message-id="${inboundMessageId}"]`)
+  await expect(incoming.locator("[data-message-language='en']")).toContainText("English")
+  await incoming.getByRole("button", { name: "Translate" }).click()
+  await expect(incoming.locator("[data-message-translation]")).toContainText("nasz eksport faktur przestał dziś rano działać")
+  await expect(incoming.getByRole("button", { name: "Translate" })).toHaveCount(0)
+
+  await page.getByRole("button", { name: "Summarize" }).click()
+  await expect(page.locator("[data-ai-summary]")).toContainText("eksport faktur przestał działać")
+  await page.getByRole("button", { name: "Close summary" }).click()
+  await expect(page.locator("[data-ai-summary]")).toHaveCount(0)
+
+  await page.locator("[data-case-action-region]").getByRole("button", { name: "Claim", exact: true }).click()
+  const reply = page.getByRole("textbox", { name: "Reply text" })
+  await expect(reply).toBeEnabled()
+  await reply.fill("Sprawdzamy")
+  await page.getByRole("button", { name: "Suggest a reply" }).click()
+  await expect(reply).toHaveValue("Thank you, we are checking the invoice export now.")
+
+  await reply.fill("Dziękujemy, sprawdzamy eksport faktur.")
+  await page.getByRole("button", { name: "Send in: English" }).click()
+  const dialog = page.getByRole("dialog", { name: "Send in: English" })
+  const translated = dialog.locator("[data-translated-text]")
+  await expect(translated).toHaveValue("Thank you, we are already checking the invoice export.")
+  await translated.fill("Thank you, we are checking the invoice export right now.")
+  await dialog.getByRole("button", { name: "Send translation" }).click()
+  await expect(dialog).toBeHidden()
+  expect(sends).toEqual(["Thank you, we are checking the invoice export right now."])
+  await expect(reply).toHaveValue("")
+  const sentId = supportMessages.at(-1)!.id
+  await expect.poll(() => origin).toEqual({ messageId: sentId, originalText: "Dziękujemy, sprawdzamy eksport faktur.", targetLanguage: "en" })
+  const sent = page.locator(`[data-message-id="${sentId}"]`)
+  await sent.locator("[data-translation-origin] summary").click()
+  await expect(sent.locator("[data-translation-origin]")).toContainText("Dziękujemy, sprawdzamy eksport faktur.")
+
+  await page.getByRole("button", { name: "Summarize" }).click()
+  await expect(page.locator("[data-ai-summary]")).toContainText("AI limit for today used up")
+  await expect(page.locator("[data-ai-quota]")).toHaveText("AI limit for today used up")
+  await expect(page.getByRole("button", { name: "Summarize" })).toBeDisabled()
+
+  expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
+    `POST /api/v1/messages/${inboundMessageId}/translation`,
+    `POST /api/v1/cases/${caseId}/ai/summary`,
+    `POST /api/v1/cases/${caseId}/ai/reply-suggestion`,
+    "POST /api/v1/translations/preview",
+    `POST /api/v1/messages/${sentId}/translation-origin`,
+    `POST /api/v1/cases/${caseId}/ai/summary`,
+  ])
+  expect(calls[2].body).toEqual({ draft: "Sprawdzamy" })
+  expect(calls[3].body).toEqual({ text: "Dziękujemy, sprawdzamy eksport faktur.", targetLanguage: "en" })
   expect(externalRequests).toEqual([])
 })

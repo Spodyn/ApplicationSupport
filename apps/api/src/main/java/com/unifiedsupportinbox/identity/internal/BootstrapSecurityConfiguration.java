@@ -176,6 +176,13 @@ class BootstrapSecurityConfiguration {
                         .requestMatchers(HttpMethod.POST,"/api/v1/messages/*/mutations", "/api/v1/messages/*/mutations/*/retry").authenticated()
                         // DEC-SAVED-REPLIES-001: personal replies for everyone; the service restricts TEAM writes to ADMIN.
                         .requestMatchers("/api/v1/saved-replies", "/api/v1/saved-replies/**").authenticated()
+                        // DEC-AI-GEMINI-001 / DEC-TRANSLATION-001: settings for administrators, on-click help for everyone.
+                        .requestMatchers("/api/v1/admin/ai/settings").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/ai/status", "/api/v1/cases/ai-insights",
+                                "/api/v1/cases/*/translations").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/cases/*/ai/summary", "/api/v1/cases/*/ai/reply-suggestion",
+                                "/api/v1/messages/*/translation", "/api/v1/messages/*/translation-origin",
+                                "/api/v1/translations/preview").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/customers/*/note").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/v1/customers/*/note").authenticated()
                         .anyRequest().denyAll())

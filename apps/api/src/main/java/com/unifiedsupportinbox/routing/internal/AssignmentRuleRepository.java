@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 class AssignmentRuleRepository {
 
     private static final String COLUMNS = """
-            id, position, name, enabled, channel_ids, customer_ids, phrases, target_type, target_user_ids,
+            id, position, name, enabled, channel_ids, customer_ids, phrases, topics, target_type, target_user_ids,
             last_assigned_user_id, updated_at, version
             """;
 
@@ -51,26 +51,26 @@ class AssignmentRuleRepository {
 
     AssignmentRule insert(Input input) {
         return jdbc.queryForObject("""
-                INSERT INTO assignment_rules (position, name, enabled, channel_ids, customer_ids, phrases, target_type, target_user_ids)
-                VALUES ((SELECT COALESCE(max(position) + 1, 0) FROM assignment_rules), ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO assignment_rules (position, name, enabled, channel_ids, customer_ids, phrases, topics, target_type, target_user_ids)
+                VALUES ((SELECT COALESCE(max(position) + 1, 0) FROM assignment_rules), ?, ?, ?, ?, ?, ?, ?, ?)
                 RETURNING
                 """ + COLUMNS, this::map, input.name(), input.enabled(), uuids(input.channelIds()),
-                uuids(input.customerIds()), input.phrases().toArray(String[]::new), input.targetType().name(),
-                uuids(input.targetUserIds()));
+                uuids(input.customerIds()), input.phrases().toArray(String[]::new), input.topics().toArray(String[]::new),
+                input.targetType().name(), uuids(input.targetUserIds()));
     }
 
     Optional<AssignmentRule> update(UUID id, long version, Input input) {
         return jdbc.query("""
                 UPDATE assignment_rules
-                SET name = ?, enabled = ?, channel_ids = ?, customer_ids = ?, phrases = ?, target_type = ?,
+                SET name = ?, enabled = ?, channel_ids = ?, customer_ids = ?, phrases = ?, topics = ?, target_type = ?,
                     target_user_ids = ?,
                     last_assigned_user_id = CASE WHEN last_assigned_user_id = ANY (?) THEN last_assigned_user_id END,
                     updated_at = now(), version = version + 1
                 WHERE id = ? AND version = ?
                 RETURNING
                 """ + COLUMNS, this::map, input.name(), input.enabled(), uuids(input.channelIds()),
-                uuids(input.customerIds()), input.phrases().toArray(String[]::new), input.targetType().name(),
-                uuids(input.targetUserIds()), uuids(input.targetUserIds()), id, version).stream().findFirst();
+                uuids(input.customerIds()), input.phrases().toArray(String[]::new), input.topics().toArray(String[]::new),
+                input.targetType().name(), uuids(input.targetUserIds()), uuids(input.targetUserIds()), id, version).stream().findFirst();
     }
 
     boolean delete(UUID id) {
@@ -110,6 +110,7 @@ class AssignmentRuleRepository {
                 uuidList(rs.getArray("channel_ids")),
                 uuidList(rs.getArray("customer_ids")),
                 textList(rs.getArray("phrases")),
+                textList(rs.getArray("topics")),
                 AssignmentRule.TargetType.valueOf(rs.getString("target_type")),
                 uuidList(rs.getArray("target_user_ids")),
                 rs.getObject("last_assigned_user_id", UUID.class),
@@ -127,7 +128,7 @@ class AssignmentRuleRepository {
         return Arrays.stream((Object[]) array.getArray()).map(String::valueOf).toList();
     }
 
-    record Input(String name, boolean enabled, List<UUID> channelIds, List<UUID> customerIds, List<String> phrases,
+    record Input(String name, boolean enabled, List<UUID> channelIds, List<UUID> customerIds, List<String> phrases, List<String> topics,
             AssignmentRule.TargetType targetType, List<UUID> targetUserIds) {
     }
 }

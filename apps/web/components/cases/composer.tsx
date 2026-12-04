@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type Ref } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react"
 import { File as FileIcon, MessageSquareText, Paperclip, Send, TriangleAlert, X } from "lucide-react"
 import type { Channel } from "@/lib/domain/shared"
 import {
@@ -31,7 +31,7 @@ function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
 
 export function Composer({
   noteMode, draft, noteDraft, files, canReply, canNote, submitting, hasContent, error, replyTarget,
-  onModeChange, onDraftChange, onNoteChange, onAddFiles, onRemoveFile, onSend, inputRef, savedReplies, sendShortcut = "enter",
+  onModeChange, onDraftChange, onNoteChange, onAddFiles, onRemoveFile, onSend, inputRef, savedReplies, sendShortcut = "enter", assist, assistError,
 }: {
   noteMode: boolean
   draft: string
@@ -56,6 +56,9 @@ export function Composer({
   savedReplies?: ComposerSavedReplies
   /** Personal preference from Preferencje skrzynki. */
   sendShortcut?: SendShortcut
+  /** AI and translation actions (DEC-AI-GEMINI-001 / DEC-TRANSLATION-001), shown next to the templates. */
+  assist?: ReactNode
+  assistError?: string
 }) {
   const t = useT()
   const composing = useRef(false)
@@ -231,6 +234,7 @@ export function Composer({
               <MessageSquareText aria-hidden="true" className="size-[15px]" /> {t("Szablony")}
             </button>
           )}
+          {assist}
           <p id="composer-help" className="hidden min-w-0 truncate text-[11.5px] text-muted-foreground min-[420px]:block">{sendShortcut === "ctrl_enter"
             ? t(noteMode ? "Ctrl+Enter zapisuje · Enter dodaje nowy wiersz" : "Ctrl+Enter wysyła · Enter dodaje nowy wiersz")
             : t(noteMode ? "Enter zapisuje · Shift+Enter dodaje nowy wiersz" : savedReplies ? "Enter wysyła · Shift+Enter nowy wiersz · / szablony" : "Enter wysyła · Shift+Enter dodaje nowy wiersz")}</p>
@@ -243,6 +247,7 @@ export function Composer({
       </div>
       </div>
       {error && <p role="alert" className="mt-2 text-[13px] text-destructive">{userError(error)}</p>}
+      {assistError && <p role="alert" data-ai-error className="mt-2 text-[13px] text-destructive">{assistError}</p>}
     </div>
   )
 }

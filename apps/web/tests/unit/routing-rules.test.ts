@@ -29,7 +29,7 @@ describe("routing rules (DEC-ROUTING-RULES-001)", () => {
   })
 
   it("validates the name, the people and the phrase length before saving", () => {
-    const base = { name: "Faktury", enabled: true, channelIds: [], customerIds: [], phrases: [], targetType: "user" as const, targetUserIds: ["a"] }
+    const base = { name: "Faktury", enabled: true, channelIds: [], customerIds: [], phrases: [], topics: [], targetType: "user" as const, targetUserIds: ["a"] }
     expect(validateRule(base)).toBeUndefined()
     expect(validateRule({ ...base, name: "  " })).toBe("Podaj nazwę reguły.")
     expect(validateRule({ ...base, targetUserIds: [] })).toBe("Wybierz co najmniej jedną osobę.")
@@ -50,7 +50,7 @@ describe("routing rules (DEC-ROUTING-RULES-001)", () => {
       rules: [{ id: "r1", position: 0, name: "RR", enabled: true, targetType: "ROUND_ROBIN", targetUserIds: ["a"], version: 2 }, { position: 1, enabled: true, version: 0 }],
       people: [{ id: "a", displayName: "Anna", assignable: true }, { assignable: true }],
     })).toEqual({
-      rules: [{ id: "r1", position: 0, name: "RR", enabled: true, channelIds: [], customerIds: [], phrases: [], targetType: "round_robin", targetUserIds: ["a"], lastAssignedUserId: undefined, version: 2 }],
+      rules: [{ id: "r1", position: 0, name: "RR", enabled: true, channelIds: [], customerIds: [], phrases: [], topics: [], targetType: "round_robin", targetUserIds: ["a"], lastAssignedUserId: undefined, version: 2 }],
       people: [{ id: "a", displayName: "Anna", assignable: true, awayUntil: undefined }],
     })
     const calls: Array<{ method: string; path: string; body?: unknown }> = []
@@ -62,13 +62,13 @@ describe("routing rules (DEC-ROUTING-RULES-001)", () => {
         return { id: "r1", position: 0, name: "Faktury", enabled: true, targetType: "USER", targetUserIds: ["a"], version: 0 } as T
       },
     } as never)
-    await repository.create({ name: " Faktury ", enabled: true, channelIds: ["c"], customerIds: [], phrases: ["faktura"], targetType: "user", targetUserIds: ["a"] })
+    await repository.create({ name: " Faktury ", enabled: true, channelIds: ["c"], customerIds: [], phrases: ["faktura"], topics: ["Awaria"], targetType: "user", targetUserIds: ["a"] })
     await repository.reorder(["r2", "r1"])
     expect(await repository.getAway()).toBeNull()
     expect(await repository.setAway("2026-12-07T08:00:00.000Z")).toBe("2026-12-07T08:00:00.000Z")
     expect(await repository.setAway(undefined)).toBeNull()
     expect(calls).toEqual([
-      { method: "POST", path: "/api/v1/admin/assignment-rules", body: { name: "Faktury", enabled: true, channelIds: ["c"], customerIds: [], phrases: ["faktura"], targetType: "USER", targetUserIds: ["a"], version: undefined } },
+      { method: "POST", path: "/api/v1/admin/assignment-rules", body: { name: "Faktury", enabled: true, channelIds: ["c"], customerIds: [], phrases: ["faktura"], topics: ["Awaria"], targetType: "USER", targetUserIds: ["a"], version: undefined } },
       { method: "PUT", path: "/api/v1/admin/assignment-rules/order", body: { ruleIds: ["r2", "r1"] } },
       { method: "GET", path: "/api/v1/users/me/away", body: undefined },
       { method: "PUT", path: "/api/v1/users/me/away", body: { awayUntil: "2026-12-07T08:00:00.000Z" } },

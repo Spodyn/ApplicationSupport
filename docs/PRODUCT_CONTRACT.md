@@ -8,7 +8,7 @@ This document is normative. Words such as **must**, **must not**, **only**, **al
 ## 1. V1 scope and tenancy
 
 1. V1 supports **Slack, Microsoft Teams and Telegram**.
-2. AI features are outside v1. The e-mail support channel is owner-approved under DEC-EMAIL-CHANNEL-001 (see the section below). Outgoing system e-mail (account and notification messages) is owner-approved under DEC-SYSTEM-MAIL-001 and is not a support channel.
+2. AI assistance and translation are optional, off by default and owner-approved under DEC-AI-GEMINI-001 and DEC-TRANSLATION-001 (see the section below); no other AI functionality is in v1. The e-mail support channel is owner-approved under DEC-EMAIL-CHANNEL-001 (see the section below). Outgoing system e-mail (account and notification messages) is owner-approved under DEC-SYSTEM-MAIL-001 and is not a support channel.
 3. Every customer has a separate deployment, PostgreSQL database, object storage, secrets and configuration.
 4. Runtime tables do not use a `tenant_id` in v1 and the application exposes no cross-tenant API or tenant selector.
 5. The codebase must remain shared: no customer-specific code forks.
@@ -428,7 +428,7 @@ DEC-ROUTING-RULES-001 lets administrators give new Cases an owner automatically 
 - **Effect:** the backend applies the first rule with an available person when intake creates the Case, using the same semantics as the administrative assignment (owner set, NEW to VERIFICATION, SLA claim recorded). The change is audited as a SYSTEM action with the rule id. With no matching rule the Case stays NEW for the team to claim.
 - **Away:** every user can set a personal "away until" (up to a year ahead) in Preferencje skrzynki and clear it with "Jestem z powrotem". It only affects routing; Cases already assigned stay with their owner.
 
-Rules never set any other status, never re-route follow-up messages and do not change roles or permissions. Creating, editing, reordering and deleting rules is limited to administrators and audited. A condition on the AI Case topic is added only together with the AI feature.
+Rules never set any other status, never re-route follow-up messages and do not change roles or permissions. Creating, editing, reordering and deleting rules is limited to administrators and audited. A rule may also list AI Case topics (DEC-AI-GEMINI-001): that condition is checked when background classification has chosen a topic, a few seconds after intake, and only if the Case is still NEW and unowned.
 
 ## Owner-approved Web Push and weekly report (2026-12-04)
 
@@ -446,3 +446,22 @@ DEC-WEEKLY-REPORT-001 adds a weekly summary to system e-mail:
 - **Content:** new, resolved and currently open Cases; median first response; first-response SLA met (met/due); the five busiest channels; the five oldest open Cases with customer and age. Figures, names and Case references only — never conversation text.
 
 Neither feature changes workflow statuses, roles, permissions or SLA calculation.
+
+## Owner-approved AI assistance and translation (2026-12-04)
+
+DEC-AI-GEMINI-001 adds optional AI assistance:
+
+- **Off by default.** An administrator turns it on in Settings → AI i tłumaczenie. It works only when the server has a provider key; without one the settings say so and the conversation shows no AI controls. The default provider is the free Gemini tier; the provider sits behind one server interface and CI uses a deterministic fake.
+- **Summary:** "Podsumuj" in the conversation header shows a short summary above the messages until it is closed.
+- **Reply suggestion:** "Zaproponuj odpowiedź" next to the templates fills the reply draft (taking what the agent already wrote into account). The agent edits and sends it; AI never sends anything.
+- **Topic and urgency:** new Cases are classified in the background into one topic from the administrator's list (up to 30) and an urgency flag. The list and Case details show "Pilne" and the topic. Routing rules may match a topic.
+- **Data sent:** the conversation text with the labels Customer/Team only — no names, internal notes or attachments — bounded to 60 messages and 15,000 characters.
+- **Daily limit:** when the provider's free daily limit is used up, the UI shows "Limit AI na dziś wyczerpany" and the AI buttons stay inactive until it renews; classification resumes afterwards.
+
+DEC-TRANSLATION-001 adds optional translation (Google Cloud Translation):
+
+- **On click only:** the language of customer messages is detected locally; a message in another language than the organisation's shows e.g. "angielski · Przetłumacz", and the translation appears under the original after the click. Translations are stored and reused.
+- **Reply in the customer's language:** "Wyślij po …" translates the draft for review, lets the agent edit the translation, sends only the translated text and keeps the agent's original next to the sent message ("pokaż oryginał").
+- **Monthly limit:** characters sent to the provider are counted per calendar month against an administrator-set limit (default 500,000). The settings show usage, warn at 80% and translation is blocked when the limit is reached.
+
+Neither feature changes workflow statuses, roles, permissions or SLA calculation; the settings are ADMIN-only and audited.

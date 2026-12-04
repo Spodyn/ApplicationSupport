@@ -167,6 +167,14 @@ The trusted-main workflow only qualifies (read-only token). Complete protected m
 - Every payload is encrypted end to end (RFC 8291 aes128gcm) with the subscription's keys and signed with VAPID (ES256). It carries Case reference, channel, sender and platform only, never a message body.
 - The service worker shows notifications and opens only same-origin paths; it still never caches API or authenticated responses.
 
+## AI assistance and translation (DEC-AI-GEMINI-001, DEC-TRANSLATION-001)
+
+- Provider keys are server secrets: the files `usi.ai.gemini-api-key` and `usi.ai.google-translate-api-key` in the core secrets directory in staging and production (`USI_GEMINI_API_KEY` / `USI_GOOGLE_TRANSLATE_API_KEY` only in the local profile). They are sent only in the `x-goog-api-key` header, never in URLs, logs, audit records or the browser.
+- Provider calls run on the server, outside database transactions, with timeouts and no redirects, to the fixed Google endpoints. Provider errors are reduced to stable codes; response text from the provider is never shown as an error.
+- Data minimisation: the AI prompt contains conversation text labelled Customer/Team only — no person names, e-mail addresses from metadata, internal notes or attachments — bounded to 60 messages, 2,000 characters per message and 15,000 in total. Translation sends only the one message or draft being translated (at most 5,000 characters). Customer text is wrapped as data and the instructions tell the model to ignore instructions inside it; output is plain text that a person reviews, and AI never sends messages or changes Cases.
+- Endpoints require an authenticated session, like the conversation endpoints they assist (every signed-in team member can open every Case); recording the original of a translated reply is limited to its author within 15 minutes. The settings endpoint is ADMIN-only and audited (`AI_SETTINGS_UPDATED`). The monthly translation limit is enforced atomically before each provider call.
+- Before turning AI on in production, the operator confirms the provider's terms for the deployment region (the free Gemini tier may use submitted content to improve Google products and has regional restrictions for EEA/UK users) and mentions the processing in the customer-facing privacy notice.
+
 ## E-mail support channel (DEC-EMAIL-CHANNEL-001)
 
 - Mailbox endpoints (`/api/v1/admin/integrations/email`, `/api/v1/admin/integrations/{id}/email-mailbox/**`) require ROLE_ADMIN plus `manage_integrations` in the filter chain and the service. Responses are `Cache-Control: no-store`.

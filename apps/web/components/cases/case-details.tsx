@@ -2,6 +2,7 @@
 
 import { ChevronDown, Clock3, TriangleAlert } from "lucide-react"
 import type { InboxActivity, InboxCase } from "@/lib/domain/inbox"
+import type { CaseInsight } from "@/lib/domain/ai"
 import type { useInboxActivity } from "@/lib/services/queries"
 import { useT } from "@/lib/i18n/provider"
 import { formatDuration } from "@/lib/format"
@@ -9,7 +10,7 @@ import { InitialsAvatar } from "@/components/design-system/initials-avatar"
 import { compactTimeLabel, longDateTimeLabel, timeLabel, type CasePresentation } from "./case-presentation"
 import { CustomerContext } from "./customer-context"
 
-export function CaseDetails({ item, record, activity, items, contactName, currentUserId }: {
+export function CaseDetails({ item, record, activity, items, contactName, currentUserId, insight }: {
   item: CasePresentation
   record?: InboxCase
   activity: ReturnType<typeof useInboxActivity>
@@ -17,6 +18,8 @@ export function CaseDetails({ item, record, activity, items, contactName, curren
   /** Latest customer participant seen in the loaded conversation. */
   contactName?: string
   currentUserId?: string
+  /** DEC-AI-GEMINI-001: topic and urgency chosen by background classification. */
+  insight?: CaseInsight
 }) {
   const t = useT()
   const owner = record ? record.owner?.fullName : item.unassigned ? undefined : item.owner
@@ -43,6 +46,13 @@ export function CaseDetails({ item, record, activity, items, contactName, curren
         {record && <div className="usi-row">
           <dt>{t("Utworzono")}</dt>
           <dd><time dateTime={record.createdAt} title={timeLabel(record.createdAt)}>{longDateTimeLabel(record.createdAt)}</time></dd>
+        </div>}
+        {insight && <div className="usi-row" data-case-detail-insight>
+          <dt>{t("Temat (AI)")}</dt>
+          <dd className="flex flex-wrap items-center justify-end gap-1.5">
+            {insight.urgent && <span className="usi-chip usi-c-br h-[18px] text-[10.5px]">{t("Pilne")}</span>}
+            <span>{insight.topic ?? "—"}</span>
+          </dd>
         </div>}
         <div className="usi-row">
           <dt>{t("Właściciel")}</dt>
