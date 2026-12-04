@@ -1,6 +1,8 @@
 import type { ApiEmailMailboxServiceMailboxInput, ApiEmailMailboxServiceMailboxView, ApiTransport } from "@usi/api-client/generated"
 import { createApiClient } from "@usi/api-client/generated"
-import type { EmailMailbox, EmailMailboxInput, EmailSecurity } from "@/lib/domain/email-mailbox"
+import { emailMailboxPresets, type EmailMailbox, type EmailMailboxInput, type EmailProviderDetection, type EmailSecurity } from "@/lib/domain/email-mailbox"
+
+const detections: EmailProviderDetection[] = [...emailMailboxPresets.map((preset) => preset.id), "microsoft"]
 import type { EmailMailboxRepository } from "../email-mailbox"
 import { browserApiTransport } from "./http-transport"
 
@@ -65,6 +67,10 @@ export function createEmailMailboxRepository(transport: ApiTransport): EmailMail
     async test(integrationId) {
       const result = await client.apiEmailMailboxControllerTest({ integrationId })
       return { imapOk: result.imapOk, smtpOk: result.smtpOk, errorCode: result.errorCode ?? undefined }
+    },
+    async detectProvider(address) {
+      const result = await client.apiEmailProviderDetectorDetect({ address })
+      return detections.includes(result.preset as EmailProviderDetection) ? result.preset as EmailProviderDetection : "custom"
     },
   }
 }

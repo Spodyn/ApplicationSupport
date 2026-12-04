@@ -24,15 +24,48 @@ public class ConfiguredProviderSecretResolver {
             "[A-Za-z0-9][A-Za-z0-9._-]{0,127}");
 
     private final UsiConfigurationProperties configuration;
+    private final InstalledProviderSecrets installed;
+    private final org.springframework.core.env.Environment environment;
 
     public ConfiguredProviderSecretResolver(UsiConfigurationProperties configuration) {
+        this(configuration, null, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public ConfiguredProviderSecretResolver(UsiConfigurationProperties configuration,
+            InstalledProviderSecrets installed, org.springframework.core.env.Environment environment) {
         this.configuration = configuration;
+        this.installed = installed;
+        this.environment = environment;
     }
 
     public Optional<byte[]> resolve(String secretRef, String key) {
         if (!safeReference(secretRef) || !safeKey(key)) {
             return Optional.empty();
         }
+        if (InstalledProviderSecrets.installed(secretRef)) {
+            return resolveInstalled(secretRef, key);
+        }
+        return resolveFile(secretRef, key);
+    }
+
+    /**
+     * A reference created by a provider install flow ({@code installed/<provider>/<workspace>}) holds only what
+     * that flow issued, such as the workspace bot token. App-level values shared by every workspace (for example
+     * the Slack signing secret) still come from the provider's default secret reference.
+     */
+    private Optional<byte[]> resolveInstalled(String secretRef, String key) {
+        if (installed == null) return Optional.empty();
+        Optional<byte[]> value = installed.reveal(secretRef, key);
+        if (value.isPresent() || environment == null) return value;
+        String[] parts = secretRef.split("/");
+        if (parts.length < 3) return Optional.empty();
+        String fallback = environment.getProperty("usi.providers." + parts[1] + ".default-secret-ref");
+        if (fallback == null || InstalledProviderSecrets.installed(fallback) || !safeReference(fallback)) return Optional.empty();
+        return resolveFile(fallback, key);
+    }
+
+    private Optional<byte[]> resolveFile(String secretRef, String key) {
 
         UsiConfigurationProperties.IntegrationSecrets secrets = configuration.integrationSecrets();
         if (secrets.backend() == UsiConfigurationProperties.SecretBackend.IN_MEMORY) {

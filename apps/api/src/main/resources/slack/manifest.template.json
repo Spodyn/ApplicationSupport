@@ -1,0 +1,25 @@
+{
+  "display_information": {
+    "name": "Application Support",
+    "description": "Odpowiadaj klientom z jednej skrzynki zespołu wsparcia.",
+    "background_color": "#111827"
+  },
+  "features": {
+    "bot_user": { "display_name": "Application Support", "always_online": true }
+  },
+  "oauth_config": {
+    "redirect_urls": ["__OAUTH_REDIRECT__"],
+    "scopes": {
+      "bot": ["channels:read", "channels:history", "groups:read", "groups:history", "chat:write", "files:write", "files:read", "users:read"]
+    }
+  },
+  "settings": {
+    "event_subscriptions": {
+      "request_url": "__EVENTS_URL__",
+      "bot_events": ["message.channels", "message.groups"]
+    },
+    "org_deploy_enabled": false,
+    "socket_mode_enabled": false,
+    "token_rotation_enabled": false
+  }
+}

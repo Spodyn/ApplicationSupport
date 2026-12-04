@@ -262,3 +262,7 @@ Message mutations reuse authenticated REST, the transactional outbox, Rabbit wor
 ## Teams conversation modes — owner request 2026-11-29
 
 Teams mode resolution lives behind the channel domain boundary. Intake/reopen use integration SHARE and channel UPDATE locks; mode administration uses integration UPDATE and locks all affected inherited channels before changing the default. V60 adds a nullable Case routing snapshot and an active channel-mode unique index. Outbound reads that snapshot and preserves actual Connector mutation receipts. Roll out the compatibility writer before exposing mode controls; never enable channel mode with pre-compatibility writers still running. See [the mode and rollout contract](TEAMS_CONVERSATION_MODES.md).
+
+## Saved replies module (DEC-SAVED-REPLIES-001)
+
+`replies` is a Spring Modulith module with its own `saved_replies` table. It reads the active business-hours schedule through the `sla` module's published catalog and writes team-reply changes to the audit store. It does not send messages: the composer inserts text into the ordinary reply path, which sends `MARKDOWN` only for a formatted reply to Slack or Teams and `PLAIN_TEXT` otherwise.

@@ -5,6 +5,8 @@ import type { InboxSendInput } from "@/lib/services/inbox"
 
 type Draft = {
   body: string; note: string; files: File[]; noteMode: boolean; replyToMessageId?: string
+  /** Set when a formatted saved reply was inserted for a platform that renders markdown. */
+  markdown?: boolean
   submission?: InboxSendInput; noteKey?: string; sending: boolean
 }
 const empty: Draft = { body: "", note: "", files: [], noteMode: false, sending: false }

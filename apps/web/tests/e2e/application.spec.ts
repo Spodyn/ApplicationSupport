@@ -1260,11 +1260,16 @@ test("Teams onboarding saves team and customer with automatic discovery on, whil
   })
   await page.goto("/settings")
   await page.getByRole("tab",{name:"Integracje",exact:true}).click()
+  // Discovery, callback and resync details live under the card's "Zaawansowane" section (P2 #32).
+  await page.locator('[data-integration="slack"]').getByText("Zaawansowane",{exact:true}).click()
   await expect(page.getByRole("textbox",{name:"Adres odbioru"})).toHaveValue("https://instance.example.test/slack/events")
   await expect(page.getByText("Zaproś bota do kanału w Slacku")).toBeVisible()
   await page.getByRole("switch",{name:"Automatycznie wykrywaj kanały",exact:true}).click()
   await expect.poll(()=>writes.some(w=>w.method==="PUT" && (w.body as {automaticDiscovery:boolean}).automaticDiscovery===false)).toBe(true)
-  await page.getByRole("button",{name:"Dodaj Teams",exact:true}).click()
+  // One "Dodaj kanał komunikacji" entry point with a provider choice (P2 #34, connection wizard).
+  await page.getByRole("button",{name:"Dodaj kanał komunikacji",exact:true}).click()
+  await page.getByRole("dialog",{name:"Dodaj kanał komunikacji"}).getByRole("button",{name:/^Microsoft Teams/}).click()
+  await page.getByRole("button",{name:"Dalej: wybierz zespół i klienta",exact:true}).click()
   const dialog=page.getByRole("dialog",{name:"Dodaj Teams",exact:true})
   await expect(dialog.getByRole("switch",{name:"Automatycznie wykrywaj kanały",exact:true})).toBeChecked()
   await dialog.getByRole("textbox",{name:"Nazwa połączenia",exact:true}).fill("Staging Teams")
@@ -1816,7 +1821,7 @@ test("Settings używa realnego common API do testowania i zmiany statusu integra
 
   await page.goto("/settings")
   await page.getByRole("tab", { name: "Integracje" }).click()
-  await expect(page.getByText("Konfiguracja chroniona")).toBeVisible()
+  await expect(page.getByText("Konfiguracja chroniona")).toHaveCount(0)
 
   await expect(page.getByText("Acme Workspace").first()).toBeVisible()
   await expect(page.getByText("sandbox-secret-must-not-be-rendered")).toHaveCount(0)

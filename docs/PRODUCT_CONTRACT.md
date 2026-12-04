@@ -380,3 +380,15 @@ Owner-approved corrections from the QA feedback round. They add no role, permiss
 - **Attachments:** the common attachment limits apply. Files are quarantined and served or forwarded only after a `CLEAN` scan.
 
 Workflow, the six statuses, roles, permissions and SLA definitions are unchanged. See [EMAIL_CHANNEL.md](EMAIL_CHANNEL.md).
+
+## Owner-approved saved replies (2026-12-04)
+
+DEC-SAVED-REPLIES-001 adds saved replies to the reply composer:
+
+- **Scope:** every user manages their own personal replies. Team replies are visible to everyone and written only by ADMIN; their changes are audited without the reply body.
+- **Lifecycle:** replies are archived, never deleted. An optional shortcut is unique among active replies of one scope and owner.
+- **Insertion:** `/` at the start of an empty reply or the Templates button opens a searchable list with a preview. Variables `{{klient}}`, `{{osoba}}`, `{{agent}}`, `{{kanał}}`, `{{numer_sprawy}}` and `{{godziny_pracy}}` are filled from the Case and the active business hours. A value that is not known stays visible and blocks sending until the agent fills it in.
+- **Formatting:** one format (`**bold**`, `- ` lists, `[text](url)`) is sent as Slack mrkdwn or Teams markdown, and as plain text to Telegram and e-mail.
+- **Statistics:** usage count and last use are shown in Settings → Gotowe odpowiedzi.
+
+Workflow, the six statuses, roles, permissions and SLA definitions are unchanged.

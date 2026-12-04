@@ -168,6 +168,8 @@ class BootstrapSecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, "/api/v1/users/me/appearance-preferences").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/v1/users/me/appearance-preferences").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/v1/messages/*/mutations", "/api/v1/messages/*/mutations/*/retry").authenticated()
+                        // DEC-SAVED-REPLIES-001: personal replies for everyone; the service restricts TEAM writes to ADMIN.
+                        .requestMatchers("/api/v1/saved-replies", "/api/v1/saved-replies/**").authenticated()
                         .anyRequest().denyAll())
                 .logout(logout -> logout
                         .logoutUrl("/api/v1/auth/logout")

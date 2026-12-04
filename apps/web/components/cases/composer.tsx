@@ -1,14 +1,36 @@
 "use client"
 
-import { useEffect, useRef, type Ref } from "react"
-import { File as FileIcon, Paperclip, Send, X } from "lucide-react"
+import { useEffect, useRef, useState, type KeyboardEvent, type Ref } from "react"
+import { File as FileIcon, MessageSquareText, Paperclip, Send, TriangleAlert, X } from "lucide-react"
+import type { Channel } from "@/lib/domain/shared"
+import {
+  fillVariables, formatBusinessHours, formatForPlatform, replyVariableLabels, searchReplies, unresolvedVariables,
+  type ReplyContext, type SavedReply,
+} from "@/lib/domain/saved-replies"
+import { useRecordSavedReplyUse, useSavedReplies } from "@/lib/services/queries"
 import { useT } from "@/lib/i18n/provider"
 import { userError } from "@/lib/i18n/errors"
 import { cn } from "@/lib/utils"
+import { SavedReplyPicker } from "./saved-reply-picker"
+
+export interface ComposerSavedReplies {
+  platform: Channel
+  /** Values for {{variables}} known from the Case; anything missing stays highlighted in the draft. */
+  context: ReplyContext
+  /** Replaces the reply draft; markdown is true when the inserted text uses the platform's formatting. */
+  onInsert: (body: string, markdown: boolean) => void
+}
+
+const slashCommand = /^\/[^\s]*$/
+
+function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
+  if (typeof ref === "function") ref(value)
+  else if (ref) (ref as { current: T | null }).current = value
+}
 
 export function Composer({
   noteMode, draft, noteDraft, files, canReply, canNote, submitting, hasContent, error, replyTarget,
-  onModeChange, onDraftChange, onNoteChange, onAddFiles, onRemoveFile, onSend, inputRef,
+  onModeChange, onDraftChange, onNoteChange, onAddFiles, onRemoveFile, onSend, inputRef, savedReplies,
 }: {
   noteMode: boolean
   draft: string
@@ -29,12 +51,90 @@ export function Composer({
   onRemoveFile: (index: number) => void
   onSend: () => void
   inputRef?: Ref<HTMLTextAreaElement>
+  /** Saved replies for public replies; omitted where templates are not offered. */
+  savedReplies?: ComposerSavedReplies
 }) {
   const t = useT()
   const composing = useRef(false)
+  const textarea = useRef<HTMLTextAreaElement | null>(null)
   const canWrite = noteMode ? canNote : canReply
+  const templatesAvailable = Boolean(savedReplies) && !noteMode && canReply && !submitting
+  const [browsing, setBrowsing] = useState(false)
+  const [browseQuery, setBrowseQuery] = useState("")
+  const [dismissedSlash, setDismissedSlash] = useState<string | null>(null)
+  const [activeIndex, setActiveIndex] = useState(0)
+  const slashOpen = templatesAvailable && slashCommand.test(draft) && dismissedSlash !== draft
+  const pickerOpen = templatesAvailable && (browsing || slashOpen)
+  const query = browsing ? browseQuery : slashOpen ? draft.slice(1) : ""
+  const catalog = useSavedReplies({ enabled: pickerOpen })
+  const recordUse = useRecordSavedReplyUse()
+  const results = pickerOpen ? searchReplies(catalog.data?.replies ?? [], query).slice(0, 30) : []
+  const active = results[Math.min(activeIndex, Math.max(results.length - 1, 0))]
+  const render = (reply: SavedReply) => {
+    const filled = fillVariables(reply.body, {
+      ...savedReplies?.context,
+      godziny_pracy: formatBusinessHours(catalog.data?.businessHours, reply.language),
+    })
+    return formatForPlatform(filled.text, savedReplies?.platform ?? "telegram")
+  }
+  const missing = noteMode || !savedReplies ? [] : unresolvedVariables(draft)
+  const blocked = missing.length > 0
+
+  const selectPlaceholder = (body: string) => {
+    const element = textarea.current
+    const start = body.search(/\{\{[^}]+\}\}/)
+    if (!element) return
+    element.focus()
+    if (start < 0) { element.setSelectionRange(body.length, body.length); return }
+    element.setSelectionRange(start, body.indexOf("}}", start) + 2)
+  }
+  const closePicker = () => {
+    if (browsing) setBrowsing(false)
+    if (slashOpen) setDismissedSlash(draft)
+    setActiveIndex(0)
+    textarea.current?.focus()
+  }
+  const pick = (reply: SavedReply) => {
+    if (!savedReplies) return
+    const formatted = render(reply)
+    const base = slashOpen ? "" : draft.replace(/\s+$/, "")
+    const body = base ? `${base}\n\n${formatted.text}` : formatted.text
+    savedReplies.onInsert(body, formatted.markdown)
+    recordUse.mutate(reply.id)
+    setBrowsing(false)
+    setBrowseQuery("")
+    setActiveIndex(0)
+    // Let React render the new draft, then select the first placeholder the agent still has to fill in.
+    requestAnimationFrame(() => selectPlaceholder(body))
+  }
+  const pickerKeys = (event: KeyboardEvent<HTMLElement>) => {
+    if (!pickerOpen) return false
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault()
+      if (results.length) setActiveIndex((index) => (Math.min(index, results.length - 1) + (event.key === "ArrowDown" ? 1 : results.length - 1)) % results.length)
+      return true
+    }
+    if (event.key === "Escape") { event.preventDefault(); closePicker(); return true }
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault()
+      if (active) pick(active)
+      return true
+    }
+    return false
+  }
+  const send = () => {
+    if (blocked) { selectPlaceholder(draft); return }
+    onSend()
+  }
   return (
     <div className="w-full max-w-[900px] shrink-0 self-center px-3 pb-3.5 sm:px-6">
+      <div className="relative">
+      {pickerOpen && (
+        <SavedReplyPicker results={results} activeIndex={active ? results.indexOf(active) : 0} loading={catalog.isPending} failed={catalog.isError}
+          searchable={browsing} query={query} preview={active ? render(active).text : undefined}
+          onQueryChange={(value) => { setBrowseQuery(value); setActiveIndex(0) }} onActiveChange={setActiveIndex}
+          onPick={pick} onClose={closePicker} onKeyDown={(event) => { pickerKeys(event) }} />
+      )}
       <div className={cn("overflow-hidden rounded-[calc(var(--usi-r)+2px)] border bg-[var(--usi-inp)] focus-within:border-primary",
         noteMode ? "border-[var(--usi-nbd)]" : "border-line2")}>
         <div role="group" aria-label={t("Tryb edytora")} className="flex flex-wrap items-center gap-1 border-b border-border px-2 py-1.5">
@@ -46,10 +146,15 @@ export function Composer({
             {noteMode ? <span className="text-[var(--usi-nlb)]">{t("Widoczna tylko w USI")}</span> : replyTarget}
           </span>
         </div>
-        <textarea ref={inputRef} aria-describedby="composer-help" onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && !composing.current && event.nativeEvent.keyCode !== 229) {
+        <textarea ref={(element) => { textarea.current = element; assignRef(inputRef, element) }} aria-describedby="composer-help"
+          aria-expanded={savedReplies && !noteMode ? pickerOpen : undefined} aria-controls={pickerOpen ? "saved-reply-options" : undefined}
+          aria-activedescendant={pickerOpen && !browsing && active ? `saved-reply-${active.id}` : undefined}
+          onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || composing.current || event.nativeEvent.keyCode === 229) return
+          if (!browsing && pickerKeys(event)) return
+          if (event.key === "Enter" && !event.shiftKey) {
             event.preventDefault()
-            if (!event.repeat) onSend()
+            if (!event.repeat) send()
           }
         }} onPaste={(event) => {
           if (noteMode) return
@@ -69,7 +174,7 @@ export function Composer({
           onAddFiles(images)
         }} value={noteMode ? noteDraft : draft} maxLength={noteMode ? 10000 : undefined} onChange={(event) => {
           if (noteMode) onNoteChange(event.target.value)
-          else onDraftChange(event.target.value)
+          else { onDraftChange(event.target.value); setActiveIndex(0) }
         }} disabled={!canWrite || submitting} placeholder={canWrite ? t(noteMode ? "Napisz notatkę..." : "Napisz odpowiedź...") : t("Przejmij case, aby odpowiedzieć")} aria-label={t(noteMode ? "Treść notatki" : "Treść odpowiedzi")} className="block h-[66px] w-full resize-none bg-transparent px-3.5 py-[11px] text-sm leading-normal text-foreground !outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed" />
         {!noteMode && files.length > 0 && (
           <div className="flex flex-wrap gap-1.5 px-3 pb-1.5">
@@ -83,6 +188,22 @@ export function Composer({
             ))}
           </div>
         )}
+        {blocked && (
+          <div role="alert" data-unresolved-variables className="flex flex-wrap items-center gap-1.5 px-3 pb-1.5 text-[12.5px] text-[var(--usi-rkl)]">
+            <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
+            <span>{t("Uzupełnij pola przed wysłaniem:")}</span>
+            {missing.map((variable) => (
+              <button key={variable} type="button" className="rounded bg-soft px-1.5 py-0.5 font-mono text-[11.5px] text-ink2 hover:text-foreground"
+                title={t(replyVariableLabels[variable])} onClick={() => {
+                  const element = textarea.current
+                  const start = draft.indexOf(`{{${variable}}}`)
+                  if (!element || start < 0) return
+                  element.focus()
+                  element.setSelectionRange(start, start + variable.length + 4)
+                }}>{`{{${variable}}}`}</button>
+            ))}
+          </div>
+        )}
         <div className="flex min-w-0 items-center gap-2.5 py-1.5 pl-3 pr-2 pb-2">
           {!noteMode && (
             <label className={cn("inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded text-[12.5px] text-ink2 focus-within:ring-2 focus-within:ring-ring", !canReply && "pointer-events-none opacity-50")}>
@@ -90,13 +211,21 @@ export function Composer({
               <input type="file" multiple disabled={!canReply || submitting} className="sr-only" onChange={(event) => { onAddFiles(Array.from(event.target.files ?? [])); event.target.value = "" }} />
             </label>
           )}
-          <p id="composer-help" className="hidden min-w-0 truncate text-[11.5px] text-muted-foreground min-[420px]:block">{t(noteMode ? "Enter zapisuje · Shift+Enter dodaje nowy wiersz" : "Enter wysyła · Shift+Enter dodaje nowy wiersz")}</p>
-          <button type="button" data-case-action aria-busy={submitting} onClick={onSend} disabled={!canWrite || !hasContent || submitting}
+          {savedReplies && !noteMode && (
+            <button type="button" data-saved-replies-trigger aria-haspopup="listbox" aria-expanded={browsing} disabled={!templatesAvailable}
+              onClick={() => { setBrowsing((open) => !open); setBrowseQuery(""); setActiveIndex(0) }}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded text-[12.5px] text-ink2 hover:text-foreground disabled:pointer-events-none disabled:opacity-50">
+              <MessageSquareText aria-hidden="true" className="size-[15px]" /> {t("Szablony")}
+            </button>
+          )}
+          <p id="composer-help" className="hidden min-w-0 truncate text-[11.5px] text-muted-foreground min-[420px]:block">{t(noteMode ? "Enter zapisuje · Shift+Enter dodaje nowy wiersz" : savedReplies ? "Enter wysyła · Shift+Enter nowy wiersz · / szablony" : "Enter wysyła · Shift+Enter dodaje nowy wiersz")}</p>
+          <button type="button" data-case-action aria-busy={submitting} onClick={send} disabled={!canWrite || !hasContent || submitting || blocked}
             className={cn("usi-btn ml-auto h-9 px-4", noteMode ? "border-transparent bg-[var(--usi-nlb)] text-[var(--usi-bg)]" : "usi-btn-p")}>
             {!submitting && <Send aria-hidden="true" className="size-3.5" />}
             {noteMode ? t(submitting ? "Zapisywanie…" : "Zapisz notatkę") : t(submitting ? "Wysyłanie…" : "Wyślij")}
           </button>
         </div>
+      </div>
       </div>
       {error && <p role="alert" className="mt-2 text-[13px] text-destructive">{userError(error)}</p>}
     </div>

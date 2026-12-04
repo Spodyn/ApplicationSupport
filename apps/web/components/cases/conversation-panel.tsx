@@ -12,6 +12,8 @@ import { useT } from "@/lib/i18n/provider"
 import { cn } from "@/lib/utils"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { InitialsAvatar } from "@/components/design-system/initials-avatar"
+import { channelLabels } from "@/lib/domain/labels"
+import type { ReplyContext } from "@/lib/domain/saved-replies"
 import { useInboxDraft } from "./inbox-drafts"
 import { SnoozeOptions } from "./snooze-options"
 import { MessageTimeline } from "./message-timeline"
@@ -44,7 +46,8 @@ export function ConversationPanel({
   const t = useT()
   const [savedDraft, updateDraft] = useInboxDraft(item.id)
   const { body: draft, note: noteDraft, noteMode, files } = savedDraft
-  const setDraft = (body: string) => updateDraft({ body, submission: undefined })
+  // Clearing the reply also drops the markdown flag set by an inserted formatted template.
+  const setDraft = (body: string) => updateDraft({ body, submission: undefined, ...(body.trim() ? {} : { markdown: false }) })
   const setNoteDraft = (note: string) => updateDraft({ note, noteKey: undefined })
   const setNoteMode = (noteMode: boolean) => updateDraft({ noteMode })
   const setFiles = (files: File[]) => updateDraft({ files, submission: undefined })
@@ -96,8 +99,17 @@ export function ConversationPanel({
   const lastCustomer = messages.findLast((message) => message.kind === "customer")
   const newMessageId = openedUnread && messages.at(-1)?.kind === "customer" ? messages.at(-1)?.id : undefined
   const channelReply = item.platform === "slack" ? t("Odpowiedź w wątku Slack")
-    : item.platform === "teams" ? t("Odpowiedź w Microsoft Teams") : t("Odpowiedź w Telegramie")
+    : item.platform === "teams" ? t("Odpowiedź w Microsoft Teams")
+    : item.platform === "email" ? t("Odpowiedź e-mailem") : t("Odpowiedź w Telegramie")
   const replyTarget = lastCustomer?.sender ? `${channelReply} · ${lastCustomer.sender}` : channelReply
+  const firstName = (name?: string) => name?.trim().split(/\s+/)[0]
+  const replyContext: ReplyContext = {
+    klient: record?.customer.id === "unassigned" ? undefined : item.company,
+    osoba: firstName(quoted?.sender ?? lastCustomer?.sender),
+    agent: firstName(currentUser?.fullName),
+    kanał: channelLabels[item.platform],
+    numer_sprawy: item.reference,
+  }
 
   const addFiles = (selected: File[]) => {
     if (!canReply || noteMode || submitting || sending.current || !selected.length) return
@@ -129,12 +141,13 @@ export function ConversationPanel({
     }
     const submission: InboxSendInput = savedDraft.submission ?? {
       body: draft, attachments: files, idempotencyKey: crypto.randomUUID(), replyToMessageId: quotedId,
+      bodyFormat: savedDraft.markdown && (item.platform === "slack" || item.platform === "teams") ? "markdown" : "plain",
     }
     updateDraft({ submission })
     setSendError(null)
     try {
       await workflow.sendMessage.mutateAsync(submission)
-      updateDraft({ body: "", files: [], submission: undefined, replyToMessageId: undefined })
+      updateDraft({ body: "", files: [], submission: undefined, replyToMessageId: undefined, markdown: false })
     } catch (error) {
       setSendError(error instanceof Error ? error : new Error(t("Nie udało się wysłać odpowiedzi.")))
     } finally {
@@ -300,7 +313,11 @@ export function ConversationPanel({
           : t("Odpowiedź na wiadomość od {{author}}", { author: quoted.sender })}
         onModeChange={setNoteMode} onDraftChange={setDraft} onNoteChange={setNoteDraft} onAddFiles={addFiles}
         onRemoveFile={(index) => { setFiles(files.filter((_, itemIndex) => itemIndex !== index)); setSendError(null) }}
-        onSend={() => void send()} />
+        onSend={() => void send()} savedReplies={{
+          platform: item.platform,
+          context: replyContext,
+          onInsert: (body, markdown) => updateDraft({ body, submission: undefined, markdown: markdown || Boolean(savedDraft.markdown && body.trim()) }),
+        }} />
 
       <Dialog open={Boolean(actionDialog)} onOpenChange={(open) => { if (!open && !actionPending) closeDialog() }}>
         <DialogContent showCloseButton={false} className="conversation-panel sm:max-w-md">

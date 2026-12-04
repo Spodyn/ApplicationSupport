@@ -74,6 +74,8 @@ export interface InboxInternalNoteInput {
 export interface InboxSendInput {
   replyToMessageId?: string
   body: string
+  /** "markdown" only when a formatted saved reply was inserted for Slack or Teams; otherwise plain text. */
+  bodyFormat?: "plain" | "markdown"
   attachments?: Array<File | InboxPendingAttachment | { fileName: string; size: string }>
   simulateFailure?: boolean
   idempotencyKey?: string

@@ -433,7 +433,7 @@ export function createApiInboxRepository(transport: ApiTransport): InboxReposito
       const accepted = await client.sendCaseMessage({
         caseId,
         "Idempotency-Key": input.idempotencyKey ?? crypto.randomUUID(),
-        body: { body, bodyFormat: "PLAIN_TEXT", attachmentIds: [...pending, ...uploaded.values()].map((item) => item.id),
+        body: { body, bodyFormat: input.bodyFormat === "markdown" ? "MARKDOWN" : "PLAIN_TEXT", attachmentIds: [...pending, ...uploaded.values()].map((item) => item.id),
           replyToMessageId: input.replyToMessageId },
       })
       const history = await client.getCaseMessages({ caseId, limit: 50 })

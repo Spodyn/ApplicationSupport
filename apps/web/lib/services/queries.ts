@@ -27,6 +27,7 @@ import type { DirectSendInput } from "./direct-messages"
 import type { AnalyticsFilters } from "@/lib/domain/analytics"
 import type { MailNotificationRule, MailSettingsInput } from "@/lib/domain/mail"
 import type { EmailMailboxInput } from "@/lib/domain/email-mailbox"
+import type { SavedReplyInput } from "@/lib/domain/saved-replies"
 
 export type AdministrationSectionInput = {
   [K in Exclude<keyof AdministrationSettings, "notificationDeliveries">]: {
@@ -44,6 +45,7 @@ export const queryKeys = {
   mailRules: ["mail", "rules"] as const,
   mailDeliveries: ["mail", "deliveries"] as const,
   emailMailbox: (integrationId: string) => ["email-mailbox", integrationId] as const,
+  savedReplies: (includeArchived = false) => ["saved-replies", includeArchived ? "all" : "active"] as const,
   directMessages: () => ["direct-messages"] as const,
   directConversations: (accountId: string) => ["direct-messages", accountId, "list"] as const,
   directConversation: (accountId: string, id: string) => ["direct-messages", accountId, "conversation", id] as const,
@@ -688,6 +690,52 @@ export function useTelegramAccount(id: string | undefined) {
     onSettled: refresh,
   })
   return { state, authorize, discover, disconnect, automatic }
+}
+
+export function useSlackInstallation(enabled: boolean) {
+  return useQuery({ queryKey: ["administration", "slack-installation"], queryFn: () => serviceRegistry.administrationSettings.getSlackInstallation(), enabled })
+}
+
+export function useStartSlackOAuth() {
+  return useMutation({ mutationFn: () => serviceRegistry.administrationSettings.startSlackOAuth() })
+}
+
+export function useSavedReplies(options: { includeArchived?: boolean; enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: queryKeys.savedReplies(options.includeArchived),
+    queryFn: () => serviceRegistry.savedReplies.list(options.includeArchived),
+    enabled: options.enabled ?? true,
+    staleTime: 60_000,
+  })
+}
+
+export function useSavedReplyMutations() {
+  const client = useQueryClient()
+  const refresh = () => client.invalidateQueries({ queryKey: ["saved-replies"] })
+  const save = useMutation({
+    mutationFn: ({ id, input }: { id?: string; input: SavedReplyInput }) => id
+      ? serviceRegistry.savedReplies.update(id, input)
+      : serviceRegistry.savedReplies.create(input),
+    onSuccess: refresh,
+  })
+  const archive = useMutation({
+    mutationFn: ({ id, archived }: { id: string; archived: boolean }) => serviceRegistry.savedReplies.setArchived(id, archived),
+    onSuccess: refresh,
+  })
+  return { save, archive }
+}
+
+/** Usage counting is best-effort: a failure never blocks the reply the agent is writing. */
+export function useRecordSavedReplyUse() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => serviceRegistry.savedReplies.recordUse(id),
+    onSettled: () => client.invalidateQueries({ queryKey: ["saved-replies"] }),
+  })
+}
+
+export function useEmailProviderDetection() {
+  return useMutation({ mutationFn: (address: string) => serviceRegistry.emailMailboxes.detectProvider(address) })
 }
 
 export function useProviderSetup() {

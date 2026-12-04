@@ -247,6 +247,10 @@ export type ApiEmailMailboxServiceTestResult = {
   "errorCode": string | null
 }
 
+export type ApiEmailProviderDetectorDetection = {
+  "preset"?: string
+}
+
 export type ApiIntegrationView = {
   "id"?: string
   "provider"?: "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL"
@@ -488,6 +492,53 @@ export type ApiProblem = {
 
 export type ApiProblemCode = "VALIDATION_FAILED" | "INVALID_CURSOR" | "AUTHENTICATION_REQUIRED" | "ACCESS_DENIED" | "RESOURCE_NOT_FOUND" | "CONFLICT" | "CASE_ALREADY_CLAIMED" | "RATE_LIMITED" | "PROVIDER_FAILURE" | "APPLICATION_FAILURE" | "INTERNAL_ERROR" | "ATTACHMENT_TYPE_REJECTED" | "ATTACHMENT_TOO_LARGE" | "TEAMS_CONVERSATION_MODE_AMBIGUOUS" | "TEAMS_CONVERSATION_MODE_ACTIVE_CHANNEL_CASE" | "TEAMS_CONVERSATION_MODE_DELIVERY_PENDING"
 
+export type ApiSavedReplyControllerArchiveRequest = {
+  "archived": boolean
+}
+
+export type ApiSavedReplyServiceBusinessHours = {
+  "timezone"?: string
+  "intervals"?: Array<ApiSavedReplyServiceBusinessHoursInterval>
+}
+
+export type ApiSavedReplyServiceBusinessHoursInterval = {
+  "dayOfWeek": number
+  "start"?: string
+  "end"?: string
+}
+
+export type ApiSavedReplyServiceSavedReplyCatalog = {
+  "replies"?: Array<ApiSavedReplyServiceSavedReplyView>
+  "businessHours"?: ApiSavedReplyServiceBusinessHours
+}
+
+export type ApiSavedReplyServiceSavedReplyInput = {
+  "scope"?: "PERSONAL" | "TEAM"
+  "name"?: string
+  "shortcut"?: string
+  "category"?: string
+  "language"?: string
+  "body"?: string
+  "version"?: number
+}
+
+export type ApiSavedReplyServiceSavedReplyView = {
+  "id"?: string
+  "scope"?: "PERSONAL" | "TEAM"
+  "mine": boolean
+  "name"?: string
+  "shortcut"?: string
+  "category"?: string
+  "language"?: string
+  "body"?: string
+  "archived": boolean
+  "usageCount": number
+  "lastUsedAt"?: string
+  "updatedAt"?: string
+  "version": number
+  "editable": boolean
+}
+
 export type ApiSlaAnalyticsServiceBreakdown = {
   "type"?: "FIRST_RESPONSE" | "UNCLAIMED"
   "completed": number
@@ -512,6 +563,18 @@ export type ApiSlaAnalyticsServiceReport = {
   "customerId"?: string
   "userId"?: string
   "breakdowns"?: Array<ApiSlaAnalyticsServiceBreakdown>
+}
+
+export type ApiSlackInstallationControllerAuthorizeView = {
+  "authorizeUrl"?: string
+}
+
+export type ApiSlackInstallationControllerManifestView = {
+  "manifest"?: string
+  "createAppUrl"?: string
+  "redirectUrl"?: string
+  "eventsUrl"?: string
+  "oauthReady": boolean
 }
 
 export type ApiSlackResyncControllerStartSlackResyncRequest = {

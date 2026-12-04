@@ -3456,7 +3456,7 @@
       "feature": "Admin Slack/Teams connection setup and channel discovery",
       "status": "PARTIALLY_IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "Per-instance server secrets/callbacks; selected Teams team checked before persistence; durable paginated discovery; first-message retry; mapping/monitoring preservation; protected team-only RSC package; provider setup guides and credential links in Settings",
+      "expected": "Per-instance server secrets/callbacks; selected Teams team checked before persistence; durable paginated discovery; first-message retry; mapping/monitoring preservation; protected team-only RSC package; provider setup guides and credential links in Settings; one \"Dodaj kanał komunikacji\" wizard (DEC-ONBOARDING-WIZARD-001): Slack manifest + session-bound single-use OAuth with encrypted installed token, Teams Azure Bot/az script/package/admin consent, Telegram privacy reminder, e-mail preset detection via MX, Działa/Wymaga uwagi card status",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/ConnectionOnboardingIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/TeamIdentifierTests.java",
@@ -3471,7 +3471,10 @@
         "apps/web/tests/e2e/application.spec.ts",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackDiscoveryRateLimitTests.java",
         "apps/web/tests/fullstack/workflows.spec.ts",
-        "scripts/tests/test_environment_contract.py"
+        "scripts/tests/test_environment_contract.py",
+        "apps/web/tests/unit/connect-channel-wizard.test.tsx",
+        "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackOAuthInstallationIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/provider/email/internal/EmailProviderDetectorTests.java"
       ],
       "gap": "Live staging end-to-end acceptance pending selected-team installation with the schema 1.25/tier1 package and gated deployment; automated ZIP and private/shared rejection coverage tracked in PROVIDER_ONBOARDING_VALIDATION.md",
       "sources": [
@@ -3591,6 +3594,27 @@
           "identifier": "scripts/tests/test_environment_contract.py",
           "layer": "configuration",
           "ci": "configuration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/connect-channel-wizard.test.tsx",
+          "identifier": "apps/web/tests/unit/connect-channel-wizard.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackOAuthInstallationIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackOAuthInstallationIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/email/internal/EmailProviderDetectorTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/provider/email/internal/EmailProviderDetectorTests.java",
+          "layer": "backend",
+          "ci": "backend",
           "kind": "suite"
         }
       ],
@@ -4110,6 +4134,63 @@
         "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
         "live": "NOT TESTED",
         "note": "No real mailbox provider acceptance is claimed."
+      }
+    },
+    {
+      "id": "SAVED_REPLIES",
+      "feature": "Saved replies (personal and team templates in the reply composer)",
+      "status": "IMPLEMENTED",
+      "risk": "MEDIUM",
+      "expected": "Every user manages personal templates and reads team templates; only ADMIN writes team templates; shortcuts are unique per active scope/owner; replies are archived, never deleted; '/' or the Templates button inserts a reply with variables filled from the Case, formatted per platform (Slack mrkdwn, Teams markdown, plain text for Telegram and e-mail); unfilled variables block sending; usage count and last use are recorded",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/replies/internal/SavedReplyIntegrationTests.java",
+        "apps/web/tests/unit/saved-replies.test.tsx"
+      ],
+      "gap": "Rendering of formatted replies is verified against the outbound body format; live Slack/Teams rendering acceptance is separate",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/replies",
+        "apps/api/src/main/resources/db/migration/V71__saved_replies.sql",
+        "apps/web/lib/domain/saved-replies.ts",
+        "apps/web/components/cases/composer.tsx",
+        "apps/web/components/settings/saved-replies-panel.tsx"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "SAVED_REPLIES-POSITIVE",
+          "expected": "Team starter set visible to everyone; slash search inserts a filled, platform-formatted reply and counts its use"
+        },
+        "negative": {
+          "id": "SAVED_REPLIES-NEGATIVE",
+          "expected": "Non-admin cannot write team replies; nobody edits someone else's personal reply; duplicate active shortcut and stale version are rejected; unfilled variables block sending"
+        },
+        "boundary": {
+          "id": "SAVED_REPLIES-BOUNDARY",
+          "expected": "Archiving frees a shortcut and restoring onto a taken one conflicts; archived replies are not counted; missing variables stay visible instead of being sent empty"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/replies/internal/SavedReplyIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/replies/internal/SavedReplyIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/saved-replies.test.tsx",
+          "identifier": "apps/web/tests/unit/saved-replies.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "3a952d1527d5dfc5b0b661635a25a6cc015aef38",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "No live provider acceptance is claimed."
       }
     }
   ],

@@ -606,6 +606,15 @@ export const apiAdministrationSettingsRepository: AdministrationSettingsReposito
     return values.filter((v) => v.provider === "SLACK" || v.provider === "TEAMS").map((v) => ({ platform: v.provider!.toLowerCase() as "slack" | "teams", callbackUrl: v.callbackUrl ?? "", botConfigured: v.botConfigured, clientId: v.clientId,
       packageUrl: v.provider === "TEAMS" && v.botConfigured ? "/api/v1/admin/integrations/teams/package" : undefined }))
   },
+  async getSlackInstallation() {
+    const view = await createApiClient(browserApiTransport).apiSlackInstallationControllerManifest()
+    return { manifest: view.manifest ?? "", createAppUrl: view.createAppUrl ?? "", redirectUrl: view.redirectUrl ?? "", eventsUrl: view.eventsUrl ?? "", oauthReady: view.oauthReady }
+  },
+  async startSlackOAuth() {
+    const view = await createApiClient(browserApiTransport).apiSlackInstallationControllerStart()
+    if (!view.authorizeUrl?.startsWith("https://slack.com/")) throw new Error("Unexpected Slack authorize URL.")
+    return view.authorizeUrl
+  },
   async setAutomaticDiscovery(id, automatic) { await browserApiTransport.request({ method: "PUT", path: `/api/v1/admin/integrations/${encodeURIComponent(id)}/onboarding`, body: { automaticDiscovery: automatic } }) },
   async getResync(id) { return mapResyncView(await browserApiTransport.request<ApiResyncView>({ method: "GET", path: `/api/v1/admin/integrations/${encodeURIComponent(id)}/resync` })) },
   async saveResync(id, settings) { return mapResyncSettings(await browserApiTransport.request<ApiResyncSettings>({ method: "PUT", path: `/api/v1/admin/integrations/${encodeURIComponent(id)}/resync`, body: settings })) },

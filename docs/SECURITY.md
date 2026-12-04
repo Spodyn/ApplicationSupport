@@ -170,3 +170,12 @@ The trusted-main workflow only qualifies (read-only token). Complete protected m
 - Attachments: at most 20 per message, 25 MiB each. They are streamed through a bounded temporary file into quarantined object storage with SHA-256, then pass the common malware/file-type scan. They are downloadable or forwarded only when `CLEAN`; outgoing replies refuse any non-`CLEAN` attachment.
 - Outgoing `Message-ID` values are derived from the delivery idempotency key, so retries cannot send a second distinct message. The recipient is always the conversation's sender, never an address taken from message content.
 - An administrator can point IMAP/SMTP at any reachable host (same accepted SSRF boundary as system mail).
+
+## Provider install-flow credentials (DEC-ONBOARDING-WIZARD-001)
+
+- Slack OAuth state is 32 random bytes, bound to the administrator's session, single-use and valid for 10 minutes; a missing, foreign, expired or replayed state installs nothing.
+- The callback is an ADMIN + `manage_integrations` route like every other integration administration route; the token exchange uses HTTP Basic client authentication and runs outside a database transaction.
+- Only a `bot` token starting with `xoxb-` for a valid team ID is accepted. It is stored AES-GCM encrypted (`provider_installed_secrets`, purpose-bound associated data, key derived from the server instance key) under `installed/slack/<team_id>`; the plaintext is wiped after use and never returned to the browser or logged.
+- App-level values (client secret, signing secret) stay in the server secret directory under the provider's default reference; an `installed/` reference falls back to that reference only for keys the install flow did not issue.
+- A rotated instance key makes stored install tokens unreadable; the integration then reports `Wymaga uwagi` and the administrator repeats "Add to Slack".
+- E-mail provider detection looks up only the public MX records of a syntactically valid domain, stores nothing and never contacts the mailbox.

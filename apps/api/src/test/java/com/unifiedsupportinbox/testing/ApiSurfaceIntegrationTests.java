@@ -136,6 +136,18 @@ class ApiSurfaceIntegrationTests {
                 assertThat(JSON.readTree(response.body()).path("code").asText()).isEqualTo("VALIDATION_FAILED");
                 continue;
             }
+            if(route.path().equals("/api/v1/admin/integrations/slack/oauth/start")) {
+                // No Slack client ID/secret in CI: OAuth is explicitly not ready. The flow is covered by SlackOAuthInstallationIntegrationTests.
+                assertThat(response.statusCode()).isEqualTo(400);
+                assertThat(JSON.readTree(response.body()).path("code").asText()).isEqualTo("VALIDATION_FAILED");
+                continue;
+            }
+            if(route.path().equals("/api/v1/admin/integrations/slack/oauth/callback")) {
+                // Without a session-bound state nothing is installed; the browser is sent back to Settings.
+                assertThat(response.statusCode()).isEqualTo(302);
+                assertThat(response.headers().firstValue("Location").orElseThrow()).endsWith("/settings?tab=integrations&slack=error&reason=STATE_MISMATCH");
+                continue;
+            }
             assertThat(response.statusCode()).as("Successful read %s: %s", route.path(), response.body()).isEqualTo(200);
             var schema = contract.path("paths").path(route.path()).path("get").path("responses").path("200").path("content").path("application/json").path("schema");
             assertShape(JSON.readTree(response.body()), schema, contract, route.path()); reads++;

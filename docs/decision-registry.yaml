@@ -677,6 +677,20 @@ decisions:
     rule: E-mail is a fourth support provider (EMAIL). ADMIN connects an IMAP/SMTP mailbox with a write-only AES-GCM password over SSL/TLS or mandatory STARTTLS; OAuth for Microsoft 365/Google is a later phase. Only mail received after connecting is read, read-only without marking it as read. A new e-mail opens a new Case and a reply (In-Reply-To/References) joins its thread's Case under the frozen grouping rules; each sender address is a channel assigned to a mailbox default customer until remapped. Automatic replies, bounces and the mailbox's own copies create no Case. Agent replies are threaded, idempotent plain-text SMTP from the mailbox. Attachments are size-limited, stored in quarantine and served or forwarded only after a CLEAN scan. Workflow, statuses, roles, permissions and SLA definitions are unchanged.
     canonical_docs: [EMAIL_CHANNEL.md, PRODUCT_CONTRACT.md, INTEGRATIONS.md, SECURITY.md]
 
+  - id: DEC-ONBOARDING-WIZARD-001
+    status: owner-approved
+    date: '2026-12-04'
+    source: [OWNER_ROADMAP_2026_12_DECISIONS]
+    rule: Settings has one "Dodaj kanał komunikacji" entry point with a provider choice and a short provider path. Slack is installed from a generated app manifest (public URLs and the reviewed bot scopes only) and "Add to Slack" OAuth; the OAuth state is single-use, session-bound and expires after 10 minutes, the token exchange runs outside any database transaction, and the issued bot token is stored AES-GCM encrypted under installed/slack/<team_id> while client and signing secrets stay in the server secret directory. Teams gets Azure Bot instructions, an optional az script, the generated installation package and an admin consent link. Telegram shows a privacy reminder before account credentials. E-mail suggests presets from the address domain (well-known domains, otherwise public MX records) with app-password instructions. Every card offers a connection test and a summary status Działa / Wymaga uwagi / Wyłączona. Roles, permissions, provider scope, workflow and SLA definitions are unchanged.
+    canonical_docs: [PROVIDER_ONBOARDING.md, INTEGRATIONS.md, SECURITY.md, SLACK_DEVELOPMENT.md]
+
+  - id: DEC-SAVED-REPLIES-001
+    status: owner-approved
+    date: '2026-12-04'
+    source: [OWNER_ROADMAP_2026_12_DECISIONS]
+    rule: Saved replies live in their own backend module. Every authenticated user creates, edits and archives PERSONAL replies visible only to them; TEAM replies are visible to every user and written only by the ADMIN role, with audit entries that never contain the body. Replies are archived, never hard-deleted; an optional shortcut is unique among active replies of one scope and owner. The composer inserts a reply from "/" or the Templates button, fills {{klient}}, {{osoba}}, {{agent}}, {{kanał}}, {{numer_sprawy}} and {{godziny_pracy}} from the Case and the active business-hours schedule, keeps any unknown value as a visible placeholder and blocks sending until it is filled. One canonical format (**bold**, "- " lists, [text](url) links) is sent as Slack mrkdwn or Teams markdown and as plain text to Telegram and e-mail. Usage count and last use are recorded. A starter set of eight editable Polish team templates ships with the migration. Roles, permissions, workflow and SLA are unchanged.
+    canonical_docs: [PRODUCT_CONTRACT.md, ARCHITECTURE.md]
+
 technical_resolutions:
   - id: TECH-TEAMS-SELECTED-FILES-001
     source: [OWNER_REQUEST_2026_11_19_TEAMS_AUDIT, OWNER_APPROVAL_2026_11_19_TEAMS_SITE_WRITE]

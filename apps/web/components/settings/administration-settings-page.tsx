@@ -4,6 +4,7 @@ import { CallbackAddress, ProviderConnectionStatus } from "./provider-connection
 import { useProviderSetup, useTelegramAccountAvailability } from "@/lib/services/queries"
 import { TelegramAccountDialog } from "./telegram-account-dialog"
 import { EmailMailboxDialog } from "./email-mailbox-dialog"
+import { ConnectChannelWizard } from "./connect-channel-wizard"
 import { IntegrationGuide, ProviderSetupLinks } from "./integration-guide"
 import { IntegrationResyncPanel } from "./integration-resync-panel"
 import { TeamsConversationModeControl } from "./teams-conversation-mode"
@@ -12,7 +13,7 @@ import { userError } from "@/lib/i18n/errors"
 import { locale } from "@/lib/i18n/catalog"
 import { translate as t } from "@/lib/i18n/catalog"
 import { LanguageSelector, useT } from "@/lib/i18n/provider"
-import { useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import {
   BellRing,
   BookOpen,
@@ -381,6 +382,18 @@ const integrationStatusLabels: Record<ManagedIntegration["status"], string> = {
   disabled: "Wyłączona",
 }
 
+type IntegrationSummary = "working" | "attention" | "disabled"
+const summary = (integration: ManagedIntegration): IntegrationSummary =>
+  integration.status === "disabled" ? "disabled" : integration.status === "enabled" && integration.health === "healthy" ? "working" : "attention"
+const summaryLabels: Record<IntegrationSummary, string> = { working: "Działa", attention: "Wymaga uwagi", disabled: "Wyłączona" }
+const slackOAuthErrors: Record<string, string> = {
+  STATE_MISMATCH: "Sesja instalacji wygasła lub pochodzi z innej karty. Rozpocznij instalację jeszcze raz.",
+  ACCESS_DENIED: "Instalacja została anulowana w Slacku.",
+  OAUTH_NOT_CONFIGURED: "Na serwerze brakuje Client Secret aplikacji Slack.",
+  EXCHANGE_FAILED: "Slack nie wydał tokenu bota. Sprawdź Client ID, Client Secret i adres przekierowania w aplikacji.",
+  INTEGRATION_REJECTED: "Nie udało się zapisać połączenia dla tego obszaru roboczego.",
+}
+
 const integrationHealthLabels: Record<ManagedIntegration["health"], string> = {
   unknown: "Nie sprawdzono",
   healthy: "Połączenie sprawne",
@@ -406,6 +419,20 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
   const [workspaceId, setWorkspaceId] = useState("")
   const [secretRef, setSecretRef] = useState("")
   const [disabledIntegration, setDisabledIntegration] = useState<ManagedIntegration | null>(null)
+  const [wizardOpen, setWizardOpen] = useState(false)
+
+  // Slack sends the administrator back here after "Add to Slack"; report the outcome once and clean the URL.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const outcome = params.get("slack")
+    if (!outcome) return
+    if (outcome === "connected") notify.success(t("Połączono obszar roboczy Slack"), t("Przetestuj połączenie i włącz integrację na jej karcie."))
+    else notify.error(t("Nie udało się połączyć Slacka"), t(slackOAuthErrors[params.get("reason") ?? ""] ?? "Spróbuj ponownie albo użyj konfiguracji ręcznej."))
+    params.delete("slack")
+    params.delete("reason")
+    const query = params.toString()
+    window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`)
+  }, [t])
 
   const openConfiguration = (integration?: ManagedIntegration, platform: "slack" | "teams" = "slack") => {
     setTeamInput(integration?.teamId ?? "")
@@ -476,27 +503,12 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
 
   return (
     <SettingsSection title={t("Integracje")} description={t("Konfiguruj połączenia i ignorowane kanały Slack, Teams, Telegram i e-mail.")} actions={
-      <div className="flex flex-wrap gap-2.5">
-        <Button size="sm" onClick={() => openConfiguration()}><Plus /> {t("Dodaj Slack")}</Button>
-        {telegramAvailability.data?.available && !data.some((item) => item.platform === "telegram" && item.workspaceId === "tdlib-account") && (
-          <Button size="sm" variant="outline" disabled={actions.createTelegramAccount.isPending}
-            onClick={() => {
-              if (telegramAvailability.data?.credentialsConfigured) void connectTelegram()
-              else setTelegramCredentialsOpen(true)
-            }}>
-            <Plus /> {t("Dodaj Telegram")}
-          </Button>
-        )}
-        <Button size="sm" variant="outline" disabled={data.some((i) => i.platform === "teams")} onClick={() => openConfiguration(undefined, "teams")}><Plus /> {t("Dodaj Teams")}</Button>
-        <Button size="sm" variant="outline" onClick={() => setEmailMailbox({})}><Plus /> {t("Dodaj e-mail")}</Button>
-      </div>
+      <Button size="sm" onClick={() => setWizardOpen(true)}><Plus /> {t("Dodaj kanał komunikacji")}</Button>
     }>
-      <Notice tone="info" icon={Info} title={t("Konfiguracja chroniona")}>
-        {t("Dane integracji, klientów i kanałów są zapisywane w backendzie. Sekrety Slack pozostają wyłącznie w zewnętrznym katalogu sekretów.")}
-      </Notice>
       <Notice tone="warn" icon={TriangleAlert} title={t("Zakres Microsoft Teams")}>
         {t("Ta instancja obsługuje standardowe kanały jednego wybranego zespołu Teams. Kanały prywatne i udostępnione nie są obsługiwane.")}
       </Notice>
+      {data.length === 0 && <p className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">{t("Nie połączono jeszcze żadnej platformy. Kliknij Dodaj kanał komunikacji, aby zacząć.")}</p>}
 
       <div className="grid items-stretch gap-3.5 xl:grid-cols-3 md:grid-cols-2">
         {data.map((integration) => (
@@ -507,9 +519,10 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
                 <h3 className="text-[15px] font-semibold">{channelLabels[integration.platform]}</h3>
                 <p className="usi-mono-p truncate text-[12.5px] text-muted-foreground">{integration.workspace || t("Nie skonfigurowano")}</p>
               </div>
-              <span data-integration-status={integration.status} className={`usi-chip ${integration.status === "enabled" ? "usi-c-ok" : integration.status === "configuring" ? "usi-c-rk" : "usi-c-pa"}`}>
-                {integration.status === "enabled" ? <CheckCircle2 aria-hidden="true" className="size-[13px]" /> : integration.status === "configuring" ? <TriangleAlert aria-hidden="true" className="size-[13px]" /> : <Unplug aria-hidden="true" className="size-[13px]" />}
-                {t(integrationStatusLabels[integration.status])}
+              <span data-integration-status={integration.status} data-integration-summary={summary(integration)} title={t(integrationStatusLabels[integration.status])}
+                className={`usi-chip ${summary(integration) === "working" ? "usi-c-ok" : summary(integration) === "attention" ? "usi-c-rk" : "usi-c-pa"}`}>
+                {summary(integration) === "working" ? <CheckCircle2 aria-hidden="true" className="size-[13px]" /> : summary(integration) === "attention" ? <TriangleAlert aria-hidden="true" className="size-[13px]" /> : <Unplug aria-hidden="true" className="size-[13px]" />}
+                {t(summaryLabels[summary(integration)])}
               </span>
             </div>
             <dl>
@@ -537,13 +550,28 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
                   : t("Integracja jest wyłączona. Nowe wiadomości z tego źródła nie trafiają do skrzynki.")}
               </p>
             )}
-            {(integration.platform === "slack" || integration.platform === "teams") && <ProviderConnectionStatus integration={integration} runtime={runtime.data?.find((r) => r.platform === integration.platform)} pending={actions.setAutomaticDiscovery.isPending} setAutomatic={(automatic) => {
-              void actions.setAutomaticDiscovery.mutateAsync({ id: integration.id, automatic }).catch((error) => notify.error(t("Nie udało się zapisać wykrywania kanałów."), getErrorMessage(error)))
-            }} />}
-            {integration.platform === "teams" && <div className="usi-sub-card"><TeamsConversationModeControl id={integration.id} integration selection={integration.conversationMode ?? "THREAD_BASED"} effective={integration.conversationMode ?? "THREAD_BASED"} pending={actions.setTeamsConversationMode.isPending} onChange={(mode) => {
-              void actions.setTeamsConversationMode.mutateAsync({ integrationId: integration.id, mode, revision: integration.conversationRevision ?? 0 }).catch((error) => notify.error(t("Nie udało się zapisać trybu konwersacji."), getErrorMessage(error)))
-            }} /></div>}
-            {(integration.platform === "slack" || integration.platform === "teams") && <IntegrationResyncPanel id={integration.id} disabled={integration.status !== "enabled"} />}
+            {(integration.platform === "slack" || integration.platform === "teams") && (
+              <details data-integration-advanced className="group text-[12.5px]">
+                <summary className="cursor-pointer text-muted-foreground">{t("Zaawansowane")}</summary>
+                <div className="mt-2.5 grid gap-2.5">
+                  {(integration.platform === "slack" || integration.platform === "teams") && <ProviderConnectionStatus integration={integration} runtime={runtime.data?.find((r) => r.platform === integration.platform)} pending={actions.setAutomaticDiscovery.isPending} setAutomatic={(automatic) => {
+                    void actions.setAutomaticDiscovery.mutateAsync({ id: integration.id, automatic }).catch((error) => notify.error(t("Nie udało się zapisać wykrywania kanałów."), getErrorMessage(error)))
+                  }} />}
+                  {integration.platform === "teams" && <div className="usi-sub-card"><TeamsConversationModeControl id={integration.id} integration selection={integration.conversationMode ?? "THREAD_BASED"} effective={integration.conversationMode ?? "THREAD_BASED"} pending={actions.setTeamsConversationMode.isPending} onChange={(mode) => {
+                    void actions.setTeamsConversationMode.mutateAsync({ integrationId: integration.id, mode, revision: integration.conversationRevision ?? 0 }).catch((error) => notify.error(t("Nie udało się zapisać trybu konwersacji."), getErrorMessage(error)))
+                  }} /></div>}
+                  {(integration.platform === "slack" || integration.platform === "teams") && <IntegrationResyncPanel id={integration.id} disabled={integration.status !== "enabled"} />}
+                  <div className="flex flex-wrap gap-1.5">
+                    {(integration.platform === "slack" || integration.platform === "teams") && <Button variant="outline" size="sm" disabled={integration.status === "disabled" || actions.discoverChannels.isPending} onClick={() => void discover(integration)}><RefreshCw /> {t("Pobierz kanały")}</Button>}
+                    {integration.platform === "teams" && <Button variant="outline" size="sm" disabled={integration.status === "disabled" || actions.retryTeamsAttachments.isPending} onClick={() => {
+                      void actions.retryTeamsAttachments.mutateAsync(integration.id)
+                        .then((count) => notify.success(t("Zaplanowano ponowienie transferu plików Teams."), t("Liczba zadań: {{count}}", { count })))
+                        .catch((error) => notify.error(t("Nie udało się ponowić załączników Teams."), getErrorMessage(error)))
+                    }}><RefreshCw /> {t("Ponów załączniki Teams")}</Button>}
+                  </div>
+                </div>
+              </details>
+            )}
             <div className="mt-auto flex flex-wrap gap-1.5 border-t border-border pt-3">
               {(integration.platform === "slack" || integration.platform === "teams") && <Button variant="outline" size="sm" onClick={() => openConfiguration(integration)}><Settings2 /> {t("Konfiguruj")}</Button>}
               {integration.platform === "email" && <Button variant="outline" size="sm" onClick={() => setEmailMailbox({ id: integration.id })}><Settings2 /> {t("Konfiguruj skrzynkę")}</Button>}
@@ -552,13 +580,7 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
                   <Settings2 /> {t("Konto Telegram")}
                 </Button>
               )}
-              <Button variant="outline" size="sm" disabled={integration.status === "disabled" || !integration.hasSecretReference || actions.testIntegration.isPending} onClick={() => void test(integration)}><PlugZap /> {t("Testuj")}</Button>
-              {(integration.platform === "slack" || integration.platform === "teams") && <Button variant="outline" size="sm" disabled={integration.status === "disabled" || actions.discoverChannels.isPending} onClick={() => void discover(integration)}><RefreshCw /> {t("Pobierz kanały")}</Button>}
-              {integration.platform === "teams" && <Button variant="outline" size="sm" disabled={integration.status === "disabled" || actions.retryTeamsAttachments.isPending} onClick={() => {
-                void actions.retryTeamsAttachments.mutateAsync(integration.id)
-                  .then((count) => notify.success(t("Zaplanowano ponowienie transferu plików Teams."), t("Liczba zadań: {{count}}", { count })))
-                  .catch((error) => notify.error(t("Nie udało się ponowić załączników Teams."), getErrorMessage(error)))
-              }}><RefreshCw /> {t("Ponów załączniki Teams")}</Button>}
+              <Button variant="outline" size="sm" disabled={integration.status === "disabled" || !integration.hasSecretReference || actions.testIntegration.isPending} onClick={() => void test(integration)}><PlugZap /> {t("Testuj połączenie")}</Button>
               {integration.status === "configuring" && integration.health === "healthy" && <Button size="sm" onClick={() => void completeConfiguration(integration)}><CheckCircle2 /> {t("Włącz")}</Button>}
               {integration.status === "disabled" && <Button size="sm" disabled={!integration.hasSecretReference || actions.setIntegrationStatus.isPending} onClick={() => void completeConfiguration(integration)}><CheckCircle2 /> {t("Włącz")}</Button>}
               {integration.status !== "disabled" && <Button variant="destructive" size="sm" onClick={() => setDisabledIntegration(integration)}><Unplug /> {t("Wyłącz")}</Button>}
@@ -653,6 +675,10 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
           </form>
         </DialogContent>
       </Dialog>
+      <ConnectChannelWizard open={wizardOpen} onOpenChange={setWizardOpen} integrations={data} runtime={runtime.data}
+        telegramAvailable={Boolean(telegramAvailability.data?.available)}
+        onSlackManual={() => openConfiguration()} onTeams={() => openConfiguration(undefined, "teams")} onEmail={() => setEmailMailbox({})}
+        onTelegram={() => { if (telegramAvailability.data?.credentialsConfigured) void connectTelegram(); else setTelegramCredentialsOpen(true) }} />
       {emailMailbox && <EmailMailboxDialog integrationId={emailMailbox.id} customers={customers} close={() => setEmailMailbox(undefined)} />}
       {telegramId && !telegramCredentialsOpen && (
         <TelegramAccountDialog integrationId={telegramId} close={() => setTelegramId(undefined)}
