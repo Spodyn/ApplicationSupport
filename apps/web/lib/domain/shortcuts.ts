@@ -5,7 +5,8 @@ export const caseShortcuts: Array<{ key: string; action: CaseShortcutAction; lab
   { key: "J", action: "next", label: "Następna sprawa na liście" },
   { key: "K", action: "previous", label: "Poprzednia sprawa na liście" },
   { key: "R", action: "reply", label: "Odpowiedz klientowi" },
-  { key: "N", action: "note", label: "Dodaj notatkę wewnętrzną" },
+  // "I" (internal note): N already opens notifications on every screen.
+  { key: "I", action: "note", label: "Dodaj notatkę wewnętrzną" },
   { key: "E", action: "resolve", label: "Rozwiąż sprawę" },
   { key: "?", action: "help", label: "Pokaż skróty klawiaturowe" },
 ]

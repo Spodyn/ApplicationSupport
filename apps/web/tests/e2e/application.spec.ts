@@ -146,6 +146,8 @@ for (const english of [true, false]) {
     await expect(page.getByRole("row").filter({ hasText: "CASE-UNMAPPED" })).toHaveCount(1)
     await expect(page.getByRole("row").filter({ hasText: "CASE-LITERAL" })).toHaveCount(0)
     await page.reload()
+    // Statistics reopen on the overview (P2 screen review); the table lives on Details.
+    await page.getByRole("tab", { name: english ? "Details" : "Szczegóły", exact: true }).click()
     await expect(page.getByRole("row").filter({ hasText: "CASE-LITERAL" })).toContainText("Nie przypisano")
     // Both formats download exactly the filtered dashboard that is on screen.
     for (const format of ["CSV", "XLSX"] as const) {
@@ -937,7 +939,8 @@ for (const kind of ["FRT", "NRT"] as const) {
       await page.clock.runFor(180_000)
       for (const [index, badge] of badges.entries()) {
         await expect.poll(async () => minutes((await badge.textContent())!)).toBe(before[index] + 3)
-        await expect(badge).toContainText(english ? "overdue" : "Po terminie")
+        // P2 screen review: the badge says which response is late and by how much (DEC-SCREEN-REVIEW-P2-001).
+        await expect(badge).toContainText(english ? "late by" : "spóźniona o")
       }
     })
   }
@@ -1129,12 +1132,15 @@ for (const english of [true, false]) {
     })
     await page.goto("/settings")
     await page.getByRole("tab",{name:english?"Integrations":"Integracje",exact:true}).click()
+    // Provider internals sit under "Advanced" since the P1 screen review.
+    await page.locator("[data-integration-advanced] > summary").click()
     const defaults = page.getByRole("combobox",{name:english?"Default conversation mode":"Domyślny tryb konwersacji"})
     await expect(defaults).toContainText(english?"Thread-based":"Wątki")
     await defaults.click();await page.getByRole("option",{name:english?"Channel-based":"Cały kanał",exact:true}).click()
     await expect(defaults).toContainText(english?"Channel-based":"Cały kanał")
     await expect(page.getByText(english?/One active Case per channel/:/Jedna aktywna sprawa na kanał/)).toBeVisible()
     await page.reload();await page.getByRole("tab",{name:english?"Integrations":"Integracje",exact:true}).click()
+    await page.locator("[data-integration-advanced] > summary").click()
     await expect(defaults).toContainText(english?"Channel-based":"Cały kanał")
     await page.getByRole("tab",{name:english?"Channels":"Kanały",exact:true}).click()
     const override=page.getByRole("combobox",{name:english?"Conversation mode":"Tryb konwersacji"})
@@ -1222,7 +1228,9 @@ test("Settings explains provider setup and links to the source of credentials", 
   await expect(guide.getByRole("heading", { name: "Common problems" })).toHaveCount(3)
   await expect(guide.getByRole("link", { name: "IDs and secret in Microsoft Entra" })).toHaveAttribute("href", "https://entra.microsoft.com/")
   await page.getByRole("tab", { name: "Integrations", exact: true }).click()
-  await page.getByRole("button", { name: "Add Telegram", exact: true }).click()
+  await page.getByRole("button", { name: "Add communication channel" }).click()
+  await page.locator("[data-wizard-provider='telegram']").click()
+  await page.getByRole("button", { name: "Next: Telegram application details" }).click()
   const credentials = page.getByRole("dialog", { name: "Telegram application credentials" })
   await expect(credentials.getByRole("link", { name: "Telegram API development tools" })).toHaveAttribute("href", "https://my.telegram.org/apps")
 })
@@ -1655,7 +1663,9 @@ for (const look of ["VIOLET", "PRECISION"] as const) {
 
       await page.goto("/settings")
       await page.getByRole("tab", { name: "Integrations", exact: true }).click()
-      await page.getByRole("button", { name: "Add Telegram", exact: true }).click()
+      await page.getByRole("button", { name: "Add communication channel" }).click()
+      await page.locator("[data-wizard-provider='telegram']").click()
+      await page.getByRole("button", { name: "Next: Telegram application details" }).click()
       const dialog = page.getByRole("dialog", { name: "Telegram account" })
       await dialog.getByRole("button", { name: "Connect with QR code" }).click()
       await expect(dialog.getByRole("img", { name: "Telegram sign-in QR code" })).toBeVisible()
@@ -2232,6 +2242,7 @@ for (const english of [true, false]) {
         if (view === 0) await page.goto("/settings")
         else await page.reload()
         await page.getByRole("tab", {name: english ? "Integrations" : "Integracje", exact: true}).click()
+        await page.locator("[data-integration-advanced] > summary").click()
         const panel = page.getByRole("region", {name: english ? "Message recovery (resync)" : "Odzyskiwanie wiadomości (resync)", exact: true})
         await expect(panel.getByText(expected)).toContainText(code)
       }
@@ -2258,6 +2269,7 @@ for (const provider of ["SLACK", "TEAMS"] as const) {
     })
     await page.goto("/settings")
     await page.getByRole("tab", { name: "Integracje", exact: true }).click()
+    await page.locator("[data-integration-advanced] > summary").click()
     const panel = page.getByRole("region", { name: "Odzyskiwanie wiadomości (resync)" })
     await expect(panel.getByRole("switch", { name: "Włącz resync", exact: true })).not.toBeChecked()
     await panel.getByRole("switch", { name: "Włącz resync", exact: true }).click()
@@ -2275,6 +2287,7 @@ for (const provider of ["SLACK", "TEAMS"] as const) {
     expect(starts[1]).toEqual({ mode: "all_history" })
     await page.reload()
     await page.getByRole("tab", { name: "Integracje", exact: true }).click()
+    await page.locator("[data-integration-advanced] > summary").click()
     await expect(panel.getByRole("switch", { name: "Automatyczny resync", exact: true })).toBeChecked()
   })
 }

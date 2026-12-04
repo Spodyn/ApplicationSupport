@@ -702,7 +702,7 @@ decisions:
     status: owner-approved
     date: '2026-12-04'
     source: [OWNER_ROADMAP_2026_12_DECISIONS]
-    rule: The Cases screen has keyboard shortcuts J/K (next/previous Case in the list), R (reply), N (internal note), E (resolve) and ? (cheat sheet). They never fire while typing in a field, a dialog or with a modifier key, and only run actions the server already offers for the Case. After resolving, the next non-terminal Case in the current list opens. Roles, permissions and workflow are unchanged.
+    rule: The Cases screen has keyboard shortcuts J/K (next/previous Case in the list), R (reply), I (internal note), E (resolve) and ? (cheat sheet); N keeps opening notifications. They never fire while typing in a field, a dialog or with a modifier key, and only run actions the server already offers for the Case. After resolving, the next non-terminal Case in the current list opens. Roles, permissions and workflow are unchanged.
     canonical_docs: [PRODUCT_CONTRACT.md]
 
   - id: DEC-SCREEN-REVIEW-P2-001

@@ -4253,7 +4253,7 @@
       "feature": "Keyboard shortcuts and next Case after resolve on the Cases screen",
       "status": "IMPLEMENTED",
       "risk": "LOW",
-      "expected": "J/K move the selection, R opens the reply, N the internal note, E resolves and ? opens the cheat sheet; shortcuts ignore typing targets, dialogs and modifier keys, only run server-offered actions, and resolving opens the next non-terminal Case in the list",
+      "expected": "J/K move the selection, R opens the reply, I the internal note (N keeps opening notifications), E resolves and ? opens the cheat sheet; shortcuts ignore typing targets, dialogs and modifier keys, only run server-offered actions, and resolving opens the next non-terminal Case in the list",
       "tests": [
         "apps/web/tests/unit/shortcuts.test.ts"
       ],

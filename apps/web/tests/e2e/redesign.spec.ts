@@ -52,6 +52,8 @@ for (const { look, mode } of themes) {
       await page.goto(screen.path)
       // The reference statistics screen is the full dashboard, behind the "Details" tab (DEC-SCREEN-REVIEW-P2-001).
       if (screen.name === "04-statistics") await page.getByRole("tab", { name: "Details", exact: true }).click()
+      // Connection status is part of an integration's "Advanced" section since the P1 screen review.
+      if (screen.name === "06-settings-integrations") await page.locator("[data-integration-advanced] > summary").first().click()
       await expect(screen.ready(page)).toBeVisible()
       await expectTheme(page, look, mode)
       const rail = page.getByRole("navigation", { name: "Main navigation" })
@@ -187,7 +189,8 @@ test("a standard user reaches Personalization without any administrative setting
   await page.goto("/cases")
   await page.getByRole("link", { name: "Settings", exact: true }).click()
   await expect(page.getByRole("heading", { name: "Personalization" })).toBeVisible()
-  await expect(page.getByRole("tab")).toHaveText(["Personalization", "Inbox preferences"])
+  // Every user manages personal saved replies (DEC-SAVED-REPLIES-001); still no administrative tab.
+  await expect(page.getByRole("tab")).toHaveText(["Personalization", "Inbox preferences", "Saved replies"])
   await page.getByRole("radio", { name: "Azure Precision" }).check()
   await expect.poll(() => store.get(agent.id)).toEqual({ look: "PRECISION", mode: "DARK" })
   await page.goto("/settings?tab=integrations")
@@ -241,7 +244,8 @@ test("inbox panels resize with the keyboard within their limits and remember the
   await expect(details).toBeVisible()
   expect((await list.boundingBox())!.width).toBe(352)
   expect((await details.boundingBox())!.width).toBe(300)
-  const grip = page.getByRole("separator", { name: "Resize chat list" })
+  // The P2 screen review calls the list a case list everywhere.
+  const grip = page.getByRole("separator", { name: "Resize case list" })
   await grip.focus()
   await page.keyboard.press("ArrowRight")
   expect((await list.boundingBox())!.width).toBe(368)
@@ -265,7 +269,7 @@ test("the N shortcut opens notifications and typing keeps the letter", async ({ 
   await expect(search).toHaveValue("n")
   await expect(page.getByText("Support response is overdue")).toHaveCount(0)
   await search.fill("")
-  await page.getByRole("heading", { name: "Cases" }).click()
+  await page.getByRole("heading", { name: "Cases", exact: true }).click()
   await page.keyboard.press("n")
   await expect(page.getByText("Support response is overdue")).toBeVisible()
 })

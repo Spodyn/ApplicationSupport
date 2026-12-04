@@ -404,7 +404,7 @@ This is not a CRM: no contacts, pipelines or offers. Roles, permissions and work
 
 ## Owner-approved keyboard shortcuts (2026-12-04)
 
-DEC-SHORTCUTS-001 adds keyboard shortcuts to the Cases screen: J/K for the next and previous Case, R to reply, N for an internal note, E to resolve and ? for the cheat sheet. They do nothing while the agent is typing, inside a dialog or with a modifier key, and only run actions the server already offers. After resolving, the next open Case in the current list opens. Roles, permissions and workflow are unchanged.
+DEC-SHORTCUTS-001 adds keyboard shortcuts to the Cases screen: J/K for the next and previous Case, R to reply, I for an internal note, E to resolve and ? for the cheat sheet. N keeps opening notifications. They do nothing while the agent is typing, inside a dialog or with a modifier key, and only run actions the server already offers. After resolving, the next open Case in the current list opens. Roles, permissions and workflow are unchanged.
 
 ## Owner-approved screen-review P2 fixes (2026-12-04)
 
