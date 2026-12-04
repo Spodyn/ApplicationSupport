@@ -7,6 +7,8 @@ import type { AccountAppearance, Appearance } from "@/lib/domain/appearance"
 import { useRealtimeCase } from "@/lib/realtime/realtime-context"
 import { serviceRegistry } from "./registry"
 import { collectMatchingCaseIds } from "./bulk-selection"
+import { deviceEndpoint, disableDevicePush, enableDevicePush } from "./push-device"
+import type { PushPreferences, PushStatus } from "@/lib/domain/push"
 import type {
   InboxIgnoreInput,
   InboxListQuery,
@@ -51,6 +53,8 @@ export const queryKeys = {
   savedReplies: (includeArchived = false) => ["saved-replies", includeArchived ? "all" : "active"] as const,
   routingRules: () => ["routing-rules"] as const,
   awayStatus: (accountId: string) => ["away-status", accountId] as const,
+  pushStatus: (accountId: string) => ["push-status", accountId] as const,
+  pushDevice: (accountId: string) => ["push-device", accountId] as const,
   directMessages: () => ["direct-messages"] as const,
   directConversations: (accountId: string) => ["direct-messages", accountId, "list"] as const,
   directConversation: (accountId: string, id: string) => ["direct-messages", accountId, "conversation", id] as const,
@@ -825,6 +829,44 @@ export function useSaveAwayStatus(accountId: string) {
     onSuccess: (until) => {
       client.setQueryData(queryKeys.awayStatus(accountId), until)
       void client.invalidateQueries({ queryKey: queryKeys.routingRules() })
+    },
+  })
+}
+
+export function usePushStatus(accountId?: string) {
+  return useQuery({
+    queryKey: queryKeys.pushStatus(accountId ?? ""),
+    queryFn: () => serviceRegistry.push.status(),
+    enabled: Boolean(accountId),
+  })
+}
+
+/** This device's push endpoint (null when it is not subscribed); the browser, not the API, knows it. */
+export function usePushDevice(accountId?: string) {
+  return useQuery({
+    queryKey: queryKeys.pushDevice(accountId ?? ""),
+    queryFn: () => deviceEndpoint(),
+    enabled: Boolean(accountId),
+  })
+}
+
+export function useSavePushPreferences(accountId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (preferences: PushPreferences) => serviceRegistry.push.savePreferences(preferences),
+    onSuccess: (preferences) => client.setQueryData<PushStatus>(queryKeys.pushStatus(accountId), (status) => status && { ...status, preferences }),
+  })
+}
+
+export function usePushDeviceToggle(accountId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: { enable: true; publicKey: string } | { enable: false }) => input.enable
+      ? enableDevicePush(serviceRegistry.push, input.publicKey)
+      : disableDevicePush(serviceRegistry.push).then(() => null),
+    onSuccess: (endpoint) => {
+      client.setQueryData(queryKeys.pushDevice(accountId), endpoint)
+      void client.invalidateQueries({ queryKey: queryKeys.pushStatus(accountId) })
     },
   })
 }

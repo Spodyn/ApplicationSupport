@@ -159,6 +159,14 @@ The trusted-main workflow only qualifies (read-only token). Complete protected m
 - Self-service reset keeps its neutral `202` and abuse budget. When mail is disabled, no token is created.
 - An administrator can point SMTP at any reachable host (accepted SSRF boundary for an audited ADMIN-only setting).
 
+## Web Push (DEC-WEB-PUSH-001)
+
+- The VAPID private key is a server secret: the `usi.push.vapid-private-key` file in the core secrets directory in staging and production (`USI_PUSH_VAPID_PRIVATE_KEY` only in the local profile). It is never returned, logged or sent to the browser; the browser receives only the public key.
+- `/api/v1/users/me/push/**` requires an authenticated session; a person manages only their own subscriptions and preferences.
+- Subscription endpoints must be HTTPS on port 443 at a known browser push service (FCM, Mozilla, Apple, Windows) or its subdomains; anything else is rejected, so the push worker cannot be used for SSRF. Requests follow no redirects and have timeouts.
+- Every payload is encrypted end to end (RFC 8291 aes128gcm) with the subscription's keys and signed with VAPID (ES256). It carries Case reference, channel, sender and platform only, never a message body.
+- The service worker shows notifications and opens only same-origin paths; it still never caches API or authenticated responses.
+
 ## E-mail support channel (DEC-EMAIL-CHANNEL-001)
 
 - Mailbox endpoints (`/api/v1/admin/integrations/email`, `/api/v1/admin/integrations/{id}/email-mailbox/**`) require ROLE_ADMIN plus `manage_integrations` in the filter chain and the service. Responses are `Cache-Control: no-store`.

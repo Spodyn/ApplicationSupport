@@ -31,7 +31,8 @@ import org.springframework.transaction.annotation.Transactional;
 class MailSettingsService {
 
     static final Set<String> EVENT_TYPES = Set.of(
-            "sla_breached", "sla_warning", "unclaimed_too_long", "in_progress_too_long", "integration_disconnected");
+            "sla_breached", "sla_warning", "unclaimed_too_long", "in_progress_too_long", "integration_disconnected",
+            WeeklyReportScheduler.EVENT);
     static final Set<String> RECIPIENT_TYPES = Set.of("ADDRESS", "ADMINS", "CASE_OWNER");
     private static final UUID SETTINGS_ENTITY = UUID.nameUUIDFromBytes("usi:mail_settings".getBytes(StandardCharsets.UTF_8));
     private static final Pattern HOST = Pattern.compile(

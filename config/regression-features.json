@@ -4502,6 +4502,165 @@
         "live": "NOT TESTED",
         "note": "No live provider acceptance is claimed."
       }
+    },
+    {
+      "id": "WEB_PUSH",
+      "feature": "Web Push notifications per device with per-kind choices and metadata-only encrypted payloads",
+      "status": "IMPLEMENTED",
+      "risk": "HIGH",
+      "expected": "A person subscribes a device with a known HTTPS browser push endpoint and chooses kinds (new Case, assigned, customer reply, SLA warning); new unclaimed Cases, assignments by someone else, follow-up customer replies and approaching SLA deadlines queue one deduplicated delivery per person; the worker encrypts with RFC 8291 aes128gcm and signs with VAPID, removes gone subscriptions, retries transient failures and expires after 24 hours; payloads carry metadata only and open a same-origin Case URL; push is off without VAPID keys; the service worker never caches the API",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/push/internal/PushNotificationIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/push/internal/WebPushCryptoTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/ModulithArchitectureTests.java",
+        "apps/web/tests/unit/web-push.test.ts",
+        "apps/web/tests/e2e/application.spec.ts"
+      ],
+      "gap": "Delivery to real browser push services (FCM, Mozilla, Apple) and the iPhone home-screen flow are not exercised in CI; synthetic transport only",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/push/internal/PushSubscriptionController.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/push/internal/PushEventProjector.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/push/internal/PushDeliveryWorker.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/push/internal/WebPushCrypto.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/push/internal/PushEndpointPolicy.java",
+        "apps/api/src/main/resources/db/migration/V74__web_push.sql",
+        "apps/web/components/settings/push-notifications-card.tsx",
+        "apps/web/lib/services/push-device.ts",
+        "apps/web/lib/domain/push.ts",
+        "apps/web/public/sw.js"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "WEB_PUSH-POSITIVE",
+          "expected": "A new Case reaches subscribed people as a decryptable metadata-only push; an assignment and later customer replies reach only the owner; an SLA warning is pushed once; the UI subscribes, saves kinds and unsubscribes"
+        },
+        "negative": {
+          "id": "WEB_PUSH-NEGATIVE",
+          "expected": "Non-push-service, non-HTTPS or keyless subscriptions are rejected; opted-out kinds and the acting person get nothing; a 410 removes the subscription; notifications never open another origin"
+        },
+        "boundary": {
+          "id": "WEB_PUSH-BOUNDARY",
+          "expected": "The first customer message is not a reply; a re-subscribed endpoint moves to the current person; without VAPID keys the card reports push as not configured"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/push/internal/PushNotificationIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/push/internal/PushNotificationIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/push/internal/WebPushCryptoTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/push/internal/WebPushCryptoTests.java",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/ModulithArchitectureTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/ModulithArchitectureTests.java",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/web-push.test.ts",
+          "identifier": "apps/web/tests/unit/web-push.test.ts",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "apps/web/tests/e2e/application.spec.ts",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "3a952d1527d5dfc5b0b661635a25a6cc015aef38",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "No live provider acceptance is claimed."
+      }
+    },
+    {
+      "id": "WEEKLY_REPORT",
+      "feature": "Monday weekly report e-mail selected by an e-mail rule",
+      "status": "IMPLEMENTED",
+      "risk": "MEDIUM",
+      "expected": "Rules that select weekly_report queue one e-mail per recipient (administrators and addresses; Case owner selects nobody) on Monday from 08:00 in the business-hours time zone, once per ISO week; the report covers the previous week with new, resolved and open Cases, median first response, first-response SLA met, busiest channels and oldest open Cases, in Polish or English, without conversation text; nothing is queued while system mail is disabled",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/mail/internal/WeeklyReportIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/mail/internal/SystemMailIntegrationTests.java",
+        "apps/web/tests/unit/weekly-report.test.ts"
+      ],
+      "gap": "SMTP delivery of the report uses the existing system-mail worker covered by SystemMailIntegrationTests; time-zone edge cases around DST changes are covered only by the zone-aware schedule",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/mail/internal/WeeklyReportScheduler.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/mail/internal/MailTemplates.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/mail/internal/MailDeliveryWorker.java",
+        "apps/web/components/settings/mail-settings-panel.tsx",
+        "apps/web/lib/domain/mail.ts"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "WEEKLY_REPORT-POSITIVE",
+          "expected": "Monday 08:00 queues the report for administrators and an address with last week's figures, busiest channel and oldest open Cases"
+        },
+        "negative": {
+          "id": "WEEKLY_REPORT-NEGATIVE",
+          "expected": "Sunday, Monday 07:59, a disabled system mail or a Case-owner-only rule queue nothing; conversation text never appears"
+        },
+        "boundary": {
+          "id": "WEEKLY_REPORT-BOUNDARY",
+          "expected": "A second run in the same ISO week queues nothing; SLA met counts only deadlines already due"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/mail/internal/WeeklyReportIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/mail/internal/WeeklyReportIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/mail/internal/SystemMailIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/mail/internal/SystemMailIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/weekly-report.test.ts",
+          "identifier": "apps/web/tests/unit/weekly-report.test.ts",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "3a952d1527d5dfc5b0b661635a25a6cc015aef38",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "No live provider acceptance is claimed."
+      }
     }
   ],
   "schemaVersion": 2,

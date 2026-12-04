@@ -2520,6 +2520,70 @@ test("forgot password sends a neutral request and an e-mailed link prefills the 
   expect(externalRequests).toEqual([])
 })
 
+test("Push notifications are turned on per device with per-kind choices and never cache the API (DEC-WEB-PUSH-001)", async ({ page }) => {
+  const { externalRequests } = await preparePage(page, true, { english: true })
+  // Playwright blocks service workers and headless Chromium has no push service (FCM is outside CI): the permission is
+  // granted and a fake registration's PushManager returns a subscription with encryption keys.
+  await page.addInitScript(() => {
+    Object.defineProperty(Notification, "permission", { configurable: true, get: () => "granted" })
+    Notification.requestPermission = async () => "granted"
+    let current: unknown = null
+    const subscription = {
+      endpoint: "https://fcm.googleapis.com/fcm/send/e2e-device",
+      toJSON: () => ({ endpoint: "https://fcm.googleapis.com/fcm/send/e2e-device", keys: { p256dh: "BPk-e2e", auth: "e2e-auth" } }),
+      unsubscribe: async () => { current = null; return true },
+    }
+    const registration = { pushManager: { getSubscription: async () => current, subscribe: async () => (current = subscription) } }
+    const container = navigator.serviceWorker
+    container.register = async () => registration as unknown as ServiceWorkerRegistration
+    container.getRegistration = async () => registration as unknown as ServiceWorkerRegistration
+    Object.defineProperty(container, "ready", { configurable: true, get: () => Promise.resolve(registration) })
+  })
+  let configured = false
+  let preferences = { newCase: true, assigned: true, customerReply: true, slaWarning: true }
+  let subscriptions = 0
+  const writes: Array<{ method: string; path: string; body: unknown }> = []
+  await page.route("**/api/v1/users/me/push**", async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (request.method() === "GET") return route.fulfill({ json: configured
+      ? { enabled: true, publicKey: "BAEC_w", subscriptionCount: subscriptions, preferences } : { enabled: false, subscriptionCount: 0, preferences } })
+    writes.push({ method: request.method(), path, body: request.postDataJSON() })
+    if (path.endsWith("/preferences")) {
+      preferences = request.postDataJSON()
+      return route.fulfill({ json: preferences })
+    }
+    subscriptions += path.endsWith("/remove") ? -1 : 1
+    return route.fulfill({ status: 204 })
+  })
+
+  await page.goto("/settings")
+  await page.getByRole("tab", { name: "Inbox preferences" }).click()
+  const card = page.locator("[data-push-notifications]")
+  await expect(card).toContainText("Push notifications are not configured on the server.")
+
+  configured = true
+  await page.reload()
+  await page.getByRole("tab", { name: "Inbox preferences" }).click()
+  await expect(card).toContainText("Off for this device.")
+  await card.getByRole("button", { name: "Turn on for this device" }).click()
+  await expect(card).toContainText("On for this device.")
+  expect(writes[0]).toEqual({ method: "POST", path: "/api/v1/users/me/push/subscriptions",
+    body: { endpoint: "https://fcm.googleapis.com/fcm/send/e2e-device", keys: { p256dh: "BPk-e2e", auth: "e2e-auth" } } })
+  await expect(card).toContainText("Registered devices: 1.")
+
+  await card.getByRole("checkbox", { name: /Customer reply/ }).uncheck()
+  await expect(card.getByRole("checkbox", { name: /Customer reply/ })).not.toBeChecked()
+  expect(writes[1]).toEqual({ method: "PUT", path: "/api/v1/users/me/push/preferences",
+    body: { newCase: true, assigned: true, customerReply: false, slaWarning: true } })
+
+  await card.getByRole("button", { name: "Turn off on this device" }).click()
+  await expect(card).toContainText("Off for this device.")
+  expect(writes[2]).toEqual({ method: "POST", path: "/api/v1/users/me/push/subscriptions/remove",
+    body: { endpoint: "https://fcm.googleapis.com/fcm/send/e2e-device" } })
+  expect(externalRequests).toEqual([])
+})
+
 test("Routing rules are added, reordered and skip people who set an absence (DEC-ROUTING-RULES-001)", async ({ page }) => {
   const { externalRequests } = await preparePage(page, true, { english: true })
   await prepareSettingsApi(page)

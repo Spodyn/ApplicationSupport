@@ -1200,7 +1200,10 @@
     "Onet Poczta": "Onet Poczta",
     "Poczta WP": "Poczta WP",
     "Poczta Interia": "Poczta Interia",
-    "Poczta o2": "Poczta o2"
+    "Poczta o2": "Poczta o2",
+    "Raport tygodniowy nie dotyczy jednej sprawy, więc nie trafi do właściciela sprawy. Dodaj administratorów albo adres.": "Raport tygodniowy nie dotyczy jednej sprawy, więc nie trafi do właściciela sprawy. Dodaj administratorów albo adres.",
+    "Raport tygodniowy": "Raport tygodniowy",
+    "Raport tygodniowy (poniedziałek 8:00)": "Raport tygodniowy (poniedziałek 8:00)"
   },
   "statistics": {
     "Odsetek spraw z pierwszą odpowiedzią w terminie wśród spraw z rozstrzygniętym wynikiem SLA pierwszej odpowiedzi.": "Odsetek spraw z pierwszą odpowiedzią w terminie wśród spraw z rozstrzygniętym wynikiem SLA pierwszej odpowiedzi.",
@@ -1755,5 +1758,34 @@
     "Zmień termin": "Zmień termin",
     "Ustaw nieobecność": "Ustaw nieobecność",
     "Jestem z powrotem": "Jestem z powrotem"
+  },
+  "push": {
+    "Powiadomienia push są włączone na tym urządzeniu.": "Powiadomienia push są włączone na tym urządzeniu.",
+    "Przeglądarka nie zezwoliła na powiadomienia.": "Przeglądarka nie zezwoliła na powiadomienia.",
+    "Nie udało się włączyć powiadomień push.": "Nie udało się włączyć powiadomień push.",
+    "Wyłączono powiadomienia push na tym urządzeniu.": "Wyłączono powiadomienia push na tym urządzeniu.",
+    "Nie udało się wyłączyć powiadomień push.": "Nie udało się wyłączyć powiadomień push.",
+    "Nie udało się zapisać rodzajów powiadomień.": "Nie udało się zapisać rodzajów powiadomień.",
+    "Powiadomienia push": "Powiadomienia push",
+    "Powiadomienie pokazuje tylko numer sprawy, kanał i nadawcę — bez treści wiadomości. Kliknięcie otwiera sprawę.": "Powiadomienie pokazuje tylko numer sprawy, kanał i nadawcę — bez treści wiadomości. Kliknięcie otwiera sprawę.",
+    "Nie udało się wczytać ustawień powiadomień push.": "Nie udało się wczytać ustawień powiadomień push.",
+    "Powiadomienia push nie są skonfigurowane na serwerze. Administrator musi ustawić klucze VAPID.": "Powiadomienia push nie są skonfigurowane na serwerze. Administrator musi ustawić klucze VAPID.",
+    "Na iPhonie i iPadzie dodaj aplikację do ekranu początkowego (Udostępnij → Do ekranu początkowego), otwórz ją stamtąd i włącz powiadomienia.": "Na iPhonie i iPadzie dodaj aplikację do ekranu początkowego (Udostępnij → Do ekranu początkowego), otwórz ją stamtąd i włącz powiadomienia.",
+    "Ta przeglądarka nie obsługuje powiadomień push.": "Ta przeglądarka nie obsługuje powiadomień push.",
+    "Powiadomienia są zablokowane w ustawieniach przeglądarki. Zezwól na nie dla tej strony i odśwież.": "Powiadomienia są zablokowane w ustawieniach przeglądarki. Zezwól na nie dla tej strony i odśwież.",
+    "Włączone na tym urządzeniu.": "Włączone na tym urządzeniu.",
+    "Wyłączone na tym urządzeniu.": "Wyłączone na tym urządzeniu.",
+    "Wyłącz na tym urządzeniu": "Wyłącz na tym urządzeniu",
+    "Włącz na tym urządzeniu": "Włącz na tym urządzeniu",
+    "Powiadamiaj mnie o": "Powiadamiaj mnie o",
+    "Zarejestrowane urządzenia: {{count}}.": "Zarejestrowane urządzenia: {{count}}.",
+    "Nowa sprawa": "Nowa sprawa",
+    "Gdy przychodzi sprawa, której nikt jeszcze nie przejął.": "Gdy przychodzi sprawa, której nikt jeszcze nie przejął.",
+    "Przypisanie do mnie": "Przypisanie do mnie",
+    "Gdy ktoś inny przekaże Ci sprawę.": "Gdy ktoś inny przekaże Ci sprawę.",
+    "Odpowiedź klienta": "Odpowiedź klienta",
+    "Gdy klient odpisze w Twojej sprawie.": "Gdy klient odpisze w Twojej sprawie.",
+    "Zbliża się termin SLA": "Zbliża się termin SLA",
+    "Gdy do terminu odpowiedzi zostaje niewiele czasu.": "Gdy do terminu odpowiedzi zostaje niewiele czasu."
   }
 }

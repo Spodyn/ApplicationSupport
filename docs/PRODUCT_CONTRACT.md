@@ -429,3 +429,20 @@ DEC-ROUTING-RULES-001 lets administrators give new Cases an owner automatically 
 - **Away:** every user can set a personal "away until" (up to a year ahead) in Preferencje skrzynki and clear it with "Jestem z powrotem". It only affects routing; Cases already assigned stay with their owner.
 
 Rules never set any other status, never re-route follow-up messages and do not change roles or permissions. Creating, editing, reordering and deleting rules is limited to administrators and audited. A condition on the AI Case topic is added only together with the AI feature.
+
+## Owner-approved Web Push and weekly report (2026-12-04)
+
+DEC-WEB-PUSH-001 adds browser push notifications:
+
+- **Per device:** in Preferencje skrzynki a person turns push on for the current browser ("Włącz na tym urządzeniu") and off again; the browser asks for permission. On iPhone and iPad the app must first be added to the home screen. When the server has no VAPID keys the card says push is not configured.
+- **Kinds (per person, all on by default):** a new Case nobody has claimed; a Case someone else assigned to me; a customer reply in my Case (not the first message); an approaching SLA deadline (to the owner, or to everyone for an unclaimed Case).
+- **Content:** Case reference, channel, sender and platform only — never a message body — in the organisation's language. Clicking opens the Case in the application.
+- **Delivery:** durable, deduplicated per event and person, retried with backoff for 24 hours; subscriptions the push service reports as gone are removed. A person keeps at most ten devices.
+
+DEC-WEEKLY-REPORT-001 adds a weekly summary to system e-mail:
+
+- **Opt-in by rule:** an e-mail rule (Settings → Powiadomienia) selects "Raport tygodniowy". Recipients are administrators and fixed addresses; "Właściciel sprawy" does not apply and the editor says so.
+- **When:** Monday from 08:00 in the business-hours time zone, once per ISO week, covering the previous Monday–Sunday.
+- **Content:** new, resolved and currently open Cases; median first response; first-response SLA met (met/due); the five busiest channels; the five oldest open Cases with customer and age. Figures, names and Case references only — never conversation text.
+
+Neither feature changes workflow statuses, roles, permissions or SLA calculation.

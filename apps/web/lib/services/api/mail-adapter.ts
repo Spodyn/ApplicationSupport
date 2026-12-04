@@ -6,8 +6,7 @@ import type {
   ApiTransport,
 } from "@usi/api-client/generated"
 import { createApiClient } from "@usi/api-client/generated"
-import type { NotificationType } from "@/lib/domain/administration"
-import type { MailDelivery, MailNotificationRule, MailRecipient, MailSecurity, MailSettings } from "@/lib/domain/mail"
+import type { MailDelivery, MailEventType, MailNotificationRule, MailRecipient, MailSecurity, MailSettings } from "@/lib/domain/mail"
 import type { MailRepository } from "../mail"
 import { browserApiTransport } from "./http-transport"
 
@@ -47,7 +46,7 @@ function mapRule(view: ApiMailSettingsServiceRuleView): MailNotificationRule {
     id: view.id,
     name: view.name,
     enabled: view.enabled,
-    types: view.eventTypes as NotificationType[],
+    types: view.eventTypes as MailEventType[],
     recipients: view.recipients.map(mapRecipient),
   }
 }

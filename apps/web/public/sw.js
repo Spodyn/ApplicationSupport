@@ -39,3 +39,35 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(caches.match(request).then((cached) => cached || fetch(request)))
   }
 })
+
+// DEC-WEB-PUSH-001: the server sends metadata-only notifications; nothing here reads or caches API responses.
+function notificationTarget(url) {
+  return typeof url === "string" && url.startsWith("/") && !url.startsWith("//") && !url.includes("\\") ? url : "/cases"
+}
+
+self.addEventListener("push", (event) => {
+  let payload = {}
+  try {
+    payload = event.data ? event.data.json() : {}
+  } catch {
+    payload = {}
+  }
+  const title = typeof payload.title === "string" && payload.title ? payload.title : "Unified Support Inbox"
+  event.waitUntil(self.registration.showNotification(title, {
+    body: typeof payload.body === "string" ? payload.body : "",
+    tag: typeof payload.tag === "string" ? payload.tag : undefined,
+    icon: "/pwa/icon-192",
+    badge: "/pwa/icon-192",
+    data: { url: notificationTarget(payload.url) },
+  }))
+})
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close()
+  const target = new URL(notificationTarget(event.notification.data && event.notification.data.url), self.location.origin).href
+  event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
+    const open = windows.find((client) => new URL(client.url).origin === self.location.origin)
+    if (open) return open.navigate(target).then((client) => (client || open).focus())
+    return self.clients.openWindow(target)
+  }))
+})

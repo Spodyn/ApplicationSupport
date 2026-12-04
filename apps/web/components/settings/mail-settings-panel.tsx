@@ -21,8 +21,7 @@ import { ConfirmDialog } from "@/components/design-system/confirm-dialog"
 import { ErrorState } from "@/components/design-system/data-states"
 import { SettingsPageSkeleton } from "@/components/design-system/page-skeletons"
 import { notify } from "@/components/design-system/notify"
-import type { NotificationType } from "@/lib/domain/administration"
-import { mailPresets, type MailDelivery, type MailNotificationRule, type MailPreset, type MailSecurity, type MailSettings } from "@/lib/domain/mail"
+import { mailPresets, weeklyReportReachesNobody, type MailDelivery, type MailEventType, type MailNotificationRule, type MailPreset, type MailSecurity, type MailSettings } from "@/lib/domain/mail"
 import { formatDateTime } from "@/lib/format"
 import { userError } from "@/lib/i18n/errors"
 import { useT } from "@/lib/i18n/provider"
@@ -65,6 +64,12 @@ const templateLabels: Record<MailDelivery["template"], string> = {
   password_reset: "Reset hasła",
   invitation: "Zaproszenie",
   notification: "Powiadomienie",
+  weekly_report: "Raport tygodniowy",
+}
+
+const mailEventLabels: Record<MailEventType, string> = {
+  ...notificationTypeLabels,
+  weekly_report: "Raport tygodniowy (poniedziałek 8:00)",
 }
 
 interface SettingsForm extends MailSettings {
@@ -305,7 +310,7 @@ export function MailNotificationRules() {
               ) : data.map((rule) => (
                 <TableRow key={rule.id}>
                   <TableCell className="font-medium">{rule.name}</TableCell>
-                  <TableCell><div className="flex flex-wrap gap-1">{rule.types.map((type) => <Badge key={type} variant="secondary">{t(notificationTypeLabels[type])}</Badge>)}</div></TableCell>
+                  <TableCell><div className="flex flex-wrap gap-1">{rule.types.map((type) => <Badge key={type} variant="secondary">{t(mailEventLabels[type])}</Badge>)}</div></TableCell>
                   <TableCell><div className="flex flex-wrap gap-1">{recipientLabel(rule).map((label) => <Badge key={label} variant="outline">{label}</Badge>)}</div></TableCell>
                   <TableCell>
                     <div className="flex items-center gap-2">
@@ -337,7 +342,7 @@ export function MailNotificationRules() {
               <Field label={t("Nazwa")}><Input value={edited.name} maxLength={160} onChange={(event) => setEdited({ ...edited, name: event.target.value })} /></Field>
               <fieldset className="grid gap-2 rounded-lg border p-3">
                 <legend className="px-1 text-sm font-medium">{t("Zdarzenia")}</legend>
-                {(Object.entries(notificationTypeLabels) as [NotificationType, string][]).map(([type, label]) => (
+                {(Object.entries(mailEventLabels) as [MailEventType, string][]).map(([type, label]) => (
                   <label key={type} className="flex items-center gap-2 text-sm">
                     <input type="checkbox" className="size-4 accent-primary" checked={edited.types.includes(type)}
                       onChange={(event) => setEdited({ ...edited, types: event.target.checked ? [...edited.types, type] : edited.types.filter((item) => item !== type) })} />
@@ -354,6 +359,9 @@ export function MailNotificationRules() {
                     value={addresses} spellCheck={false} onChange={(event) => setAddresses(event.target.value)} />
                 </Field>
               </fieldset>
+              {weeklyReportReachesNobody({ types: edited.types, recipients: draftRecipients() }) && (
+                <p role="status" className="text-[12.5px] text-muted-foreground">{t("Raport tygodniowy nie dotyczy jednej sprawy, więc nie trafi do właściciela sprawy. Dodaj administratorów albo adres.")}</p>
+              )}
               <SettingSwitch label={t("Reguła aktywna")} description={t("Wyłączona reguła nie wysyła e-maili.")} checked={edited.enabled}
                 onChange={(enabled) => setEdited({ ...edited, enabled })} />
             </div>

@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Map;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Fixed PL/EN templates. Every variable is HTML-escaped and stripped of control characters;
@@ -18,6 +19,7 @@ final class MailTemplates {
     static final String INVITATION = "INVITATION";
     static final String NOTIFICATION = "NOTIFICATION";
     static final String TEST = "TEST";
+    static final String WEEKLY_REPORT = "WEEKLY_REPORT";
 
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'")
             .withZone(ZoneId.of("UTC"));
@@ -27,7 +29,8 @@ final class MailTemplates {
             "sla_warning", new String[] {"Ostrzeżenie SLA", "SLA warning"},
             "unclaimed_too_long", new String[] {"Sprawa nieprzejęta zbyt długo", "Case unclaimed too long"},
             "in_progress_too_long", new String[] {"Sprawa w trakcie zbyt długo", "Case in progress too long"},
-            "integration_disconnected", new String[] {"Rozłączona integracja", "Integration disconnected"});
+            "integration_disconnected", new String[] {"Rozłączona integracja", "Integration disconnected"},
+            "weekly_report", new String[] {"Raport tygodniowy", "Weekly report"});
 
     private MailTemplates() {
     }
@@ -71,6 +74,70 @@ final class MailTemplates {
                 : "Automatic notification. The customer conversation is available only in the application.";
         return build(recipient, subject, organization, event, details.toString().strip(),
                 link == null ? null : (pl ? "Otwórz w aplikacji" : "Open in the application"), link, footer);
+    }
+
+    /** DEC-WEEKLY-REPORT-001: the previous week's figures; counts, durations, channel names and Case references only. */
+    static OutgoingMail weeklyReport(String recipient, MailLocale locale, String organization, JsonNode report, String baseUrl) {
+        boolean pl = locale == MailLocale.PL;
+        String week = text(report, "week");
+        StringBuilder body = new StringBuilder();
+        body.append(pl ? "Okres: " : "Period: ").append(text(report, "from")).append(" – ").append(text(report, "to"))
+                .append(" (").append(text(report, "timezone")).append(")\n\n");
+        body.append(pl ? "Nowe sprawy: " : "New cases: ").append(number(report, "created")).append('\n');
+        body.append(pl ? "Rozwiązane: " : "Resolved: ").append(number(report, "resolved")).append('\n');
+        body.append(pl ? "Otwarte teraz: " : "Open now: ").append(number(report, "open")).append('\n');
+        JsonNode median = report.get("medianFirstResponseSeconds");
+        body.append(pl ? "Mediana pierwszej odpowiedzi: " : "Median first response: ")
+                .append(median == null || median.isNull() ? "—" : duration(median.asLong(), pl)).append('\n');
+        long due = number(report, "slaDue");
+        body.append(pl ? "SLA pierwszej odpowiedzi dotrzymane: " : "First-response SLA met: ")
+                .append(due == 0 ? "—" : Math.round(100.0 * number(report, "slaMet") / due) + "% (" + number(report, "slaMet") + "/" + due + ")")
+                .append('\n');
+        JsonNode channels = report.get("channels");
+        if (channels != null && !channels.isEmpty()) {
+            body.append('\n').append(pl ? "Najwięcej spraw — kanały:" : "Busiest channels:").append('\n');
+            channels.forEach(item -> body.append("• ").append(text(item, "channel")).append(" (").append(provider(text(item, "provider")))
+                    .append("): ").append(number(item, "count")).append('\n'));
+        }
+        JsonNode oldest = report.get("oldestOpen");
+        if (oldest != null && !oldest.isEmpty()) {
+            body.append('\n').append(pl ? "Najstarsze otwarte sprawy:" : "Oldest open cases:").append('\n');
+            oldest.forEach(item -> body.append("• ").append(text(item, "reference")).append(" — ").append(text(item, "customer"))
+                    .append(", ").append(number(item, "ageDays")).append(pl ? " dni" : " days").append('\n'));
+        }
+        String subject = "[" + organization + "] " + (pl ? "Raport tygodniowy " : "Weekly report ") + week;
+        String footer = pl
+                ? "Raport wysyłany w każdy poniedziałek. Zawiera tylko liczby i numery spraw — bez treści rozmów."
+                : "Sent every Monday. It contains only figures and case numbers — never conversation text.";
+        return build(recipient, subject, organization, (pl ? "Raport tygodniowy " : "Weekly report ") + week, body.toString().strip(),
+                pl ? "Otwórz statystyki" : "Open statistics", baseUrl + "/statistics", footer);
+    }
+
+    private static String text(JsonNode node, String field) {
+        JsonNode value = node.get(field);
+        return value == null || value.isNull() ? "" : value.asString();
+    }
+
+    private static long number(JsonNode node, String field) {
+        JsonNode value = node.get(field);
+        return value == null || value.isNull() ? 0 : value.asLong();
+    }
+
+    static String duration(long seconds, boolean pl) {
+        if (seconds < 60) return seconds + " s";
+        long minutes = Math.round(seconds / 60.0);
+        if (minutes < 60) return minutes + " min";
+        return (minutes / 60) + (pl ? " godz. " : " h ") + (minutes % 60) + " min";
+    }
+
+    private static String provider(String code) {
+        return switch (code) {
+            case "SLACK" -> "Slack";
+            case "TEAMS" -> "Microsoft Teams";
+            case "TELEGRAM" -> "Telegram";
+            case "EMAIL" -> "E-mail";
+            default -> code;
+        };
     }
 
     static OutgoingMail test(String recipient, MailLocale locale, String organization) {

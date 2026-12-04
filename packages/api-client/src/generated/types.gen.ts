@@ -356,7 +356,7 @@ export type ApiMailSettingsServiceRuleInput = {
   "id"?: string | null
   "name": string
   "enabled"?: boolean
-  "eventTypes": Array<"sla_breached" | "sla_warning" | "unclaimed_too_long" | "in_progress_too_long" | "integration_disconnected">
+  "eventTypes": Array<"sla_breached" | "sla_warning" | "unclaimed_too_long" | "in_progress_too_long" | "integration_disconnected" | "weekly_report">
   "severityFilters"?: Array<string>
   "recipients": Array<ApiMailSettingsServiceRecipientInput>
 }
@@ -365,7 +365,7 @@ export type ApiMailSettingsServiceRuleView = {
   "id": string
   "name": string
   "enabled": boolean
-  "eventTypes": Array<"sla_breached" | "sla_warning" | "unclaimed_too_long" | "in_progress_too_long" | "integration_disconnected">
+  "eventTypes": Array<"sla_breached" | "sla_warning" | "unclaimed_too_long" | "in_progress_too_long" | "integration_disconnected" | "weekly_report">
   "severityFilters": Array<string>
   "recipients": Array<ApiMailSettingsServiceRecipientInput>
   "updatedAt": string
@@ -561,6 +561,34 @@ export type ApiProblem = {
 }
 
 export type ApiProblemCode = "VALIDATION_FAILED" | "INVALID_CURSOR" | "AUTHENTICATION_REQUIRED" | "ACCESS_DENIED" | "RESOURCE_NOT_FOUND" | "CONFLICT" | "CASE_ALREADY_CLAIMED" | "RATE_LIMITED" | "PROVIDER_FAILURE" | "APPLICATION_FAILURE" | "INTERNAL_ERROR" | "ATTACHMENT_TYPE_REJECTED" | "ATTACHMENT_TOO_LARGE" | "TEAMS_CONVERSATION_MODE_AMBIGUOUS" | "TEAMS_CONVERSATION_MODE_ACTIVE_CHANNEL_CASE" | "TEAMS_CONVERSATION_MODE_DELIVERY_PENDING"
+
+export type ApiPushSubscriptionControllerKeys = {
+  "p256dh"?: string
+  "auth"?: string
+}
+
+export type ApiPushSubscriptionControllerPreferences = {
+  "newCase": boolean
+  "assigned": boolean
+  "customerReply": boolean
+  "slaWarning": boolean
+}
+
+export type ApiPushSubscriptionControllerPushStatus = {
+  "enabled": boolean
+  "publicKey"?: string
+  "subscriptionCount": number
+  "preferences"?: ApiPushSubscriptionControllerPreferences
+}
+
+export type ApiPushSubscriptionControllerRemoveInput = {
+  "endpoint"?: string
+}
+
+export type ApiPushSubscriptionControllerSubscriptionInput = {
+  "endpoint"?: string
+  "keys"?: ApiPushSubscriptionControllerKeys
+}
 
 export type ApiSavedReplyControllerArchiveRequest = {
   "archived": boolean

@@ -171,6 +171,8 @@ class BootstrapSecurityConfiguration {
                         // DEC-ROUTING-RULES-001: personal "away until" read by round-robin routing.
                         .requestMatchers(HttpMethod.GET, "/api/v1/users/me/away").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/v1/users/me/away").authenticated()
+                        // DEC-WEB-PUSH-001: each person manages their own browser subscriptions and preferences.
+                        .requestMatchers("/api/v1/users/me/push", "/api/v1/users/me/push/**").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/v1/messages/*/mutations", "/api/v1/messages/*/mutations/*/retry").authenticated()
                         // DEC-SAVED-REPLIES-001: personal replies for everyone; the service restricts TEAM writes to ADMIN.
                         .requestMatchers("/api/v1/saved-replies", "/api/v1/saved-replies/**").authenticated()

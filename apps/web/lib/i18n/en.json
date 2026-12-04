@@ -1200,7 +1200,10 @@
     "Onet Poczta": "Onet Mail",
     "Poczta WP": "WP Mail",
     "Poczta Interia": "Interia Mail",
-    "Poczta o2": "o2 Mail"
+    "Poczta o2": "o2 Mail",
+    "Raport tygodniowy nie dotyczy jednej sprawy, więc nie trafi do właściciela sprawy. Dodaj administratorów albo adres.": "The weekly report is not about a single case, so it does not go to the case owner. Add administrators or an address.",
+    "Raport tygodniowy": "Weekly report",
+    "Raport tygodniowy (poniedziałek 8:00)": "Weekly report (Monday 8:00)"
   },
   "statistics": {
     "Odsetek spraw z pierwszą odpowiedzią w terminie wśród spraw z rozstrzygniętym wynikiem SLA pierwszej odpowiedzi.": "Share of Cases with an on-time first response among Cases with a measured first-response outcome.",
@@ -1755,5 +1758,34 @@
     "Zmień termin": "Change date",
     "Ustaw nieobecność": "Set absence",
     "Jestem z powrotem": "I'm back"
+  },
+  "push": {
+    "Powiadomienia push są włączone na tym urządzeniu.": "Push notifications are on for this device.",
+    "Przeglądarka nie zezwoliła na powiadomienia.": "The browser did not allow notifications.",
+    "Nie udało się włączyć powiadomień push.": "Could not turn on push notifications.",
+    "Wyłączono powiadomienia push na tym urządzeniu.": "Push notifications are off for this device.",
+    "Nie udało się wyłączyć powiadomień push.": "Could not turn off push notifications.",
+    "Nie udało się zapisać rodzajów powiadomień.": "Could not save the notification types.",
+    "Powiadomienia push": "Push notifications",
+    "Powiadomienie pokazuje tylko numer sprawy, kanał i nadawcę — bez treści wiadomości. Kliknięcie otwiera sprawę.": "A notification shows only the case number, channel and sender — never the message text. Clicking it opens the case.",
+    "Nie udało się wczytać ustawień powiadomień push.": "Could not load push notification settings.",
+    "Powiadomienia push nie są skonfigurowane na serwerze. Administrator musi ustawić klucze VAPID.": "Push notifications are not configured on the server. An administrator has to set the VAPID keys.",
+    "Na iPhonie i iPadzie dodaj aplikację do ekranu początkowego (Udostępnij → Do ekranu początkowego), otwórz ją stamtąd i włącz powiadomienia.": "On iPhone and iPad, add the app to your home screen (Share → Add to Home Screen), open it from there and turn notifications on.",
+    "Ta przeglądarka nie obsługuje powiadomień push.": "This browser does not support push notifications.",
+    "Powiadomienia są zablokowane w ustawieniach przeglądarki. Zezwól na nie dla tej strony i odśwież.": "Notifications are blocked in the browser settings. Allow them for this site and reload.",
+    "Włączone na tym urządzeniu.": "On for this device.",
+    "Wyłączone na tym urządzeniu.": "Off for this device.",
+    "Wyłącz na tym urządzeniu": "Turn off on this device",
+    "Włącz na tym urządzeniu": "Turn on for this device",
+    "Powiadamiaj mnie o": "Notify me about",
+    "Zarejestrowane urządzenia: {{count}}.": "Registered devices: {{count}}.",
+    "Nowa sprawa": "New case",
+    "Gdy przychodzi sprawa, której nikt jeszcze nie przejął.": "When a case arrives that nobody has taken yet.",
+    "Przypisanie do mnie": "Assigned to me",
+    "Gdy ktoś inny przekaże Ci sprawę.": "When someone else hands you a case.",
+    "Odpowiedź klienta": "Customer reply",
+    "Gdy klient odpisze w Twojej sprawie.": "When a customer replies in your case.",
+    "Zbliża się termin SLA": "SLA deadline approaching",
+    "Gdy do terminu odpowiedzi zostaje niewiele czasu.": "When little time is left before the response deadline."
   }
 }

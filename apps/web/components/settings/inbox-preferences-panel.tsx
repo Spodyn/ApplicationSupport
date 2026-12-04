@@ -4,6 +4,7 @@ import Link from "next/link"
 import { useT } from "@/lib/i18n/provider"
 import { useCurrentUser, useInboxPreferences, useSaveInboxPreferences } from "@/lib/services/queries"
 import { AwayStatusCard } from "./away-status-card"
+import { PushNotificationsCard } from "./push-notifications-card"
 import { saveSendShortcut, useSendShortcut } from "@/lib/services/send-shortcut"
 import { Button } from "@/components/ui/button"
 import { SettingsSection } from "./settings-section"
@@ -48,6 +49,7 @@ export function InboxPreferencesPanel() {
         </label>)}
       </fieldset>
       <AwayStatusCard />
+      <PushNotificationsCard />
     </SettingsSection>
   )
 }

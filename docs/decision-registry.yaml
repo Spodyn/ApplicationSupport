@@ -719,6 +719,18 @@ decisions:
     source: [OWNER_ROADMAP_2026_12_DECISIONS]
     rule: Administrators define ordered routing rules (Settings → Reguły). A rule matches a new Case when ANY of its conditions match - channel, customer, or a phrase in the first customer message (case-insensitive); a rule without conditions matches every new Case. The backend evaluates enabled rules in order when intake creates a Case; the first matching rule with an available target assigns it with the existing ASSIGN semantics (owner set, NEW to VERIFICATION, SLA claim recorded, audited as SYSTEM with the rule id). A target is one person or a group served round-robin; round-robin and single-person rules skip people who are inactive or away (each person sets a personal "away until", at most a year ahead). When no rule applies the Case stays NEW. Rules never set any other status, never re-route follow-up messages and never change roles or permissions. Rule changes are ADMIN-only and audited. A rule condition on the AI Case topic is added only together with the AI feature.
     canonical_docs: [PRODUCT_CONTRACT.md]
+  - id: DEC-WEB-PUSH-001
+    status: owner-approved
+    date: '2026-12-04'
+    source: [OWNER_ROADMAP_2026_12_DECISIONS]
+    rule: Users can turn on Web Push notifications per device in Preferencje skrzynki and choose the kinds they receive - a new unclaimed Case, a Case assigned to them by someone else, a customer reply in their Case, and an approaching SLA deadline. The server holds the VAPID keys (environment secrets), encrypts every push (RFC 8291 aes128gcm) and sends only to an allowlist of browser push services over HTTPS. A notification carries metadata only (Case reference, channel, sender, provider) and opens the Case inside the application; never a message body. Deliveries are durable, deduplicated and retried; gone subscriptions are removed. Push is off until VAPID keys are configured. The service worker never caches API responses. On iPhone/iPad the app must be added to the home screen first.
+    canonical_docs: [PRODUCT_CONTRACT.md, SECURITY.md, OPERATIONS.md]
+  - id: DEC-WEEKLY-REPORT-001
+    status: owner-approved
+    date: '2026-12-04'
+    source: [OWNER_ROADMAP_2026_12_DECISIONS]
+    rule: An e-mail rule may select the weekly_report event. On Monday from 08:00 in the business-hours time zone the system mail sends each of its recipients (administrators and fixed addresses; Case owner does not apply) one summary of the previous ISO week - new, resolved and open Cases, median first response, first-response SLA met, the busiest channels and the oldest open Cases. It is sent once per ISO week and carries figures, channel names and Case references only, never conversation text.
+    canonical_docs: [PRODUCT_CONTRACT.md, OPERATIONS.md]
 
 technical_resolutions:
   - id: TECH-TEAMS-SELECTED-FILES-001

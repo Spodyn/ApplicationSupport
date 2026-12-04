@@ -30,7 +30,8 @@ class ModulithArchitectureTests {
             "storage",
             "provider",
             "replies",
-            "routing");
+            "routing",
+            "push");
 
     @Test
     void verifiesModularMonolithStructure() {

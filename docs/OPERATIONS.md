@@ -292,3 +292,10 @@ Deploy and verify the Teams routing compatibility image across every writer befo
 - Configure SMTP under Settings → Connections → E-mail, save, then *Send test* before enabling. Delivery status and stable error codes are shown under *Recent e-mails*.
 - Set SPF, DKIM and DMARC for the sender domain. Rotating `usi.mail.credential-key` (or the cursor-signing key it defaults to) requires re-entering the SMTP password.
 - The `usi.mail.worker.enabled` property (default `true`) controls the sender. Failed deliveries are retried 8 times with backoff and then kept as `FAILED` with an error code; no payload is retained. See [SYSTEM_MAIL.md](SYSTEM_MAIL.md).
+- Weekly report (DEC-WEEKLY-REPORT-001): `usi.mail.weekly-report.enabled` (default `true`) queues it on Monday from 08:00 in the business-hours time zone for rules that select "Raport tygodniowy"; the deduplication key `weekly-report:<ISO week>|<recipient>` keeps it to one e-mail per week across restarts and instances.
+
+## Web Push (DEC-WEB-PUSH-001)
+
+- Push stays off until all three values are set: the public key `USI_PUSH_VAPID_PUBLIC_KEY` (base64url, 65-byte uncompressed P-256 point), the contact `USI_PUSH_VAPID_SUBJECT` (`mailto:` or `https:`) and the private key (base64url, 32-byte scalar). Locally the private key may be `USI_PUSH_VAPID_PRIVATE_KEY`; in staging and production it is the file `usi.push.vapid-private-key` in the core secrets directory (`USI_CORE_SECRETS_DIRECTORY`, read through configtree), never an environment variable.
+- Generate a key pair once per environment, e.g. `npx web-push generate-vapid-keys`, and store it in the secret manager. Rotating the keys invalidates existing browser subscriptions; people turn push on again.
+- `usi.push.worker.enabled` (default `true`) sends pushes every `usi.push.worker.poll-interval` (10 s); `usi.push.event-worker.enabled` (on in local/prod) consumes Case events from the `usi.push.events` queue. Failed pushes retry six times with backoff within 24 hours, then stay `FAILED` with a code in `push_deliveries`.
