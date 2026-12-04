@@ -21,7 +21,9 @@ import { ResizeGrip, usePanelWidth } from "@/components/design-system/panel-resi
 import { BulkCaseToolbar } from "./bulk-case-toolbar"
 import { CaseListItem } from "./case-list-item"
 import { CaseDetails } from "./case-details"
-import { ConversationPanel } from "./conversation-panel"
+import { ConversationPanel, type ConversationShortcuts } from "./conversation-panel"
+import { ShortcutCheatSheet } from "./shortcut-cheat-sheet"
+import { isTypingTarget, shortcutAction } from "@/lib/domain/shortcuts"
 import { providerLabel, toPresentation, type CasePresentation } from "./case-presentation"
 
 const quickViews = [
@@ -258,6 +260,48 @@ function CaseWorkspace({
     }
   }
 
+  const conversationShortcuts = useRef<ConversationShortcuts>(null)
+  const [cheatSheetOpen, setCheatSheetOpen] = useState(false)
+  const openListedCase = (id: string) => {
+    setSelectedCaseId(id)
+    onOpenCase(id)
+    setMobileConversationOpen(true)
+    requestAnimationFrame(() => document.querySelector(`[data-case-id="${CSS.escape(id)}"]`)?.scrollIntoView?.({ block: "nearest" }))
+  }
+  /** J/K: move through the Cases of the current view, keeping the list order the agent sees. */
+  const moveSelection = (delta: 1 | -1) => {
+    if (!presentations.length) return
+    const index = presentations.findIndex((item) => item.id === selectedId)
+    const target = presentations[index < 0 ? 0 : Math.min(Math.max(index + delta, 0), presentations.length - 1)]
+    if (target && target.id !== selectedId) openListedCase(target.id)
+  }
+  /** Next-Case mode: after a resolution the following Case of the current view opens (the previous one at the end). */
+  const openNextAfterResolve = (resolvedId: string) => {
+    const index = presentations.findIndex((item) => item.id === resolvedId)
+    const next = index < 0 ? undefined : presentations.slice(index + 1).find((item) => !item.terminal)
+      ?? presentations.slice(0, index).reverse().find((item) => !item.terminal)
+    if (next) openListedCase(next.id)
+  }
+  const shortcutHandler = useRef<(event: KeyboardEvent) => void>(() => {})
+  useEffect(() => {
+    shortcutHandler.current = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || isTypingTarget(event.target)) return
+      const action = shortcutAction(event)
+      if (!action) return
+      // Open dialogs (including the cheat sheet) keep their own keyboard handling.
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
+      event.preventDefault()
+      if (action === "help") setCheatSheetOpen(true)
+      else if (action === "next" || action === "previous") moveSelection(action === "next" ? 1 : -1)
+      else conversationShortcuts.current?.[action]()
+    }
+  })
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => shortcutHandler.current(event)
+    document.addEventListener("keydown", listener)
+    return () => document.removeEventListener("keydown", listener)
+  }, [])
+
   const returnToQueue = () => {
     setDrawerOpen(false)
     setMobileConversationOpen(false)
@@ -445,6 +489,8 @@ function CaseWorkspace({
         detailsToggleRef={detailsToggleRef}
         conversationTitleRef={conversationTitleRef}
         className={cn("flex-1", mobileConversationOpen ? "flex" : "hidden md:flex")}
+        shortcutsRef={conversationShortcuts}
+        onResolved={() => openNextAfterResolve(selectedPresentation.id)}
       /> : <section className="hidden min-h-0 flex-1 items-center justify-center bg-background text-[13px] text-muted-foreground md:flex">{casesQuery.isError ? t("Nie udało się wczytać rozmowy.") : t("Wybierz rozmowę")}</section>}
       {selectedPresentation && (wideInbox ? desktopDetailsOpen && (<>
         <ResizeGrip label={t("Zmień szerokość szczegółów sprawy")} panel={detailsPanel} direction={-1} />
@@ -466,6 +512,7 @@ function CaseWorkspace({
           </SheetContent>
         </Sheet>
       ))}
+      <ShortcutCheatSheet open={cheatSheetOpen} onOpenChange={setCheatSheetOpen} />
     </main>
   )
 }

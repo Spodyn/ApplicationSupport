@@ -1,6 +1,6 @@
 "use client"
 
-import { useLayoutEffect, useRef, useState, type RefObject } from "react"
+import { useImperativeHandle, useLayoutEffect, useRef, useState, type Ref, type RefObject } from "react"
 import { AlarmClock, ArrowLeft, Check, PanelRight, RotateCcw, ShieldCheck, ThumbsDown, UserRound } from "lucide-react"
 import type { InboxActivity, InboxCase, InboxMessage } from "@/lib/domain/inbox"
 import { localSnoozeDateTime, validCustomSnooze, type SnoozeBusinessPreset } from "@/lib/domain/snooze"
@@ -22,8 +22,16 @@ import { PreviousCaseHistory } from "./previous-case-history"
 import { SnoozeTime } from "./case-details"
 import { statusChipClass, type CasePresentation } from "./case-presentation"
 
+/** Keyboard shortcuts reach the open conversation through this handle; each returns false when unavailable. */
+export interface ConversationShortcuts {
+  reply: () => boolean
+  note: () => boolean
+  resolve: () => boolean
+}
+
 export function ConversationPanel({
   item, record, detailError, messages, messagesLoading, messagesError, hasOlderMessages, loadOlderMessages, activity, workflow, onBack, onRedirect, detailsOpen, onToggleDetails, detailsToggleRef, conversationTitleRef, className,
+  shortcutsRef, onResolved,
 }: {
   item: CasePresentation
   record?: InboxCase
@@ -42,6 +50,9 @@ export function ConversationPanel({
   detailsToggleRef: RefObject<HTMLButtonElement | null>
   conversationTitleRef: RefObject<HTMLHeadingElement | null>
   className: string
+  shortcutsRef?: Ref<ConversationShortcuts>
+  /** Called after this Case was resolved, so the inbox can open the next one in the current view. */
+  onResolved?: () => void
 }) {
   const t = useT()
   const [savedDraft, updateDraft] = useInboxDraft(item.id)
@@ -165,12 +176,14 @@ export function ConversationPanel({
   const performAction = async () => {
     if (actionPending) return
     setActionError(null)
+    let resolved = false
     try {
       if (actionDialog === "ignore") {
         await workflow.ignore.mutateAsync({ reason: actionText.trim() || undefined })
       } else if (actionDialog === "resolve") {
         workflowActionKey.current ??= crypto.randomUUID()
         await workflow.resolve.mutateAsync({ category: resolutionCategory || undefined, idempotencyKey: workflowActionKey.current })
+        resolved = true
       } else if (actionDialog === "reopen") {
         workflowActionKey.current ??= crypto.randomUUID()
         const result = await workflow.reopen.mutateAsync(workflowActionKey.current)
@@ -189,10 +202,31 @@ export function ConversationPanel({
       setActionDialog(null)
       setActionText("")
       workflowActionKey.current = null
+      if (resolved) onResolved?.()
     } catch (error) {
       setActionError(error instanceof Error ? error : new Error(t("Nie udało się wykonać akcji.")))
     }
   }
+
+  useImperativeHandle(shortcutsRef, () => ({
+    reply: () => {
+      if (!canReply || submitting) return false
+      setNoteMode(false)
+      requestAnimationFrame(() => replyInput.current?.focus())
+      return true
+    },
+    note: () => {
+      if (!canNote || submitting) return false
+      setNoteMode(true)
+      requestAnimationFrame(() => replyInput.current?.focus())
+      return true
+    },
+    resolve: () => {
+      if (!canResolve || actionPending) return false
+      setActionDialog("resolve")
+      return true
+    },
+  }))
 
   const performAdminAction = async (action: "assign" | "reassign" | "unassign" | "forceResolve") => {
     if (actionPending) return
@@ -209,6 +243,7 @@ export function ConversationPanel({
       }
       setActionDialog(null)
       workflowActionKey.current = null
+      if (action === "forceResolve") onResolved?.()
     } catch (error) {
       setActionError(error instanceof Error ? error : new Error(t("Nie udało się wykonać akcji administratora.")))
     }

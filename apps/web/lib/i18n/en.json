@@ -1572,5 +1572,15 @@
     "Nie udało się wczytać historii klienta.": "Could not load the customer's history.",
     "To pierwsze zgłoszenie tego klienta.": "This is the customer's first Case.",
     "Bez treści": "No text"
+  },
+  "shortcuts": {
+    "Skróty klawiaturowe": "Keyboard shortcuts",
+    "Działają, gdy kursor nie jest w polu tekstowym. Niedostępna akcja nic nie robi.": "They work when the cursor is not in a text field. An unavailable action does nothing.",
+    "Następna sprawa na liście": "Next Case in the list",
+    "Poprzednia sprawa na liście": "Previous Case in the list",
+    "Odpowiedz klientowi": "Reply to the customer",
+    "Dodaj notatkę wewnętrzną": "Add an internal note",
+    "Pokaż skróty klawiaturowe": "Show keyboard shortcuts",
+    "Po rozwiązaniu otwiera się następna sprawa z bieżącego widoku": "After resolving, the next Case in the current view opens"
   }
 }
