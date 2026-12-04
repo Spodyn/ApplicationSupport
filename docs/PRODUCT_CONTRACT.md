@@ -392,3 +392,12 @@ DEC-SAVED-REPLIES-001 adds saved replies to the reply composer:
 - **Statistics:** usage count and last use are shown in Settings → Gotowe odpowiedzi.
 
 Workflow, the six statuses, roles, permissions and SLA definitions are unchanged.
+
+## Owner-approved customer history and note (2026-12-04)
+
+DEC-CUSTOMER-HISTORY-001 adds customer context to the Case details panel:
+
+- **Previous Cases:** "Poprzednie zgłoszenia tego klienta" lists the customer's other Cases from every channel with channel, date, status and the first line. Each item opens its Case. The list uses the existing case list filtered by customer and its visibility rules.
+- **Customer note:** one team note per customer, up to 2000 characters, for example "klient premium, eskalować do Ani". Every authenticated user can read and edit it, like internal Case notes. Edits are protected by a version, show who changed the note and when, and are audited without the note text.
+
+This is not a CRM: no contacts, pipelines or offers. Roles, permissions and workflow are unchanged.

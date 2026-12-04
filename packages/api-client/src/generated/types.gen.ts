@@ -204,6 +204,19 @@ export type ApiCursorPage = {
   "nextCursor"?: string
 }
 
+export type ApiCustomerNoteServiceCustomerNoteInput = {
+  "note"?: string
+  "version"?: number
+}
+
+export type ApiCustomerNoteServiceCustomerNoteView = {
+  "customerId"?: string
+  "note"?: string
+  "updatedAt"?: string
+  "updatedBy"?: string
+  "version": number
+}
+
 export type ApiEmailMailboxServiceMailboxInput = {
   "displayName"?: string | null
   "address": string

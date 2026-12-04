@@ -1559,5 +1559,18 @@
     "Archiwizuj szablon {{name}}": "Archive template {{name}}",
     "Przywróć szablon {{name}}": "Restore template {{name}}",
     "Zespołowe": "Team"
+  },
+  "customerHistory": {
+    "Notatka o kliencie {{name}}": "Customer note for {{name}}",
+    "Notatka o kliencie": "Customer note",
+    "Nie udało się wczytać notatki o kliencie.": "Could not load the customer note.",
+    "Np. klient premium, eskalować do Ani": "E.g. premium customer, escalate to Anna",
+    "Widoczna dla całego zespołu.": "Visible to the whole team.",
+    "{{author}} · {{date}}": "{{author}} · {{date}}",
+    "Brak notatki. Dodaj informacje ważne dla zespołu.": "No note yet. Add what the team should know.",
+    "Poprzednie zgłoszenia tego klienta": "This customer's previous Cases",
+    "Nie udało się wczytać historii klienta.": "Could not load the customer's history.",
+    "To pierwsze zgłoszenie tego klienta.": "This is the customer's first Case.",
+    "Bez treści": "No text"
   }
 }

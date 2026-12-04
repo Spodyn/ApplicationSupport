@@ -7,6 +7,7 @@ import { useT } from "@/lib/i18n/provider"
 import { formatDuration } from "@/lib/format"
 import { InitialsAvatar } from "@/components/design-system/initials-avatar"
 import { compactTimeLabel, longDateTimeLabel, timeLabel, type CasePresentation } from "./case-presentation"
+import { CustomerContext } from "./customer-context"
 
 export function CaseDetails({ item, record, activity, items, contactName, currentUserId }: {
   item: CasePresentation
@@ -64,6 +65,10 @@ export function CaseDetails({ item, record, activity, items, contactName, curren
           {contactName && contactName !== record.customer.name && <dd className="-mt-2.5 basis-full text-xs text-muted-foreground">{contactName}</dd>}
         </div>}
       </dl>
+
+      {record && record.customer.id !== "unassigned" && (
+        <CustomerContext customerId={record.customer.id} customerName={record.customer.name} currentCaseId={record.id} />
+      )}
 
       {record?.integration && <>
         <hr className="border-border" />

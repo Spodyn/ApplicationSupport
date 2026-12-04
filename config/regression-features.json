@@ -4192,6 +4192,61 @@
         "live": "NOT TESTED",
         "note": "No live provider acceptance is claimed."
       }
+    },
+    {
+      "id": "CUSTOMER_HISTORY",
+      "feature": "Customer history across channels and team customer note in the Case panel",
+      "status": "IMPLEMENTED",
+      "risk": "MEDIUM",
+      "expected": "The Case details panel lists the customer's other Cases from every channel (channel, date, status, first line) linking to each Case, using the server-filtered case list; a team-visible customer note is read and edited by any authenticated user with an optimistic version, cleared by saving it empty, shows who changed it and is audited without its text",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/customer/internal/CustomerNoteIntegrationTests.java",
+        "apps/web/tests/unit/customer-context.test.tsx"
+      ],
+      "gap": "History reuses the existing customerId list filter and its visibility rules; no separate browser end-to-end scenario",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/customer/internal/CustomerNoteService.java",
+        "apps/api/src/main/resources/db/migration/V72__customer_team_note.sql",
+        "apps/web/components/cases/customer-context.tsx"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "CUSTOMER_HISTORY-POSITIVE",
+          "expected": "Agent adds a note that colleagues see with author and time; other Cases of the customer from different channels are listed and open the Case"
+        },
+        "negative": {
+          "id": "CUSTOMER_HISTORY-NEGATIVE",
+          "expected": "Stale version, a note over 2000 characters and an unknown customer are rejected; the audit never contains the note text"
+        },
+        "boundary": {
+          "id": "CUSTOMER_HISTORY-BOUNDARY",
+          "expected": "Saving an empty note clears it; the open Case is excluded and a first Case shows an explicit empty state"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/customer/internal/CustomerNoteIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/customer/internal/CustomerNoteIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/customer-context.test.tsx",
+          "identifier": "apps/web/tests/unit/customer-context.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "3a952d1527d5dfc5b0b661635a25a6cc015aef38",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "No live provider acceptance is claimed."
+      }
     }
   ],
   "schemaVersion": 2,

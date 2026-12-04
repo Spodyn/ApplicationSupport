@@ -45,6 +45,8 @@ export const queryKeys = {
   mailRules: ["mail", "rules"] as const,
   mailDeliveries: ["mail", "deliveries"] as const,
   emailMailbox: (integrationId: string) => ["email-mailbox", integrationId] as const,
+  customerNote: (customerId: string) => ["customer-note", customerId] as const,
+  customerHistory: (customerId: string) => ["support-inbox", "customer-history", customerId] as const,
   savedReplies: (includeArchived = false) => ["saved-replies", includeArchived ? "all" : "active"] as const,
   directMessages: () => ["direct-messages"] as const,
   directConversations: (accountId: string) => ["direct-messages", accountId, "list"] as const,
@@ -698,6 +700,33 @@ export function useSlackInstallation(enabled: boolean) {
 
 export function useStartSlackOAuth() {
   return useMutation({ mutationFn: () => serviceRegistry.administrationSettings.startSlackOAuth() })
+}
+
+export function useCustomerNote(customerId?: string) {
+  return useQuery({
+    queryKey: queryKeys.customerNote(customerId ?? ""),
+    queryFn: () => serviceRegistry.customerNotes.get(customerId!),
+    enabled: Boolean(customerId),
+  })
+}
+
+export function useSaveCustomerNote(customerId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ note, version }: { note: string; version: number }) => serviceRegistry.customerNotes.update(customerId, note, version),
+    onSuccess: (saved) => client.setQueryData(queryKeys.customerNote(customerId), saved),
+    onError: () => client.invalidateQueries({ queryKey: queryKeys.customerNote(customerId) }),
+  })
+}
+
+/** Most recent Cases of one customer across every channel, newest first; the server applies visibility. */
+export function useCustomerHistory(customerId?: string) {
+  return useQuery({
+    queryKey: queryKeys.customerHistory(customerId ?? ""),
+    queryFn: async () => (await serviceRegistry.inbox.list(undefined, { customerId, statusScope: "all" }, 11)).items,
+    enabled: Boolean(customerId),
+    staleTime: 30_000,
+  })
 }
 
 export function useSavedReplies(options: { includeArchived?: boolean; enabled?: boolean } = {}) {

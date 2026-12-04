@@ -691,6 +691,13 @@ decisions:
     rule: Saved replies live in their own backend module. Every authenticated user creates, edits and archives PERSONAL replies visible only to them; TEAM replies are visible to every user and written only by the ADMIN role, with audit entries that never contain the body. Replies are archived, never hard-deleted; an optional shortcut is unique among active replies of one scope and owner. The composer inserts a reply from "/" or the Templates button, fills {{klient}}, {{osoba}}, {{agent}}, {{kanał}}, {{numer_sprawy}} and {{godziny_pracy}} from the Case and the active business-hours schedule, keeps any unknown value as a visible placeholder and blocks sending until it is filled. One canonical format (**bold**, "- " lists, [text](url) links) is sent as Slack mrkdwn or Teams markdown and as plain text to Telegram and e-mail. Usage count and last use are recorded. A starter set of eight editable Polish team templates ships with the migration. Roles, permissions, workflow and SLA are unchanged.
     canonical_docs: [PRODUCT_CONTRACT.md, ARCHITECTURE.md]
 
+  - id: DEC-CUSTOMER-HISTORY-001
+    status: owner-approved
+    date: '2026-12-04'
+    source: [OWNER_ROADMAP_2026_12_DECISIONS]
+    rule: The Case details panel shows "Poprzednie zgłoszenia tego klienta" — the customer's other Cases from every channel with channel, date, status and the first line, each opening its Case — read through the existing server-filtered case list and its visibility rules. Each customer has one team note of up to 2000 characters. Like internal Case notes (DEC-NOTE-ANY-VIEWER-001), every authenticated user may read and edit it; edits use an optimistic version, record who changed it and when, and are audited without the note text. This is context, not a CRM; roles, permissions and workflow are unchanged.
+    canonical_docs: [PRODUCT_CONTRACT.md]
+
 technical_resolutions:
   - id: TECH-TEAMS-SELECTED-FILES-001
     source: [OWNER_REQUEST_2026_11_19_TEAMS_AUDIT, OWNER_APPROVAL_2026_11_19_TEAMS_SITE_WRITE]

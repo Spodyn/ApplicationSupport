@@ -1559,5 +1559,18 @@
     "Archiwizuj szablon {{name}}": "Archiwizuj szablon {{name}}",
     "Przywróć szablon {{name}}": "Przywróć szablon {{name}}",
     "Zespołowe": "Zespołowe"
+  },
+  "customerHistory": {
+    "Notatka o kliencie {{name}}": "Notatka o kliencie {{name}}",
+    "Notatka o kliencie": "Notatka o kliencie",
+    "Nie udało się wczytać notatki o kliencie.": "Nie udało się wczytać notatki o kliencie.",
+    "Np. klient premium, eskalować do Ani": "Np. klient premium, eskalować do Ani",
+    "Widoczna dla całego zespołu.": "Widoczna dla całego zespołu.",
+    "{{author}} · {{date}}": "{{author}} · {{date}}",
+    "Brak notatki. Dodaj informacje ważne dla zespołu.": "Brak notatki. Dodaj informacje ważne dla zespołu.",
+    "Poprzednie zgłoszenia tego klienta": "Poprzednie zgłoszenia tego klienta",
+    "Nie udało się wczytać historii klienta.": "Nie udało się wczytać historii klienta.",
+    "To pierwsze zgłoszenie tego klienta.": "To pierwsze zgłoszenie tego klienta.",
+    "Bez treści": "Bez treści"
   }
 }
