@@ -149,6 +149,7 @@ class BootstrapSecurityConfiguration {
                                 .hasAuthority(PermissionCatalog.MANAGE_USERS)
                         .requestMatchers(HttpMethod.GET, "/api/v1/admin/users").hasRole("ADMIN")
                         .requestMatchers("/api/v1/admin/customers/**").hasRole("ADMIN")
+                        .requestMatchers("/api/v1/admin/assignment-rules", "/api/v1/admin/assignment-rules/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/admin/integrations/**", "/api/v1/admin/channels/**", "/api/v1/admin/teams-conversation-settings")
                                 .access(AuthorizationManagers.allOf(
                                         AuthorityAuthorizationManager.hasRole("ADMIN"),
@@ -167,6 +168,9 @@ class BootstrapSecurityConfiguration {
                         .requestMatchers(HttpMethod.PUT, "/api/v1/users/me/inbox-preferences").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/users/me/appearance-preferences").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/v1/users/me/appearance-preferences").authenticated()
+                        // DEC-ROUTING-RULES-001: personal "away until" read by round-robin routing.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/users/me/away").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/users/me/away").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/v1/messages/*/mutations", "/api/v1/messages/*/mutations/*/retry").authenticated()
                         // DEC-SAVED-REPLIES-001: personal replies for everyone; the service restricts TEAM writes to ADMIN.
                         .requestMatchers("/api/v1/saved-replies", "/api/v1/saved-replies/**").authenticated()

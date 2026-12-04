@@ -103,6 +103,48 @@ export type ApiAnalyticsRecordsControllerUserOption = {
   "fullName"?: string
 }
 
+export type ApiAssignmentRuleAdminServiceCatalog = {
+  "rules"?: Array<ApiAssignmentRuleAdminServiceRuleView>
+  "people"?: Array<ApiAssignmentRuleAdminServicePerson>
+}
+
+export type ApiAssignmentRuleAdminServicePerson = {
+  "id"?: string
+  "displayName"?: string
+  "assignable": boolean
+  "awayUntil"?: string
+}
+
+export type ApiAssignmentRuleAdminServiceRuleInput = {
+  "name"?: string
+  "enabled"?: boolean
+  "channelIds"?: Array<string>
+  "customerIds"?: Array<string>
+  "phrases"?: Array<string>
+  "targetType"?: "USER" | "ROUND_ROBIN"
+  "targetUserIds"?: Array<string>
+  "version"?: number
+}
+
+export type ApiAssignmentRuleAdminServiceRuleView = {
+  "id"?: string
+  "position": number
+  "name"?: string
+  "enabled": boolean
+  "channelIds"?: Array<string>
+  "customerIds"?: Array<string>
+  "phrases"?: Array<string>
+  "targetType"?: "USER" | "ROUND_ROBIN"
+  "targetUserIds"?: Array<string>
+  "lastAssignedUserId"?: string
+  "updatedAt"?: string
+  "version": number
+}
+
+export type ApiAssignmentRuleControllerReorderRequest = {
+  "ruleIds"?: Array<string>
+}
+
 export type ApiAuditSearchServiceAuditEventItem = {
   "id"?: string
   "actorType"?: "USER" | "ADMIN" | "SYSTEM" | "PROVIDER"
@@ -114,6 +156,10 @@ export type ApiAuditSearchServiceAuditEventItem = {
   "correlationId"?: string
   "occurredAt"?: string
   "metadataJson"?: string
+}
+
+export type ApiAwayStatusControllerAwayStatus = {
+  "awayUntil"?: string
 }
 
 export type ApiBusinessHoursAdminControllerExceptionRequest = {
@@ -215,6 +261,12 @@ export type ApiCustomerNoteServiceCustomerNoteView = {
   "updatedAt"?: string
   "updatedBy"?: string
   "version": number
+}
+
+export type ApiCustomerUsageServiceCustomerUsage = {
+  "customerId"?: string
+  "channelCount": number
+  "openCaseCount": number
 }
 
 export type ApiEmailMailboxServiceMailboxInput = {

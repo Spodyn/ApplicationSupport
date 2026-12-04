@@ -3,6 +3,7 @@
 import Link from "next/link"
 import { useT } from "@/lib/i18n/provider"
 import { useCurrentUser, useInboxPreferences, useSaveInboxPreferences } from "@/lib/services/queries"
+import { AwayStatusCard } from "./away-status-card"
 import { saveSendShortcut, useSendShortcut } from "@/lib/services/send-shortcut"
 import { Button } from "@/components/ui/button"
 import { SettingsSection } from "./settings-section"
@@ -46,6 +47,7 @@ export function InboxPreferencesPanel() {
           <span><span className="block font-medium">{t(label)}</span><span className="text-[12.5px] text-muted-foreground">{t(description)}</span></span>
         </label>)}
       </fieldset>
+      <AwayStatusCard />
     </SettingsSection>
   )
 }

@@ -41,6 +41,7 @@ import {
   Trash2,
   TriangleAlert,
   Unplug,
+  Route,
 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -103,6 +104,7 @@ import type {
   WorkScheduleSettings,
 } from "@/lib/domain/administration"
 import { channelLabels } from "@/lib/domain/labels"
+import { RoutingRulesPanel } from "./routing-rules-panel"
 import { formatDate, formatDateTime } from "@/lib/format"
 import {
   useAdministrationSettings,
@@ -130,6 +132,7 @@ export function AdministrationSettingsPage({ initialTab = "general" }: { initial
         { value: "schedule", label: "Godziny pracy", icon: CalendarClock, content: section((data) => <SchedulePanel data={data.schedule} actions={actions} />) },
         { value: "out-of-office", label: "Poza biurem", icon: MoonStar, content: section((data) => <OutOfOfficePanel data={data.outOfOffice} actions={actions} />) },
         { value: "notifications", label: "Powiadomienia", icon: BellRing, content: section((data) => <div className="grid gap-6"><NotificationsPanel data={data.notifications} deliveries={data.notificationDeliveries ?? []} integrations={data.integrations} channels={data.channels} actions={actions} /><MailNotificationRules /></div>) },
+        { value: "routing", label: "Reguły", icon: Route, content: section((data) => <RoutingRulesPanel channels={data.channels} customers={data.customers} />) },
       ],
     },
     {

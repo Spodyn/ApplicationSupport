@@ -10,6 +10,7 @@ import { apiMailRepository } from "./api/mail-adapter"
 import { apiEmailMailboxRepository } from "./api/email-mailbox-adapter"
 import { apiSavedReplyRepository } from "./api/saved-replies-adapter"
 import { apiCustomerNoteRepository } from "./api/customer-note-adapter"
+import { apiRoutingRepository } from "./api/routing-adapter"
 
 /**
  * Jedyny punkt wiążący interfejsy usług z implementacją danych.
@@ -29,4 +30,5 @@ export const serviceRegistry = {
   emailMailboxes: apiEmailMailboxRepository,
   savedReplies: apiSavedReplyRepository,
   customerNotes: apiCustomerNoteRepository,
+  routing: apiRoutingRepository,
 }

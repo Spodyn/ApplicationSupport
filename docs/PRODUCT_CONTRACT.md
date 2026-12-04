@@ -417,3 +417,15 @@ DEC-SCREEN-REVIEW-P2-001 applies the P2 items of the screen review:
 - **Settings:** Notifications holds both channel targets and e-mail rules, and a target can receive a test alert without Case data; the SMTP tab is "Poczta systemowa"; channels can be searched, filtered by platform and monitored in bulk on every platform; customers show active channels and open Cases; business hours offer the full time zone list, Polish public holidays in one click, date-range exceptions and copying Monday to weekdays; the out-of-office message uses Polish variable names and may add an English version after the Polish one in the same message; SLA times take minutes, hours or days and are grouped into customer deadlines and team reminders; empty tables say what to do next.
 
 Items 26 (hiding team chat, @mentions in notes) and 37 (one rule for channels without a customer) still need an owner decision. Roles, permissions, workflow statuses and the SLA calculation are unchanged.
+
+## Owner-approved routing rules (2026-12-04)
+
+DEC-ROUTING-RULES-001 lets administrators give new Cases an owner automatically (Settings → Reguły):
+
+- **Conditions:** channel, customer, or a phrase in the customer's first message (case-insensitive). A rule matches when any of its conditions match; a rule without conditions matches every new Case.
+- **Order:** rules are checked from the top and can be reordered by dragging or with the arrow buttons. Disabled rules are skipped.
+- **Target:** one person, or a group served in turn (round-robin). People who are inactive or have set "Poza biurem do" are skipped; a single-person rule whose person is away passes the Case to the next matching rule.
+- **Effect:** the backend applies the first rule with an available person when intake creates the Case, using the same semantics as the administrative assignment (owner set, NEW to VERIFICATION, SLA claim recorded). The change is audited as a SYSTEM action with the rule id. With no matching rule the Case stays NEW for the team to claim.
+- **Away:** every user can set a personal "away until" (up to a year ahead) in Preferencje skrzynki and clear it with "Jestem z powrotem". It only affects routing; Cases already assigned stay with their owner.
+
+Rules never set any other status, never re-route follow-up messages and do not change roles or permissions. Creating, editing, reordering and deleting rules is limited to administrators and audited. A condition on the AI Case topic is added only together with the AI feature.

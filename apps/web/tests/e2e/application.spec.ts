@@ -2519,3 +2519,77 @@ test("forgot password sends a neutral request and an e-mailed link prefills the 
   ])
   expect(externalRequests).toEqual([])
 })
+
+test("Routing rules are added, reordered and skip people who set an absence (DEC-ROUTING-RULES-001)", async ({ page }) => {
+  const { externalRequests } = await preparePage(page, true, { english: true })
+  await prepareSettingsApi(page)
+  const customer = { id: "018f0000-0000-7000-8000-000000000601", name: "Acme Retail", active: true }
+  const bartek = "018f0000-0000-7000-8000-000000000602"
+  const people = [
+    { id: authenticatedSession.id, displayName: authenticatedSession.displayName, assignable: true },
+    { id: bartek, displayName: "Bartek Nowak", assignable: true, awayUntil: "2099-01-01T08:00:00Z" },
+  ]
+  let rules = [{ id: "018f0000-0000-7000-8000-000000000610", position: 0, name: "Everyone else", enabled: true, channelIds: [], customerIds: [],
+    phrases: [], targetType: "ROUND_ROBIN", targetUserIds: [bartek, authenticatedSession.id], lastAssignedUserId: null, version: 0 }]
+  const writes: Array<{ method: string; path: string; body: unknown }> = []
+  let awayUntil: string | undefined
+  await page.route("**/api/v1/admin/customers", (route) => route.fulfill({ json: [customer] }))
+  await page.route("**/api/v1/admin/assignment-rules**", async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (request.method() === "GET") return route.fulfill({ json: { rules, people } })
+    writes.push({ method: request.method(), path, body: request.postDataJSON() })
+    if (path.endsWith("/order")) {
+      const ids: string[] = request.postDataJSON().ruleIds
+      rules = ids.map((id, position) => ({ ...rules.find((rule) => rule.id === id)!, position }))
+      return route.fulfill({ json: { rules, people } })
+    }
+    const created = { ...request.postDataJSON(), id: "018f0000-0000-7000-8000-000000000611", position: rules.length, lastAssignedUserId: null, version: 0 }
+    rules = [...rules, created]
+    return route.fulfill({ status: 201, json: created })
+  })
+  await page.route("**/api/v1/users/me/away", async (route) => {
+    if (route.request().method() === "PUT") {
+      awayUntil = route.request().postDataJSON().awayUntil
+      writes.push({ method: "PUT", path: "/api/v1/users/me/away", body: route.request().postDataJSON() })
+    }
+    return route.fulfill({ json: awayUntil ? { awayUntil } : {} })
+  })
+
+  await page.goto("/settings")
+  await page.getByRole("tab", { name: "Rules", exact: true }).click()
+  const list = page.getByRole("list", { name: "Rule order" })
+  await expect(list.locator("[data-routing-rule='Everyone else']")).toContainText("When: every new case")
+  await expect(list.locator("[data-routing-rule='Everyone else']")).toContainText("Bartek Nowak (away until")
+  await expect(list.locator("[data-routing-rule='Everyone else']")).toContainText(`next: ${authenticatedSession.displayName}`)
+
+  await page.getByRole("button", { name: "New rule" }).click()
+  const dialog = page.getByRole("dialog", { name: "New rule" })
+  await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Invoices")
+  await dialog.getByRole("group", { name: "Rule customers" }).getByRole("checkbox", { name: "Acme Retail" }).check()
+  await dialog.getByRole("textbox", { name: "Text contains a phrase" }).fill("invoice, Invoice\nrefund")
+  await expect(dialog.getByRole("button", { name: "Add rule" })).toBeDisabled()
+  await dialog.getByRole("group", { name: "Rule people" }).getByRole("radio", { name: authenticatedSession.displayName }).check()
+  await dialog.getByRole("button", { name: "Add rule" }).click()
+  await expect(dialog).toBeHidden()
+  expect(writes[0]).toEqual({ method: "POST", path: "/api/v1/admin/assignment-rules", body: { name: "Invoices", enabled: true, channelIds: [],
+    customerIds: [customer.id], phrases: ["invoice", "refund"], targetType: "USER", targetUserIds: [authenticatedSession.id] } })
+  await expect(list.locator("[data-routing-rule='Invoices']")).toContainText("When: Acme Retail or „invoice” or „refund”")
+
+  await page.getByRole("button", { name: "Move up: Invoices" }).click()
+  await expect(list.locator("li").first()).toHaveAttribute("data-routing-rule", "Invoices")
+  expect(writes[1]).toEqual({ method: "PUT", path: "/api/v1/admin/assignment-rules/order",
+    body: { ruleIds: ["018f0000-0000-7000-8000-000000000611", "018f0000-0000-7000-8000-000000000610"] } })
+
+  await page.getByRole("tab", { name: "Inbox preferences" }).click()
+  const away = page.locator("[data-away-status]")
+  await expect(away).toContainText("You are available to routing rules.")
+  await away.getByLabel("Away until").fill("2099-03-02T09:30")
+  await away.getByRole("button", { name: "Set absence" }).click()
+  await expect(away).toContainText("You are away until")
+  expect((writes[2].body as { awayUntil: string }).awayUntil).toBe(new Date("2099-03-02T09:30").toISOString())
+  await away.getByRole("button", { name: "I'm back" }).click()
+  await expect(away).toContainText("You are available to routing rules.")
+  expect(writes[3].body).toEqual({})
+  expect(externalRequests).toEqual([])
+})

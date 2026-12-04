@@ -28,6 +28,7 @@ import type { AnalyticsFilters } from "@/lib/domain/analytics"
 import type { MailNotificationRule, MailSettingsInput } from "@/lib/domain/mail"
 import type { EmailMailboxInput } from "@/lib/domain/email-mailbox"
 import type { SavedReplyInput } from "@/lib/domain/saved-replies"
+import type { RoutingCatalog, RoutingRuleInput } from "@/lib/domain/routing"
 
 export type AdministrationSectionInput = {
   [K in Exclude<keyof AdministrationSettings, "notificationDeliveries">]: {
@@ -48,6 +49,8 @@ export const queryKeys = {
   customerNote: (customerId: string) => ["customer-note", customerId] as const,
   customerHistory: (customerId: string) => ["support-inbox", "customer-history", customerId] as const,
   savedReplies: (includeArchived = false) => ["saved-replies", includeArchived ? "all" : "active"] as const,
+  routingRules: () => ["routing-rules"] as const,
+  awayStatus: (accountId: string) => ["away-status", accountId] as const,
   directMessages: () => ["direct-messages"] as const,
   directConversations: (accountId: string) => ["direct-messages", accountId, "list"] as const,
   directConversation: (accountId: string, id: string) => ["direct-messages", accountId, "conversation", id] as const,
@@ -771,6 +774,58 @@ export function useRecordSavedReplyUse() {
   return useMutation({
     mutationFn: (id: string) => serviceRegistry.savedReplies.recordUse(id),
     onSettled: () => client.invalidateQueries({ queryKey: ["saved-replies"] }),
+  })
+}
+
+/** DEC-ROUTING-RULES-001: routing rules for administrators. */
+export function useRoutingRules(enabled = true) {
+  return useQuery({ queryKey: queryKeys.routingRules(), queryFn: () => serviceRegistry.routing.catalog(), enabled })
+}
+
+export function useRoutingRuleMutations() {
+  const client = useQueryClient()
+  const refresh = () => client.invalidateQueries({ queryKey: queryKeys.routingRules() })
+  const save = useMutation({
+    mutationFn: ({ id, input }: { id?: string; input: RoutingRuleInput }) => id
+      ? serviceRegistry.routing.update(id, input)
+      : serviceRegistry.routing.create(input),
+    onSuccess: refresh,
+  })
+  const remove = useMutation({ mutationFn: (id: string) => serviceRegistry.routing.remove(id), onSuccess: refresh })
+  const reorder = useMutation({
+    mutationFn: (ids: string[]) => serviceRegistry.routing.reorder(ids),
+    onMutate: async (ids) => {
+      await client.cancelQueries({ queryKey: queryKeys.routingRules() })
+      const previous = client.getQueryData<RoutingCatalog>(queryKeys.routingRules())
+      if (previous) client.setQueryData<RoutingCatalog>(queryKeys.routingRules(), {
+        ...previous,
+        rules: ids.flatMap((id, position) => previous.rules.filter((rule) => rule.id === id).map((rule) => ({ ...rule, position }))),
+      })
+      return { previous }
+    },
+    onError: (_error, _ids, context) => { if (context?.previous) client.setQueryData(queryKeys.routingRules(), context.previous) },
+    onSuccess: (catalog) => client.setQueryData(queryKeys.routingRules(), catalog),
+  })
+  return { save, remove, reorder }
+}
+
+/** The signed-in person's "away until"; round-robin routing skips them until then. */
+export function useAwayStatus(accountId?: string) {
+  return useQuery({
+    queryKey: queryKeys.awayStatus(accountId ?? ""),
+    queryFn: () => serviceRegistry.routing.getAway(),
+    enabled: Boolean(accountId),
+  })
+}
+
+export function useSaveAwayStatus(accountId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (until?: string) => serviceRegistry.routing.setAway(until),
+    onSuccess: (until) => {
+      client.setQueryData(queryKeys.awayStatus(accountId), until)
+      void client.invalidateQueries({ queryKey: queryKeys.routingRules() })
+    },
   })
 }
 

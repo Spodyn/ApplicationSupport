@@ -4417,6 +4417,91 @@
         "live": "NOT TESTED",
         "note": "No live provider acceptance is claimed."
       }
+    },
+    {
+      "id": "ROUTING_RULES",
+      "feature": "Routing rules that assign new Cases by channel, customer or phrase, with round-robin that skips away people",
+      "status": "IMPLEMENTED",
+      "risk": "HIGH",
+      "expected": "Enabled rules are evaluated in order when intake creates a Case; any matching condition (or no condition) matches; the first rule with an available person assigns the Case with ASSIGN semantics (owner, NEW to VERIFICATION, SLA claim) audited as SYSTEM with the rule id; round-robin rotates and skips inactive or away people; an away single person falls through to the next rule; with nobody available the Case stays NEW; follow-up messages never re-route; rule administration is ADMIN-only, validated, version-checked and audited; each user sets and clears a personal away-until",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/routing/internal/AssignmentRuleRoutingIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/ModulithArchitectureTests.java",
+        "apps/web/tests/unit/routing-rules.test.ts",
+        "apps/web/tests/e2e/application.spec.ts"
+      ],
+      "gap": "The AI Case topic condition waits for the AI feature; rotation order follows the configured people order, not workload",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/routing/internal/AssignmentRuleRouter.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/routing/internal/AssignmentRuleAdminService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/workflow/CaseAdministrationService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/messaging/internal/InboundRootMessageCommandService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/identity/internal/AwayStatusController.java",
+        "apps/api/src/main/resources/db/migration/V73__assignment_rules.sql",
+        "apps/web/components/settings/routing-rules-panel.tsx",
+        "apps/web/components/settings/away-status-card.tsx",
+        "apps/web/lib/domain/routing.ts"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "ROUTING_RULES-POSITIVE",
+          "expected": "A phrase rule assigns its person with a SYSTEM audit entry and SLA claim; a channel round-robin rotates A, B, A; reordering and the away time are saved"
+        },
+        "negative": {
+          "id": "ROUTING_RULES-NEGATIVE",
+          "expected": "Non-administrators cannot change rules; a stale version, an unknown channel or two people on a single-person rule are rejected; an incomplete rule cannot be submitted in the UI"
+        },
+        "boundary": {
+          "id": "ROUTING_RULES-BOUNDARY",
+          "expected": "A rule without conditions matches everything; an away time in the past no longer counts; with every person away the Case stays NEW and unassigned"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/routing/internal/AssignmentRuleRoutingIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/routing/internal/AssignmentRuleRoutingIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/ModulithArchitectureTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/ModulithArchitectureTests.java",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/routing-rules.test.ts",
+          "identifier": "apps/web/tests/unit/routing-rules.test.ts",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "apps/web/tests/e2e/application.spec.ts",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "3a952d1527d5dfc5b0b661635a25a6cc015aef38",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "No live provider acceptance is claimed."
+      }
     }
   ],
   "schemaVersion": 2,
