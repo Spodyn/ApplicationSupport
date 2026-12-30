@@ -27,6 +27,16 @@ def totp(secret: str, now: float) -> str:
     return f"{(struct.unpack('>I', digest[offset:offset + 4])[0] & 0x7FFFFFFF) % 1_000_000:06d}"
 
 
+def next_code(two_factor_file: Path) -> str:
+    """The application accepts a code once, so wait for a new one when this 30-second window was already used."""
+    fresh = (int(two_factor_file.stat().st_mtime) // 30 + 1) * 30
+    if (wait := fresh - time.time()) > 0:
+        time.sleep(min(wait, 30) + 0.1)
+    code = totp(two_factor_file.read_text(encoding="utf-8").strip(), time.time())
+    os.utime(two_factor_file)
+    return code
+
+
 def check(origin: str, email: str | None = None, password_file: Path | None = None, ca_file: str | None = None,
           two_factor_file: Path | None = None) -> None:
     if bool(email) != bool(password_file):
@@ -73,7 +83,7 @@ def check(origin: str, email: str | None = None, password_file: Path | None = No
     password = password_file.read_text(encoding="utf-8").strip()
     login = {"email": email, "password": password}
     if two_factor_file is not None and two_factor_file.exists():
-        login["code"] = totp(two_factor_file.read_text(encoding="utf-8").strip(), time.time())
+        login["code"] = next_code(two_factor_file)
     request("/api/v1/auth/login", login)
     identity = json.loads(request("/api/v1/auth/me"))
     if identity.get("twoFactorSetupRequired"):
@@ -85,6 +95,7 @@ def check(origin: str, email: str | None = None, password_file: Path | None = No
         two_factor_file.touch(mode=0o600)
         two_factor_file.write_text(secret, encoding="utf-8")
         request("/api/v1/users/me/two-factor/confirm", {"password": password, "code": totp(secret, time.time())}, expected=204)
+        os.utime(two_factor_file)
         identity = json.loads(request("/api/v1/auth/me"))
     if identity.get("email", "").lower() != email.lower():
         raise AssertionError("Login did not return the expected staging account")

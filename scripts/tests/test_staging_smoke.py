@@ -1,15 +1,17 @@
 """Release smoke must check actual UI assets and anonymous API denial without credentials."""
 import base64
 import io
+import os
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 import urllib.error
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "infra/staging"))
-from smoke import check, totp
+from smoke import check, next_code, totp
 
 
 class Response:
@@ -72,6 +74,20 @@ class StagingSmokeTests(unittest.TestCase):
     def test_two_factor_codes_follow_the_rfc_6238_vectors(self):
         rfc_example = base64.b32encode(b"1234567890" * 2).decode()
         self.assertEqual([totp(rfc_example, 59), totp(rfc_example, 1111111109), totp(rfc_example, 2000000000)], ["287082", "081804", "279037"])
+
+    def test_a_code_is_never_sent_twice_in_the_same_window(self):
+        secret = base64.b32encode(b"1234567890" * 2).decode()
+        for used, now, waits in [(1_800_000_003, 1_800_000_029, True), (1_800_000_003, 1_800_000_031, False)]:
+            with self.subTest(now=now), tempfile.TemporaryDirectory() as folder:
+                clock = [now]
+                file = Path(folder) / "secret"
+                file.write_text(secret, encoding="utf-8")
+                os.utime(file, (used, used))
+                with patch("smoke.time.time", lambda: clock[0]), patch("smoke.time.sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds)):
+                    code = next_code(file)
+                self.assertEqual(clock[0] > now, waits)
+                self.assertEqual(code, totp(secret, 1_800_000_030))
+                self.assertGreater(file.stat().st_mtime, 0)
 
     def test_half_configured_authentication_cannot_be_treated_as_public_success(self):
         for args in [("fixture@example.test", None), (None, Path("never-read"))]:

@@ -13,7 +13,9 @@ import java.lang.reflect.Method;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 import java.util.Properties;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.mail.MailAuthenticationException;
 import org.springframework.mail.MailException;
 import org.springframework.mail.MailSendException;
@@ -52,9 +54,16 @@ class SmtpMailTransport implements MailTransport {
             helper.setTo(new InternetAddress(mail.recipient(), true));
             helper.setSubject(mail.subject());
             helper.setText(mail.text(), mail.html());
+            for (var picture : MailTemplates.PICTURES.entrySet()) {
+                if (mail.html().contains("cid:" + picture.getKey())) {
+                    helper.addInline(picture.getKey(), new ClassPathResource(picture.getValue()));
+                }
+            }
             // RFC 3834: automatic messages must not trigger auto-replies (or mail loops later).
             message.setHeader("Auto-Submitted", "auto-generated");
             message.setHeader("X-Auto-Response-Suppress", "All");
+            // Gmail joins messages with equal subjects and folds repeated text, which would hide a second reset button.
+            message.setHeader("X-Entity-Ref-ID", UUID.randomUUID().toString());
             sender.send(message);
             return message.getMessageID();
         } catch (MessagingException | UnsupportedEncodingException exception) {

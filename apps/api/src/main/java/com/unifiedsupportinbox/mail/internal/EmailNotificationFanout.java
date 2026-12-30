@@ -53,11 +53,19 @@ class EmailNotificationFanout implements NotificationIntentObserver {
         payload.put("severity", intent.severity());
         if (caseId != null) {
             jdbc.query("""
-                    SELECT c.reference, cu.name FROM cases c JOIN customers cu ON cu.id = c.customer_id WHERE c.id = ?
+                    SELECT c.reference, cu.name, u.display_name,
+                           CASE WHEN s.first_response_completed_at IS NULL AND s.first_response_stopped_at IS NULL THEN s.first_response_due_at END
+                    FROM cases c JOIN customers cu ON cu.id = c.customer_id
+                    LEFT JOIN users u ON u.id = c.owner_user_id
+                    LEFT JOIN case_sla s ON s.case_id = c.id
+                    WHERE c.id = ?
                     """, rs -> {
                 payload.put("caseId", caseId.toString());
                 payload.put("reference", rs.getString(1));
                 payload.put("customer", rs.getString(2));
+                payload.put("owner", rs.getString(3));
+                var replyDue = rs.getTimestamp(4);
+                if (replyDue != null) payload.put("replyDue", replyDue.toInstant().toString());
             }, caseId);
         }
         byte[] ciphertext = cipher.encrypt(MailCredentialCipher.PAYLOAD, json.writeValueAsBytes(payload));

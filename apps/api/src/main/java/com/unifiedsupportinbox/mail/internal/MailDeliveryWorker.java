@@ -2,7 +2,6 @@ package com.unifiedsupportinbox.mail.internal;
 
 import com.unifiedsupportinbox.UsiConfigurationProperties;
 import com.unifiedsupportinbox.mail.internal.MailDeliveryRepository.Claim;
-import com.unifiedsupportinbox.mail.internal.MailSettingsRepository.MailLocale;
 import com.unifiedsupportinbox.mail.internal.MailSettingsRepository.MailSettings;
 import com.unifiedsupportinbox.mail.internal.MailSettingsRepository.Organization;
 import com.unifiedsupportinbox.mail.internal.MailSettingsRepository.Scope;
@@ -117,26 +116,32 @@ class MailDeliveryWorker {
         byte[] plaintext = cipher.decrypt(MailCredentialCipher.PAYLOAD, claim.payloadCiphertext());
         try {
             JsonNode payload = json.readTree(plaintext);
-            MailLocale locale = MailLocale.of(claim.locale());
             return switch (claim.template()) {
-                case MailTemplates.ACCOUNT_RESET -> MailTemplates.passwordReset(claim.recipient(), locale, organization.name(),
+                case MailTemplates.ACCOUNT_RESET -> MailTemplates.passwordReset(claim.recipient(), organization.name(),
                         text(payload, "name"), publicBaseUrl + "/activate#reset=" + text(payload, "token"),
                         Instant.parse(text(payload, "expiresAt")));
-                case MailTemplates.INVITATION -> MailTemplates.invitation(claim.recipient(), locale, organization.name(),
+                case MailTemplates.INVITATION -> MailTemplates.invitation(claim.recipient(), organization.name(),
                         text(payload, "name"), publicBaseUrl + "/activate#invitation=" + text(payload, "token"),
                         Instant.parse(text(payload, "expiresAt")));
-                case MailTemplates.COMPANY_DELETION -> MailTemplates.companyDeletion(claim.recipient(), locale, organization.name(),
+                case MailTemplates.COMPANY_DELETION -> MailTemplates.companyDeletion(claim.recipient(), organization.name(),
                         text(payload, "name"), text(payload, "token"), Instant.parse(text(payload, "expiresAt")));
-                case MailTemplates.NOTIFICATION -> MailTemplates.notification(claim.recipient(), locale, organization.name(),
-                        text(payload, "eventType"), text(payload, "severity"), text(payload, "reference"),
-                        text(payload, "customer"), link(payload));
-                case MailTemplates.WEEKLY_REPORT -> MailTemplates.weeklyReport(claim.recipient(), locale, organization.name(),
+                case MailTemplates.NOTIFICATION -> MailTemplates.notification(claim.recipient(), organization.name(),
+                        text(payload, "eventType"), text(payload, "severity"), caseFacts(payload), link(payload));
+                case MailTemplates.WEEKLY_REPORT -> MailTemplates.weeklyReport(claim.recipient(), organization.name(),
                         payload, publicBaseUrl);
                 default -> throw new IllegalStateException("Unknown mail template.");
             };
         } finally {
             Arrays.fill(plaintext, (byte) 0);
         }
+    }
+
+    private static MailTemplates.CaseFacts caseFacts(JsonNode payload) {
+        String reference = text(payload, "reference");
+        if (reference == null) return null;
+        String replyDue = text(payload, "replyDue");
+        return new MailTemplates.CaseFacts(reference, text(payload, "customer"), text(payload, "owner"),
+                replyDue == null ? null : Instant.parse(replyDue));
     }
 
     private String link(JsonNode payload) {

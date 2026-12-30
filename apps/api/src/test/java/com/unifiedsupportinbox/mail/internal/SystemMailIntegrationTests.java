@@ -137,6 +137,7 @@ class SystemMailIntegrationTests {
         JsonNode headers = JSON.readTree(PLAIN.send(HttpRequest.newBuilder(mailpitApi.resolve(
                 "/api/v1/message/" + message.path("ID").asString() + "/headers")).build(), HttpResponse.BodyHandlers.ofString()).body());
         assertThat(headers.path("Auto-Submitted").get(0).asString()).isEqualTo("auto-generated");
+        assertThat(UUID.fromString(headers.path("X-Entity-Ref-Id").path(0).asString(headers.path("X-Entity-Ref-ID").path(0).asString("")))).isNotNull();
         assertThat(jdbc.queryForObject("SELECT last_test_outcome FROM mail_settings WHERE id = 1", String.class)).isEqualTo("SENT");
     }
 
