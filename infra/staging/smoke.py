@@ -3,6 +3,7 @@
 import argparse
 import base64
 import hashlib
+import hmac
 import html
 import http.cookiejar
 import json
@@ -12,12 +13,22 @@ import re
 import socket
 import ssl
 import struct
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
 
-def check(origin: str, email: str | None = None, password_file: Path | None = None, ca_file: str | None = None) -> None:
+def totp(secret: str, now: float) -> str:
+    """RFC 6238 code (SHA-1, 30 seconds, 6 digits)."""
+    key = base64.b32decode(secret + "=" * (-len(secret) % 8))
+    digest = hmac.new(key, struct.pack(">Q", int(now) // 30), hashlib.sha1).digest()
+    offset = digest[-1] & 15
+    return f"{(struct.unpack('>I', digest[offset:offset + 4])[0] & 0x7FFFFFFF) % 1_000_000:06d}"
+
+
+def check(origin: str, email: str | None = None, password_file: Path | None = None, ca_file: str | None = None,
+          two_factor_file: Path | None = None) -> None:
     if bool(email) != bool(password_file):
         raise ValueError("Both smoke account email and password file are required")
     url = urllib.parse.urlsplit(origin)
@@ -59,8 +70,22 @@ def check(origin: str, email: str | None = None, password_file: Path | None = No
     if password_file is None:
         print("PASS: public HTTPS, staging marker, static assets and anonymous API isolation. Authenticated acceptance NOT RUN.")
         return
-    request("/api/v1/auth/login", {"email": email, "password": password_file.read_text(encoding="utf-8").strip()})
+    password = password_file.read_text(encoding="utf-8").strip()
+    login = {"email": email, "password": password}
+    if two_factor_file is not None and two_factor_file.exists():
+        login["code"] = totp(two_factor_file.read_text(encoding="utf-8").strip(), time.time())
+    request("/api/v1/auth/login", login)
     identity = json.loads(request("/api/v1/auth/me"))
+    if identity.get("twoFactorSetupRequired"):
+        # Administrators must use two-factor sign-in: until it is set up, work stays closed.
+        request("/api/v1/cases", expected=403)
+        if two_factor_file is None:
+            raise RuntimeError("The smoke account needs two-factor sign-in; pass --two-factor-file")
+        secret = json.loads(request("/api/v1/users/me/two-factor/setup", {}))["secret"]
+        two_factor_file.touch(mode=0o600)
+        two_factor_file.write_text(secret, encoding="utf-8")
+        request("/api/v1/users/me/two-factor/confirm", {"password": password, "code": totp(secret, time.time())}, expected=204)
+        identity = json.loads(request("/api/v1/auth/me"))
     if identity.get("email", "").lower() != email.lower():
         raise AssertionError("Login did not return the expected staging account")
     session = next(c for c in cookies if c.name == "USI_SESSION")
@@ -112,6 +137,7 @@ if __name__ == "__main__":
     parser.add_argument("--origin", required=True)
     parser.add_argument("--email")
     parser.add_argument("--password-file", type=Path)
+    parser.add_argument("--two-factor-file", type=Path, help="Authenticator secret of the smoke account; created when the account must set it up")
     parser.add_argument("--public-only", action="store_true")
     parser.add_argument("--ca-file")
     args = parser.parse_args()
@@ -119,4 +145,4 @@ if __name__ == "__main__":
         parser.error("Public-only checks must not receive credentials")
     if not args.public_only and (not args.email or not args.password_file):
         parser.error("Authenticated checks require --email and --password-file")
-    check(args.origin.rstrip("/"), args.email, args.password_file, args.ca_file)
+    check(args.origin.rstrip("/"), args.email, args.password_file, args.ca_file, args.two_factor_file)

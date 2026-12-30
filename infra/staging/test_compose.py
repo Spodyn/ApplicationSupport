@@ -71,7 +71,8 @@ def main():
             ca = directory / "caddy-ca.crt"
             run("docker", "cp", f"{caddy}:/data/caddy/pki/authorities/local/root.crt", str(ca), env=env)
             smoke = [sys.executable, str(ROOT / "infra/staging/smoke.py"), "--origin", f"https://localhost:{https_port}",
-                     "--email", "admin@example.test", "--password-file", str(state / "core/bootstrap-admin-password"), "--ca-file", str(ca)]
+                     "--email", "admin@example.test", "--password-file", str(state / "core/bootstrap-admin-password"), "--ca-file", str(ca),
+                     "--two-factor-file", str(directory / "smoke-two-factor")]
             if os.name == "posix" and os.geteuid() != 0:
                 smoke = ["sudo", *smoke]
             run(*smoke, env=env)
