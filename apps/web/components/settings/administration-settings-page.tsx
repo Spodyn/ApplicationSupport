@@ -33,6 +33,7 @@ import {
   Clock3,
   Info,
   Mail,
+  MailCheck,
   MessageSquareText,
   MoonStar,
   Pencil,
@@ -87,7 +88,7 @@ import { notify } from "@/components/design-system/notify"
 import { PlatformMark } from "@/components/design-system/platform-mark"
 import { SettingsLayout, useSettingsNavigation, type SettingsEntry, type SettingsGroup } from "./settings-layout"
 import { SettingsSection } from "./settings-section"
-import { MailNotificationRules, MailSettingsPanel } from "./mail-settings-panel"
+import { MailNotificationRules, MailSettingsPanel, PlatformMailPanel } from "./mail-settings-panel"
 import { EnabledState, Field, Notice, SaveButton, SettingSwitch, SettingsCard, notificationTypeLabels } from "./settings-primitives"
 import type {
   AdministrationPermission,
@@ -105,6 +106,7 @@ import type {
   SlaSettings,
   WorkScheduleSettings,
 } from "@/lib/domain/administration"
+import { PLATFORM_OPERATOR } from "@/lib/domain/platform"
 import type { TwoFactorPolicy } from "@/lib/domain/two-factor"
 import { channelLabels } from "@/lib/domain/labels"
 import { RoutingRulesPanel } from "./routing-rules-panel"
@@ -121,7 +123,7 @@ import type { AdministrationSectionInput } from "@/lib/services/queries"
 export function AdministrationSettingsPage({ initialTab, permissions }: { initialTab?: string; permissions: readonly string[] }) {
   const t = useT()
   const settingsQuery = useAdministrationSettings(permissions)
-  const may = (permission: AdministrationPermission) => permissions.includes(permission)
+  const may = (permission: AdministrationPermission | typeof PLATFORM_OPERATOR) => permissions.includes(permission)
   const actions = useAdministrationSettingsActions()
   const data = settingsQuery.data
   const unavailableIntegrations = data?.integrations.filter((item) => item.status !== "enabled") ?? []
@@ -131,7 +133,7 @@ export function AdministrationSettingsPage({ initialTab, permissions }: { initia
       : settingsQuery.isError || !data ? <div className="usi-card"><ErrorState onRetry={() => void settingsQuery.refetch()} /></div>
       : render(data)
 
-  const all: (Omit<SettingsGroup, "entries"> & { entries: (SettingsEntry & { needs?: AdministrationPermission })[] })[] = [
+  const all: (Omit<SettingsGroup, "entries"> & { entries: (SettingsEntry & { needs?: AdministrationPermission | typeof PLATFORM_OPERATOR })[] })[] = [
     {
       label: "Obszar roboczy",
       entries: [
@@ -162,6 +164,10 @@ export function AdministrationSettingsPage({ initialTab, permissions }: { initia
       entries: [
         { value: "sign-in", needs: "manage_users", label: "Logowanie dwuetapowe", icon: Smartphone, content: section((data) => <TwoFactorPolicyPanel policy={data.twoFactorPolicy} administratorsRequired={data.administratorTwoFactorRequired ?? false} actions={actions} />) },
       ],
+    },
+    {
+      label: "Superadmin",
+      entries: [{ value: "platform-mail", needs: PLATFORM_OPERATOR, label: "Poczta Superadmina", icon: MailCheck, content: <PlatformMailPanel /> }],
     },
   ]
   const groups: SettingsGroup[] = all

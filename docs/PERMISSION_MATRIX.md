@@ -49,6 +49,7 @@ Nie dodawać nowego permission bez jawnej zmiany kontraktu.
 | `/settings` -> Integracje/Kanały | `manage_integrations`. |
 | `/settings` -> Powiadomienia | `manage_notifications`. |
 | `/settings` -> Logowanie dwuetapowe, AI, Poczta systemowa | `ADMIN`. |
+| `/settings` -> Poczta Superadmina | `SUPERADMIN` z drugim krokiem; zapis wymaga świeżego kodu. |
 | `/environments` | `SUPERADMIN` z włączonym drugim krokiem. |
 | Usunięcie firmy | `SUPERADMIN`, nazwa firmy i świeży kod (DEC-COMPANY-DELETION-001). |
 | Wyłączenie komuś drugiego kroku | `ADMIN` i własny świeży kod. |

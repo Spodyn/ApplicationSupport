@@ -5698,7 +5698,9 @@
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
         "scripts/tests/test_platform_agent.py",
-        "apps/web/tests/unit/platform.test.tsx"
+        "apps/web/tests/unit/platform.test.tsx",
+        "apps/api/src/test/java/com/unifiedsupportinbox/mail/internal/SystemMailIntegrationTests.java",
+        "apps/web/tests/unit/platform-mail.test.tsx"
       ],
       "gap": "Docker is not started in CI",
       "sources": [
@@ -5706,7 +5708,8 @@
         "apps/api/src/main/java/com/unifiedsupportinbox/platform/internal/PlatformService.java",
         "infra/platform/agent.py",
         "apps/web/components/platform/environments-page.tsx",
-        "apps/web/components/design-system/code-dialog.tsx"
+        "apps/web/components/design-system/code-dialog.tsx",
+        "apps/api/src/main/java/com/unifiedsupportinbox/platform/internal/PlatformMailController.java"
       ],
       "scenarios": {
         "positive": {
@@ -5740,6 +5743,20 @@
         {
           "source": "apps/web/tests/unit/platform.test.tsx",
           "identifier": "apps/web/tests/unit/platform.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/mail/internal/SystemMailIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/mail/internal/SystemMailIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/platform-mail.test.tsx",
+          "identifier": "apps/web/tests/unit/platform-mail.test.tsx",
           "layer": "frontend",
           "ci": "web",
           "kind": "suite"

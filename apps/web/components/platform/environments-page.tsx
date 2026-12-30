@@ -384,7 +384,7 @@ function DeleteDialog({ environment, mailReady, pending, onClose, onSend, onConf
         <DialogContent>
           <DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>{warning}</DialogDescription></DialogHeader>
           <p className="text-[13px]">{mailReady ? t("Od usunięcia firmy nie minęło 30 dni, dlatego potrzebne jest potwierdzenie z maila. Wyślemy 6 cyfr, ważnych 5 minut.")
-            : t("Od usunięcia firmy nie minęło 30 dni, dlatego potrzebne jest potwierdzenie z maila. Najpierw skonfiguruj pocztę w Ustawieniach.")}</p>
+            : t("Od usunięcia firmy nie minęło 30 dni, dlatego potrzebne jest potwierdzenie z maila. Najpierw ustaw pocztę: Ustawienia → Poczta Superadmina.")}</p>
           <DialogFooter>
             <Button variant="outline" onClick={onClose}>{t("Anuluj")}</Button>
             <Button disabled={!mailReady || pending} onClick={() => void send()}>{t("Wyślij kod")}</Button>

@@ -849,6 +849,12 @@ decisions:
     source: [OWNER_REQUEST_2026_12_30_LOGS]
     rule: 'The server keeps the logs of all HDInbox containers in text files, one per UTC day, and deletes each file after 100 days. A company has its own folder. Only root can read them.'
     canonical_docs: [STAGING_SERVER.md]
+  - id: DEC-PLATFORM-MAIL-001
+    status: owner-approved
+    date: '2026-12-30'
+    source: [OWNER_REQUEST_2026_12_30_PLATFORM_MAIL]
+    rule: 'The owner''s console has its own outgoing mail, separate from the system mail each company sets up for itself. Only a superadmin sees and changes it, under Settings, and every change needs a fresh two-factor code, because this mail carries the codes that delete a company. Alerts, invitations and password resets inside a company always use that company''s own mail. Neither side ever falls back to the other.'
+    canonical_docs: [SYSTEM_MAIL.md, SECURITY.md]
 
 technical_resolutions:
   - id: TECH-TEAMS-SELECTED-FILES-001

@@ -66,7 +66,7 @@ class PlatformIntegrationTests {
     @BeforeEach void owner() throws Exception {
         jdbc.execute("TRUNCATE platform_environments, platform_agent_state, authentication_abuse_budgets CASCADE");
         jdbc.update("DELETE FROM mail_deliveries");
-        jdbc.update("UPDATE mail_settings SET enabled = FALSE");
+        jdbc.update("UPDATE mail_settings SET enabled = FALSE, password_ciphertext = NULL");
         jdbc.update("DELETE FROM spring_session");
         jdbc.update("UPDATE organization_settings SET two_factor_policy = 'OFF', updated_by = NULL");
         jdbc.update("DELETE FROM users");
@@ -347,11 +347,14 @@ class PlatformIntegrationTests {
         archive(path, secret);
         finish(claim(), ",\"succeeded\":true");
         assertThat(owner.send("POST", path + "/deletion-code", null).statusCode()).as("mail is not configured").isEqualTo(409);
-        jdbc.update("UPDATE mail_settings SET enabled = TRUE, host = 'mail.example.test', from_address = 'no-reply@example.test'");
+        jdbc.update("UPDATE mail_settings SET enabled = TRUE, host = 'mail.example.test', from_address = 'no-reply@example.test' WHERE id = 1");
+        assertThat(owner.send("POST", path + "/deletion-code", null).statusCode()).as("the company's own mail does not count").isEqualTo(409);
+        jdbc.update("UPDATE mail_settings SET enabled = TRUE, host = 'mail.example.test', from_address = 'no-reply@example.test' WHERE id = 2");
         var sent = owner.send("POST", path + "/deletion-code", null);
         assertThat(sent.statusCode()).as(sent.body()).isEqualTo(200);
         assertThat(sent.body()).doesNotContain("confirm@example.test");
         assertThat(jdbc.queryForObject("SELECT recipient FROM mail_deliveries", String.class)).isEqualTo("confirm@example.test");
+        assertThat(jdbc.queryForObject("SELECT category FROM mail_deliveries", String.class)).isEqualTo("PLATFORM");
         assertThat(owner.send("GET", "/api/v1/admin/mail/deliveries", null).body()).doesNotContain("confirm@example.test");
         assertThat(owner.send("POST", path + "/deletion-code", null).statusCode()).as("one a minute").isEqualTo(429);
 
@@ -377,6 +380,25 @@ class PlatformIntegrationTests {
         finish(delete, ",\"succeeded\":true");
         assertThat(JSON.readTree(owner.send("GET", "/api/v1/platform/environments", null).body()).path("environments").isEmpty()).isTrue();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE action = 'PLATFORM_ENVIRONMENT_DELETED'", Integer.class)).isPositive();
+    }
+
+    @Test void onlyASuperadminWithAFreshCodeSetsTheMailOfTheConsole() throws Exception {
+        String path = "/api/v1/platform/mail/settings";
+        company();
+        jdbc.update("UPDATE user_two_factor SET last_step = 0");
+        String settings = "{\"enabled\":true,\"host\":\"smtp.example.test\",\"port\":587,\"security\":\"STARTTLS\",\"username\":\"mailer\","
+                + "\"password\":\"test-only-credential\",\"fromAddress\":\"no-reply@example.test\",\"fromName\":\"HDInbox\",\"version\":"
+                + JSON.readTree(owner.send("GET", path, null).body()).path("version").asLong() + "}";
+        assertThat(code(owner.send("PUT", path, settings))).as("no code").isEqualTo("TWO_FACTOR_REQUIRED");
+        assertThat(code(owner.send("PUT", path, settings, "X-Two-Factor-Code", "000000"))).isEqualTo("TWO_FACTOR_CODE_INVALID");
+        assertThat(JSON.readTree(owner.send("GET", path, null).body()).path("enabled").asBoolean()).isFalse();
+
+        var saved = owner.send("PUT", path, settings, "X-Two-Factor-Code", Totp.code(decodedSecret, Totp.step(Instant.now())));
+        assertThat(saved.statusCode()).as(saved.body()).isEqualTo(200);
+        assertThat(saved.body()).contains("\"passwordConfigured\":true").doesNotContain("test-only-credential");
+        assertThat(jdbc.queryForObject("SELECT enabled FROM mail_settings WHERE id = 1", Boolean.class)).as("the company's mail is separate").isFalse();
+        assertThat(owner.send("GET", "/api/v1/admin/mail/settings", null).body()).doesNotContain("smtp.example.test");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE action = 'PLATFORM_MAIL_SETTINGS_UPDATED'", Integer.class)).isPositive();
     }
 
     @Test void afterThirtyDaysTwoFactorIsEnoughEvenWhenTheArchiveWasExtendedAndDataExpiresByItself() throws Exception {

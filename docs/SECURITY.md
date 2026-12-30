@@ -196,6 +196,7 @@ The trusted-main workflow only qualifies (read-only token). Complete protected m
 - An administrator with `manage_users` may require two-factor sign-in for administrators or for everyone (DEC-MANDATORY-TWO-FACTOR-001). A session that signs in without it is locked on the server: every address except its own session, sign-out and the setup answers 403 `TWO_FACTOR_SETUP_REQUIRED`, including `/ws`, and it carries no permissions. Finishing the setup needs the password and a code. While it is required, nobody can switch it off for themselves.
 - An administrator's activation link is shown to the owner once and is then removed from the server.
 - Removing a company (DEC-COMPANY-DELETION-001) needs its typed name and a fresh two-factor code; access ends at once and the data is deleted after 30 days. Deleting earlier needs a random six-digit code e-mailed to `usi.platform.deletion-email`: valid for 5 minutes, 5 attempts, one e-mail a minute, stored encrypted. The API and the list of sent mail never show that address. After the first 30 days a fresh two-factor code is enough. Every step is audited.
+- The mail server of the owner's console (DEC-PLATFORM-MAIL-001) can be changed only by a superadmin with a fresh code: whoever controls it could read deletion codes.
 - Daily log files on the server are readable only by root (DEC-DAILY-LOGS-001). The rule that secrets are never logged applies to them.
 - Environment backups are encrypted and authenticated; a changed file is refused before anything is restored.
 

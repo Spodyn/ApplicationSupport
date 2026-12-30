@@ -13,6 +13,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -101,7 +102,7 @@ class SystemMailIntegrationTests {
         assertThat(saved.statusCode()).isEqualTo(200);
         assertThat(saved.body()).doesNotContain(SMTP_CREDENTIAL).contains("\"passwordConfigured\":true")
                 .contains("\"fromAddress\":\"support@example.test\"");
-        byte[] stored = jdbc.queryForObject("SELECT password_ciphertext FROM mail_settings", byte[].class);
+        byte[] stored = jdbc.queryForObject("SELECT password_ciphertext FROM mail_settings WHERE id = 1", byte[].class);
         assertThat(new String(stored, StandardCharsets.ISO_8859_1)).doesNotContain(SMTP_CREDENTIAL);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE action = 'MAIL_SETTINGS_UPDATED'"
                 + " AND metadata_json::text LIKE '%passwordChanged%'", Integer.class)).isPositive();
@@ -136,7 +137,7 @@ class SystemMailIntegrationTests {
         JsonNode headers = JSON.readTree(PLAIN.send(HttpRequest.newBuilder(mailpitApi.resolve(
                 "/api/v1/message/" + message.path("ID").asString() + "/headers")).build(), HttpResponse.BodyHandlers.ofString()).body());
         assertThat(headers.path("Auto-Submitted").get(0).asString()).isEqualTo("auto-generated");
-        assertThat(jdbc.queryForObject("SELECT last_test_outcome FROM mail_settings", String.class)).isEqualTo("SENT");
+        assertThat(jdbc.queryForObject("SELECT last_test_outcome FROM mail_settings WHERE id = 1", String.class)).isEqualTo("SENT");
     }
 
     @Test
@@ -220,6 +221,27 @@ class SystemMailIntegrationTests {
         assertThat(jdbc.queryForMap("SELECT status, last_error_code, payload_ciphertext FROM mail_deliveries"))
                 .containsEntry("status", "FAILED").containsEntry("last_error_code", "ATTEMPTS_EXHAUSTED")
                 .containsEntry("payload_ciphertext", null);
+    }
+
+    /** DEC-PLATFORM-MAIL-001: the owner's codes leave through the owner's server even when the company's is broken. */
+    @Test
+    void theOwnersMailAndTheCompanysMailNeverUseEachOthersServer() throws Exception {
+        jdbc.update("UPDATE mail_settings SET enabled = TRUE, host = ?, port = ?, security = 'NONE', from_address = 'no-reply@owner.test' WHERE id = 2",
+                MAILPIT.getHost(), MAILPIT.getMappedPort(1025));
+        jdbc.update("UPDATE mail_settings SET enabled = TRUE, host = ?, port = 9, security = 'NONE', from_address = 'company@example.test' WHERE id = 1",
+                MAILPIT.getHost());
+        var account = context.getBean(com.unifiedsupportinbox.mail.AccountMailer.class);
+        UUID userId = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", UUID.class, USER_EMAIL);
+        for (var kind : List.of(com.unifiedsupportinbox.mail.AccountMailer.Kind.INVITATION,
+                com.unifiedsupportinbox.mail.AccountMailer.Kind.COMPANY_DELETION_CODE)) {
+            context.getBean(TransactionTemplate.class).executeWithoutResult(status -> account.queue(
+                    new com.unifiedsupportinbox.mail.AccountMailer.AccountEmail(kind, userId, USER_EMAIL, "Firma", "123456",
+                            java.time.Instant.now().plusSeconds(300))));
+        }
+        assertThat(context.getBean(MailDeliveryWorker.class).runOnce()).isEqualTo(1);
+        assertThat(onlyMessage().path("From").path("Address").asString()).isEqualTo("no-reply@owner.test");
+        assertThat(jdbc.queryForObject("SELECT status FROM mail_deliveries WHERE category = 'PLATFORM'", String.class)).isEqualTo("SENT");
+        assertThat(jdbc.queryForObject("SELECT status FROM mail_deliveries WHERE category = 'ACCOUNT'", String.class)).isEqualTo("PENDING");
     }
 
     private static void enableMailpit(Session admin) throws Exception {

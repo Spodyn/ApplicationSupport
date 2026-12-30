@@ -1,12 +1,15 @@
 package com.unifiedsupportinbox.mail.internal;
 
 import com.unifiedsupportinbox.ApiProblemException;
+import com.unifiedsupportinbox.audit.AuditActorType;
 import com.unifiedsupportinbox.audit.AuditActors;
 import com.unifiedsupportinbox.audit.AuditEventStore;
+import com.unifiedsupportinbox.mail.PlatformMail;
 import com.unifiedsupportinbox.mail.internal.MailRuleRepository.Recipient;
 import com.unifiedsupportinbox.mail.internal.MailRuleRepository.Rule;
 import com.unifiedsupportinbox.mail.internal.MailSettingsRepository.MailSecurity;
 import com.unifiedsupportinbox.mail.internal.MailSettingsRepository.MailSettings;
+import com.unifiedsupportinbox.mail.internal.MailSettingsRepository.Scope;
 import com.unifiedsupportinbox.mail.internal.MailTransport.MailTransportException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -28,13 +31,15 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Administrator-only system mail configuration (DEC-SYSTEM-MAIL-001: ADMIN role only). */
 @Service
-class MailSettingsService {
+class MailSettingsService implements PlatformMail {
 
     static final Set<String> EVENT_TYPES = Set.of(
             "sla_breached", "sla_warning", "unclaimed_too_long", "in_progress_too_long", "integration_disconnected",
             WeeklyReportScheduler.EVENT);
     static final Set<String> RECIPIENT_TYPES = Set.of("ADDRESS", "ADMINS", "CASE_OWNER");
     private static final UUID SETTINGS_ENTITY = UUID.nameUUIDFromBytes("usi:mail_settings".getBytes(StandardCharsets.UTF_8));
+    private static final UUID PLATFORM_SETTINGS_ENTITY =
+            UUID.nameUUIDFromBytes("usi:platform_mail_settings".getBytes(StandardCharsets.UTF_8));
     private static final Pattern HOST = Pattern.compile(
             "(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*");
     private static final Pattern SEVERITY = Pattern.compile("[a-z][a-z0-9_]{0,31}");
@@ -63,14 +68,44 @@ class MailSettingsService {
     @Transactional(readOnly = true)
     SettingsView get(Authentication actor) {
         requireAdmin(actor);
-        return view(settings.load());
+        return view(settings.load(Scope.COMPANY));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean available() {
+        return settings.enabled(Scope.PLATFORM);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PlatformMail.Settings settings() {
+        return platformView(view(settings.load(Scope.PLATFORM)));
+    }
+
+    @Override
+    @Transactional
+    public PlatformMail.Settings update(UUID actor, PlatformMail.SettingsInput input) {
+        return platformView(update(Scope.PLATFORM, AuditActorType.ADMIN, actor, input == null ? null : new SettingsInput(input.enabled(),
+                input.host(), input.port(), input.security(), input.username(), input.password(), input.clearPassword(),
+                input.fromAddress(), input.fromName(), input.replyTo(), input.version())));
+    }
+
+    @Override
+    public PlatformMail.TestResult test(UUID actor, String recipient) {
+        TestResult result = test(Scope.PLATFORM, actor, recipient);
+        return new PlatformMail.TestResult(result.outcome(), result.errorCode(), result.testedAt());
     }
 
     @Transactional
     SettingsView update(Authentication actor, SettingsInput input) {
         requireAdmin(actor);
+        return update(Scope.COMPANY, AuditActors.type(actor), AuditActors.userId(actor), input);
+    }
+
+    private SettingsView update(Scope scope, AuditActorType actorType, UUID actor, SettingsInput input) {
         if (input == null) throw ApiProblemException.validationFailed("Mail settings are required.");
-        MailSettings current = settings.lock();
+        MailSettings current = settings.lock(scope);
         if (input.version() == null || input.version() != current.version()) {
             throw ApiProblemException.conflict("Mail settings were changed by someone else. Reload and try again.");
         }
@@ -113,22 +148,26 @@ class MailSettingsService {
         MailSettings next = new MailSettings(enabled, host, port, security, username, password, fromAddress, fromName,
                 replyTo, current.lastTestAt(), current.lastTestOutcome(), current.lastTestErrorCode(), current.version(),
                 current.updatedAt());
-        settings.update(next, AuditActors.userId(actor));
+        settings.update(scope, next, actor);
         Map<String, Object> metadata = new LinkedHashMap<>();
         metadata.put("enabled", enabled);
         metadata.put("host", host == null ? "" : host);
         metadata.put("port", port);
         metadata.put("security", security.name());
         metadata.put("passwordChanged", passwordChanged);
-        audit.append(AuditActors.type(actor), AuditActors.userId(actor), "MAIL_SETTINGS_UPDATED", "MAIL_SETTINGS",
-                SETTINGS_ENTITY, null, metadata);
-        return view(settings.load());
+        audit.append(actorType, actor, scope == Scope.PLATFORM ? "PLATFORM_MAIL_SETTINGS_UPDATED" : "MAIL_SETTINGS_UPDATED",
+                "MAIL_SETTINGS", scope == Scope.PLATFORM ? PLATFORM_SETTINGS_ENTITY : SETTINGS_ENTITY, null, metadata);
+        return view(settings.load(scope));
     }
 
     /** Sends synchronously with the saved settings; deliberately not transactional (remote call). */
     TestResult test(Authentication actor, String requestedRecipient) {
         requireAdmin(actor);
-        MailSettings current = settings.load();
+        return test(Scope.COMPANY, AuditActors.userId(actor), requestedRecipient);
+    }
+
+    private TestResult test(Scope scope, UUID actor, String requestedRecipient) {
+        MailSettings current = settings.load(scope);
         if (!current.complete()) throw ApiProblemException.validationFailed("Save the SMTP host and sender address first.");
         String recipient = requestedRecipient == null || requestedRecipient.isBlank()
                 ? ownEmail(actor) : MailAddresses.normalize(requestedRecipient);
@@ -150,7 +189,7 @@ class MailSettingsService {
         } finally {
             if (password != null) Arrays.fill(password, '\0');
         }
-        settings.recordTest(errorCode == null, errorCode);
+        settings.recordTest(scope, errorCode == null, errorCode);
         return new TestResult(errorCode == null ? "SENT" : "FAILED", errorCode, Instant.now());
     }
 
@@ -217,8 +256,7 @@ class MailSettingsService {
         return result;
     }
 
-    private String ownEmail(Authentication actor) {
-        UUID userId = AuditActors.userId(actor);
+    private String ownEmail(UUID userId) {
         return jdbc.query("SELECT email FROM users WHERE id = ?", (rs, row) -> rs.getString(1), userId)
                 .stream().findFirst().map(MailAddresses::normalize)
                 .orElseThrow(() -> ApiProblemException.validationFailed("Test recipient is required."));
@@ -266,6 +304,12 @@ class MailSettingsService {
 
     private static SettingsView view(MailSettings value) {
         return new SettingsView(value.enabled(), value.host(), value.port(), value.security().name(), value.username(),
+                value.passwordConfigured(), value.fromAddress(), value.fromName(), value.replyTo(), value.lastTestAt(),
+                value.lastTestOutcome(), value.lastTestErrorCode(), value.version(), value.updatedAt());
+    }
+
+    private static PlatformMail.Settings platformView(SettingsView value) {
+        return new PlatformMail.Settings(value.enabled(), value.host(), value.port(), value.security(), value.username(),
                 value.passwordConfigured(), value.fromAddress(), value.fromName(), value.replyTo(), value.lastTestAt(),
                 value.lastTestOutcome(), value.lastTestErrorCode(), value.version(), value.updatedAt());
     }

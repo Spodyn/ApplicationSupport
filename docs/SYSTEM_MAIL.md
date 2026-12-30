@@ -37,6 +37,15 @@ ADMIN and SUPERADMIN only. Both `/api/v1/admin/mail/**` and the service layer re
 - **Audit:** every save is recorded as `MAIL_SETTINGS_UPDATED` with the host, port, security, enabled flag and whether the password changed. Rule changes are recorded as `MAIL_NOTIFICATION_RULES_UPDATED`. Secret values are never written to the audit log.
 - **Disabled mail** sends nothing. Self-service reset then creates no token, and the response stays neutral.
 
+## Mail of the owner's console
+
+DEC-PLATFORM-MAIL-001. *Settings → Superadmin → Superadmin mail* holds a second set of the same settings (`mail_settings` row 2,
+`/api/v1/platform/mail/**`). It sends only messages about managing companies, today the company deletion code.
+
+- It needs the `SUPERADMIN` role with two-factor sign-in, and saving needs a fresh code in `X-Two-Factor-Code`.
+- Its deliveries have the category `PLATFORM`. They never leave through the company's server, and company mail never leaves through this one.
+- Company administrators see neither its settings nor its deliveries. Changes are audited as `PLATFORM_MAIL_SETTINGS_UPDATED`.
+
 ## Delivery
 
 - Account and notification e-mail are queued in `mail_deliveries` in the producer's transaction.

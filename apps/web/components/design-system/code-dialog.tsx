@@ -7,12 +7,13 @@ import { Input } from "@/components/ui/input"
 import { useT } from "@/lib/i18n/provider"
 
 /** Confirms a sensitive operation with a six-digit code. The code leaves only through onConfirm. */
-export function CodeDialog({ title, description, codeLabel, codeRequired = true, confirmLabel, pending, ready = true, children, footer, onClose, onConfirm }: {
+export function CodeDialog({ title, description, codeLabel, codeRequired = true, confirmLabel, confirmVariant = "destructive", pending, ready = true, children, footer, onClose, onConfirm }: {
   title: string
   description: string
   codeLabel: string
   codeRequired?: boolean
   confirmLabel: string
+  confirmVariant?: "default" | "destructive"
   pending: boolean
   /** False keeps the confirmation closed, for example until the company name is typed. */
   ready?: boolean
@@ -39,7 +40,7 @@ export function CodeDialog({ title, description, codeLabel, codeRequired = true,
           <DialogFooter>
             {footer}
             <Button type="button" variant="outline" onClick={onClose}>{t("Anuluj")}</Button>
-            <Button type="submit" variant="destructive" disabled={!complete || !ready || pending}>{confirmLabel}</Button>
+            <Button type="submit" variant={confirmVariant} disabled={!complete || !ready || pending}>{confirmLabel}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

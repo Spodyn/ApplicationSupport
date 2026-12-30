@@ -69,15 +69,17 @@ export interface MailDelivery {
 }
 
 export interface MailPreset {
-  id: "google" | "microsoft" | "ses" | "custom"
+  id: "google" | "microsoft" | "ses" | "resend" | "custom"
   label: string
   host: string
   port: number
   security: MailSecurity
+  /** Set when the provider gives every customer the same login. */
+  username?: string
   hint: string
 }
 
-/** Connection presets only fill host/port/security; credentials always come from the administrator. */
+/** Connection presets only fill the connection (and a login shared by all customers); passwords always come from the administrator. */
 export const mailPresets: MailPreset[] = [
   { id: "google", label: "Gmail / Google Workspace", host: "smtp.gmail.com", port: 587, security: "starttls",
     hint: "Użyj hasła aplikacji konta Google (wymaga weryfikacji dwuetapowej) albo przekaźnika SMTP Workspace." },
@@ -85,6 +87,8 @@ export const mailPresets: MailPreset[] = [
     hint: "Skrzynka musi mieć włączone uwierzytelnione SMTP (SMTP AUTH) w centrum administracyjnym Exchange." },
   { id: "ses", label: "Amazon SES", host: "email-smtp.eu-central-1.amazonaws.com", port: 587, security: "starttls",
     hint: "Użyj danych SMTP wygenerowanych w konsoli SES i zweryfikowanej domeny nadawcy. Zmień region w adresie serwera, jeśli trzeba." },
+  { id: "resend", label: "Resend", host: "smtp.resend.com", port: 587, security: "starttls", username: "resend",
+    hint: "Login to zawsze „resend”, a hasłem jest klucz API z panelu Resend. Domena nadawcy musi być tam zweryfikowana." },
   { id: "custom", label: "Inny serwer SMTP", host: "", port: 587, security: "starttls",
     hint: "Dowolny serwer SMTP z TLS. Połączenie bez szyfrowania jest dozwolone tylko bez logowania (np. wewnętrzny przekaźnik)." },
 ]

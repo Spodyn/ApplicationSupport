@@ -5,6 +5,7 @@ import com.unifiedsupportinbox.mail.internal.MailDeliveryRepository.Claim;
 import com.unifiedsupportinbox.mail.internal.MailSettingsRepository.MailLocale;
 import com.unifiedsupportinbox.mail.internal.MailSettingsRepository.MailSettings;
 import com.unifiedsupportinbox.mail.internal.MailSettingsRepository.Organization;
+import com.unifiedsupportinbox.mail.internal.MailSettingsRepository.Scope;
 import com.unifiedsupportinbox.mail.internal.MailTransport.MailTransportException;
 import com.unifiedsupportinbox.mail.internal.MailTransport.OutgoingMail;
 import java.time.Duration;
@@ -67,9 +68,14 @@ class MailDeliveryWorker {
     /** Processes one batch; returns the number of e-mails accepted by the SMTP server. */
     int runOnce() {
         deliveries.expireOverdue();
-        MailSettings current = settings.load();
+        // Each side is sent only with its own server; one that is off or broken never holds up the other.
+        return runOnce(Scope.PLATFORM) + runOnce(Scope.COMPANY);
+    }
+
+    private int runOnce(Scope scope) {
+        MailSettings current = settings.load(scope);
         if (!current.enabled() || !current.complete()) return 0;
-        List<Claim> claims = deliveries.claimDue(BATCH, LEASE);
+        List<Claim> claims = deliveries.claimDue(scope, BATCH, LEASE);
         if (claims.isEmpty()) return 0;
         Organization organization = settings.organization();
         char[] password = password(current);

@@ -4,6 +4,7 @@ import com.unifiedsupportinbox.ApiProblemException;
 import com.unifiedsupportinbox.audit.AuditActorType;
 import com.unifiedsupportinbox.audit.AuditEventStore;
 import com.unifiedsupportinbox.mail.AccountMailer;
+import com.unifiedsupportinbox.mail.PlatformMail;
 import com.unifiedsupportinbox.mail.MailSecretProtector;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -50,12 +51,13 @@ class PlatformService {
     private final MailSecretProtector protector;
     private final AuditEventStore audit;
     private final AccountMailer mailer;
+    private final PlatformMail ownMail;
     private final String deletionEmail;
     private final int firstPort;
     private final String urlTemplate;
 
     PlatformService(JdbcTemplate jdbc, ObjectMapper json, MailSecretProtector protector, AuditEventStore audit,
-            AccountMailer mailer, @Value("${usi.platform.deletion-email:${usi.platform.owner-email:}}") String deletionEmail,
+            AccountMailer mailer, PlatformMail ownMail, @Value("${usi.platform.deletion-email:${usi.platform.owner-email:}}") String deletionEmail,
             @Value("${usi.platform.first-port:8201}") int firstPort,
             @Value("${usi.platform.environment-url:http://{slug}.localhost:{port}}") String urlTemplate) {
         this.jdbc = jdbc;
@@ -63,6 +65,7 @@ class PlatformService {
         this.protector = protector;
         this.audit = audit;
         this.mailer = mailer;
+        this.ownMail = ownMail;
         this.deletionEmail = deletionEmail.strip();
         this.firstPort = firstPort;
         this.urlTemplate = urlTemplate;
@@ -75,7 +78,7 @@ class PlatformService {
                 .orElse(new Agent(null, List.of()));
         boolean online = agent.seenAt() != null && agent.seenAt().isAfter(Instant.now().minusSeconds(60));
         return new Overview(online, agent.releases(), jdbc.query(ENVIRONMENTS + " ORDER BY e.archived_at IS NOT NULL, e.name, e.slug",
-                this::environment), !deletionEmail.isEmpty() && mailer.available());
+                this::environment), !deletionEmail.isEmpty() && ownMail.available());
     }
 
     @Transactional
@@ -206,8 +209,8 @@ class PlatformService {
     DeletionCode sendDeletionCode(UUID actor, UUID id) {
         EnvironmentView current = lockArchived(id);
         if (!current.deletionNeedsEmailCode()) throw ApiProblemException.conflict("The e-mail code is no longer needed.");
-        if (deletionEmail.isEmpty() || !mailer.available()) {
-            throw ApiProblemException.conflict("System mail is not configured, so the code cannot be sent.");
+        if (deletionEmail.isEmpty() || !ownMail.available()) {
+            throw ApiProblemException.conflict("The superadmin mail is not configured, so the code cannot be sent.");
         }
         Boolean justSent = jdbc.queryForObject("""
                 SELECT COALESCE(deletion_code_expires_at > CURRENT_TIMESTAMP + INTERVAL '4 minutes', FALSE)
@@ -218,7 +221,7 @@ class PlatformService {
         Instant expiresAt = Instant.now().plus(CODE_LIFETIME);
         if (!mailer.queue(new AccountMailer.AccountEmail(AccountMailer.Kind.COMPANY_DELETION_CODE, actor, deletionEmail,
                 current.name(), code, expiresAt))) {
-            throw ApiProblemException.conflict("System mail is not configured, so the code cannot be sent.");
+            throw ApiProblemException.conflict("The superadmin mail is not configured, so the code cannot be sent.");
         }
         jdbc.update("""
                 UPDATE platform_environments SET deletion_code = ?, deletion_code_expires_at = ?, deletion_code_attempts = 0 WHERE id = ?

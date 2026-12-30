@@ -716,6 +716,47 @@ export type ApiPlatformControllerRetentionRequest = {
   "months": number
 }
 
+export type ApiPlatformMailControllerTestRequest = {
+  "recipient"?: string | null
+}
+
+export type ApiPlatformMailSettings = {
+  "enabled": boolean
+  "host": string | null
+  "port": number
+  "security": "STARTTLS" | "SSL_TLS" | "NONE"
+  "username": string | null
+  "passwordConfigured": boolean
+  "fromAddress": string | null
+  "fromName": string | null
+  "replyTo": string | null
+  "lastTestAt": string | null
+  "lastTestOutcome": "SENT" | "FAILED" | null
+  "lastTestErrorCode": string | null
+  "version": number
+  "updatedAt": string
+}
+
+export type ApiPlatformMailSettingsInput = {
+  "enabled": boolean
+  "host"?: string | null
+  "port"?: number
+  "security"?: "STARTTLS" | "SSL_TLS" | "NONE"
+  "username"?: string | null
+  "password"?: string | null
+  "clearPassword"?: boolean
+  "fromAddress"?: string | null
+  "fromName"?: string | null
+  "replyTo"?: string | null
+  "version": number
+}
+
+export type ApiPlatformMailTestResult = {
+  "outcome": "SENT" | "FAILED"
+  "errorCode": string | null
+  "testedAt": string
+}
+
 export type ApiPlatformServiceActivationLink = {
   "url": string
 }

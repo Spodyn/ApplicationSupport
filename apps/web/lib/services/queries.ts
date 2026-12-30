@@ -52,6 +52,7 @@ export type AdministrationSectionInput = {
  */
 export const queryKeys = {
   mailSettings: ["mail", "settings"] as const,
+  platformMailSettings: ["mail", "platform-settings"] as const,
   mailRules: ["mail", "rules"] as const,
   mailDeliveries: ["mail", "deliveries"] as const,
   emailMailbox: (integrationId: string) => ["email-mailbox", integrationId] as const,
@@ -1056,6 +1057,30 @@ export function useMailActions() {
     onSuccess: (rules) => client.setQueryData(queryKeys.mailRules, rules),
   })
   return { saveSettings, sendTest, saveRules }
+}
+
+export function usePlatformMailSettings() {
+  return useQuery({
+    queryKey: queryKeys.platformMailSettings,
+    queryFn: () => serviceRegistry.mail.getPlatformSettings(),
+  })
+}
+
+export function usePlatformMailActions() {
+  const client = useQueryClient()
+  const saveSettings = useMutation({
+    mutationFn: ({ input, code }: { input: MailSettingsInput; code: string }) => serviceRegistry.mail.savePlatformSettings(input, code),
+    onSuccess: (settings) => {
+      client.setQueryData(queryKeys.platformMailSettings, settings)
+      // The console says whether the deletion code can be sent.
+      void client.invalidateQueries({ queryKey: queryKeys.platform() })
+    },
+  })
+  const sendTest = useMutation({
+    mutationFn: (recipient?: string) => serviceRegistry.mail.sendPlatformTest(recipient),
+    onSettled: () => client.invalidateQueries({ queryKey: queryKeys.platformMailSettings }),
+  })
+  return { saveSettings, sendTest }
 }
 
 export function useEmailMailbox(integrationId: string | undefined) {

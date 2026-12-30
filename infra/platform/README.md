@@ -43,7 +43,7 @@ end of the list, marked **Zarchiwizowana**, with the number of days left. Until 
 After 30 days the agent deletes the database, files, passwords and backups (`DELETE`: `docker compose down --volumes` and the whole
 `environments/<slug>` folder). It refuses while the environment is running, and it can safely be repeated after a failure. **Przedłuż**
 moves the date by up to 12 months at a time. Deleting in the first 30 days needs the code e-mailed to `USI_PLATFORM_DELETION_EMAIL`, so
-system mail must work. Copies of backups kept elsewhere are not touched; delete them separately.
+the superadmin mail (Settings → Superadmin mail) must work. Copies of backups kept elsewhere are not touched; delete them separately.
 
 ## Backups
 

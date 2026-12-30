@@ -101,7 +101,7 @@ class PlatformController {
         return ResponseEntity.accepted().build();
     }
 
-    private static UUID actor(Authentication authentication) {
+    static UUID actor(Authentication authentication) {
         try {
             return UUID.fromString(authentication.getName());
         } catch (IllegalArgumentException unknown) {
