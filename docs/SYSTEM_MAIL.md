@@ -18,7 +18,9 @@
 | Company deletion code | A superadmin deletes a removed company before 30 days have passed | The fixed address `usi.platform.deletion-email`, never shown | Six digits, valid 5 minutes |
 | Test | Administrator clicks *Send test* | The administrator, or an address they enter | Fixed confirmation text |
 
-Notification e-mail follows contract section 14 and carries metadata only. It never includes a customer message body or an attachment.
+Notification e-mail follows contract section 14 and carries metadata only. It never includes a customer message body or an attachment. For a Case it names the reference, customer, person who claimed it and, while the first reply is missing, its deadline.
+
+All messages are in English and share one layout (`MailTemplates`): the colours of the dark application theme, the product mark, an animated line that ends at the recipient's initials, a list of facts and one button. The mark (`mail/logo.png`) and the line (`mail/route.gif`) are inline parts of the message, so nothing is loaded from the network. A mail program that does not play GIF files shows the first frame.
 
 ## Configuration (Settings → Connections → E-mail)
 

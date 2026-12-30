@@ -2,9 +2,9 @@ package com.unifiedsupportinbox.mail.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.unifiedsupportinbox.notification.NotificationDeliveryQueue.NotificationIntent;
 import com.unifiedsupportinbox.InboundEventStore;
 import com.unifiedsupportinbox.integration.IntegrationProvider;
-import com.unifiedsupportinbox.mail.internal.MailSettingsRepository.MailLocale;
 import com.unifiedsupportinbox.messaging.InboundMessageCommandHandler;
 import com.unifiedsupportinbox.testing.TestInfrastructure;
 import java.time.DayOfWeek;
@@ -42,6 +42,7 @@ class WeeklyReportIntegrationTests {
     @Autowired private InboundEventStore inboundEvents;
     @Autowired private InboundMessageCommandHandler inboundMessages;
     @Autowired private WeeklyReportScheduler scheduler;
+    @Autowired private EmailNotificationFanout fanout;
     @Autowired private MailCredentialCipher cipher;
     @Autowired private ObjectMapper json;
 
@@ -134,13 +135,36 @@ class WeeklyReportIntegrationTests {
         assertThat(payload.path("slaMet").asLong()).isEqualTo(1);
         assertThat(payload.path("medianFirstResponseSeconds").asLong()).isBetween(299L, 301L);
 
-        var mail = MailTemplates.weeklyReport("ops@example.test", MailLocale.EN, "Acme Support", payload, "https://usi.example.test");
+        var mail = MailTemplates.weeklyReport("ops@example.test", "Acme Support", payload, "https://usi.example.test");
         assertThat(mail.subject()).isEqualTo("[Acme Support] Weekly report " + WeeklyReportScheduler.isoWeek(monday.minusWeeks(1)));
-        assertThat(mail.text()).contains("New cases: 2", "Open now: 2", "Median first response: 5 min", "First-response SLA met: 50% (1/2)",
+        assertThat(mail.text()).contains("New Cases: 2", "Still open: 2", "First reply: 5 min (median)", "Replies on time: 1 of 2 (50%)",
                 "support (Slack): 2", reference(answered), reference(breached), "https://usi.example.test/statistics");
         assertThat(mail.text() + mail.html()).doesNotContain(CUSTOMER_TEXT);
-        var polish = MailTemplates.weeklyReport("ops@example.test", MailLocale.PL, "Acme Support", payload, "https://usi.example.test");
-        assertThat(polish.text()).contains("Nowe sprawy: 2", "SLA pierwszej odpowiedzi dotrzymane: 50% (1/2)", "Najstarsze otwarte sprawy:");
+    }
+
+    @Test
+    void aCaseNotificationCarriesTheOwnerAndTheReplyDeadlineOnlyWhileTheReplyIsMissing() {
+        rule("[\"sla_breached\"]", "[{\"type\":\"ADDRESS\",\"value\":\"ops@example.test\"}]");
+        UUID caseId = intake("t-notice");
+        jdbc.update("UPDATE cases SET status = 'VERIFICATION', claimed_at = now(),"
+                + " owner_user_id = (SELECT id FROM users WHERE email = 'report-admin@example.test') WHERE id = ?", caseId);
+
+        JsonNode waiting = notice(caseId);
+        assertThat(waiting.path("reference").asString()).isEqualTo(reference(caseId));
+        assertThat(waiting.path("customer").asString()).isEqualTo("Acme");
+        assertThat(waiting.path("owner").asString()).isEqualTo("Admin");
+        assertThat(Instant.parse(waiting.path("replyDue").asString())).isAfter(Instant.now().minusSeconds(60));
+
+        jdbc.update("UPDATE case_sla SET first_response_completed_at = now() WHERE case_id = ?", caseId);
+        assertThat(notice(caseId).has("replyDue")).isFalse();
+    }
+
+    private JsonNode notice(UUID caseId) {
+        jdbc.update("DELETE FROM mail_deliveries");
+        fanout.observe(new NotificationIntent("sla_breached:" + UUID.randomUUID(), "sla_breached", "critical",
+                "{\"caseId\":\"" + caseId + "\"}", "report-test"));
+        return json.readTree(cipher.decrypt(MailCredentialCipher.PAYLOAD,
+                jdbc.queryForObject("SELECT payload_ciphertext FROM mail_deliveries", byte[].class)));
     }
 
     private void rule(String events, String recipients) {

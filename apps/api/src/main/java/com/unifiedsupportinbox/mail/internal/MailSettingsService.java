@@ -182,7 +182,7 @@ class MailSettingsService implements PlatformMail {
                 Arrays.fill(raw, (byte) 0);
             }
             var organization = settings.organization();
-            transport.send(current, password, MailTemplates.test(recipient, organization.locale(), organization.name()));
+            transport.send(current, password, MailTemplates.test(recipient, organization.name()));
         } catch (MailTransportException failure) {
             errorCode = failure.code();
         } catch (IllegalStateException unreadable) {
