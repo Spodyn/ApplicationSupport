@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { apiCurrentUserRepository } from "@/lib/services/api/auth-adapter"
-import { AuthenticationRequiredError } from "@/lib/services/current-user"
+import { AuthenticationRequiredError, TwoFactorRequiredError } from "@/lib/services/current-user"
 
 const session = {
   id: "018f0000-0000-7000-8000-000000000064",
@@ -38,6 +38,15 @@ describe("auth API adapter", () => {
       effectivePermissions: [],
     })
     expect(storageWrite).not.toHaveBeenCalled()
+  })
+
+  it("asks for the code when the password is right but two-step sign-in is on", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => new Response(
+      JSON.stringify({ code: "TWO_FACTOR_REQUIRED", title: "Two-factor code required", status: 401, detail: "Enter the code.", correlationId: "test-correlation" }),
+      { status: 401, headers: { "content-type": "application/problem+json" } },
+    )))
+
+    await expect(apiCurrentUserRepository.login({ email: "agent@example.com", password: "test-only-credential" })).rejects.toBeInstanceOf(TwoFactorRequiredError)
   })
 
   it("primes CSRF and sends the cookie token on login", async () => {
