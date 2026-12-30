@@ -873,6 +873,12 @@ decisions:
     source: [OWNER_REQUEST_2026_12_30_PROFILE]
     rule: 'Every person edits the own first name, last name, job title and profile picture under Settings, My profile. The picture and job title are shown only to signed-in people of the same company: in direct messages, on the user list and in the own menu. They are never sent to customers. E-mail and role stay with administrators. An uploaded picture is always re-created by the server as a 256 x 256 JPEG, so the original file and its location data are not kept.'
     canonical_docs: [SECURITY.md, PERMISSION_MATRIX.md]
+  - id: DEC-AI-LIMIT-001
+    status: owner-approved
+    date: '2026-12-30'
+    source: [OWNER_REQUEST_2026_12_30_AI_LIMIT]
+    rule: 'Every AI request is counted per calendar month (UTC) with the tokens the provider reports, priced from the provider''s paid price list even on the free plan. Each company has a monthly limit in US dollars, 3 by default, which only a superadmin changes: for the own installation in Settings, AI and for a company on the environments page. Administrators see the cost and the limit but cannot change them. From 80 percent the settings warn; at the limit AI stops for this company only until the next month or a higher limit, and waiting background work is kept. A limit of 0 turns AI off. The cost is an estimate for control, not an invoice, and the last requests may pass the limit slightly. The provider''s own spending cap stays as the second protection.'
+    canonical_docs: [OPERATIONS.md, SECURITY.md, PRODUCT_CONTRACT.md]
 
 technical_resolutions:
   - id: TECH-TEAMS-SELECTED-FILES-001

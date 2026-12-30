@@ -21,7 +21,12 @@ final class FakeTextProvider implements AiTextProvider {
     }
 
     @Override
-    public String generate(Request request) {
+    public Answer generate(Request request) {
+        String text = text(request);
+        return new Answer(text, (request.instruction().length() + request.input().length()) / 4, text.length() / 4);
+    }
+
+    private static String text(Request request) {
         return switch (request.task()) {
             case SUMMARY -> "• (atrapa) Rozmowa ma " + request.input().lines().filter(line -> line.contains(": ")).count()
                     + " wiadomości.\n• Ostatnia: " + lastLine(request.input());

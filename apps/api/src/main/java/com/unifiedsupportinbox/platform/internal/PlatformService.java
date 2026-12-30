@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -206,6 +207,14 @@ class PlatformService {
     }
 
     @Transactional
+    EnvironmentView aiLimit(UUID actor, UUID id, int cents) {
+        int before = lock(id).aiLimitCents();
+        jdbc.update("UPDATE platform_environments SET ai_limit_cents = ? WHERE id = ?", cents, id);
+        record(actor, id, "PLATFORM_ENVIRONMENT_AI_LIMIT_CHANGED", Map.of("before", before, "after", cents));
+        return view(id);
+    }
+
+    @Transactional
     DeletionCode sendDeletionCode(UUID actor, UUID id) {
         EnvironmentView current = lockArchived(id);
         if (!current.deletionNeedsEmailCode()) throw ApiProblemException.conflict("The e-mail code is no longer needed.");
@@ -299,7 +308,7 @@ class PlatformService {
     // ---- server agent -------------------------------------------------------------------------------------------
 
     @Transactional
-    void heartbeat(List<String> releases, List<Observation> observations) {
+    Wanted heartbeat(List<String> releases, List<Observation> observations) {
         jdbc.update("""
                 INSERT INTO platform_agent_state (id, seen_at, releases) VALUES (1, CURRENT_TIMESTAMP, ?::jsonb)
                 ON CONFLICT (id) DO UPDATE SET seen_at = EXCLUDED.seen_at, releases = EXCLUDED.releases
@@ -307,10 +316,15 @@ class PlatformService {
         for (Observation seen : observations) {
             jdbc.update("""
                     UPDATE platform_environments SET healthy = ?, active_users = COALESCE(?, active_users),
-                        connected_providers = COALESCE(?, connected_providers), observed_at = CURRENT_TIMESTAMP
+                        connected_providers = COALESCE(?, connected_providers),
+                        ai_cost_micro_usd = COALESCE(?, ai_cost_micro_usd), observed_at = CURRENT_TIMESTAMP
                     WHERE slug = ? AND state = 'RUNNING'
-                    """, seen.healthy(), seen.activeUsers(), seen.connectedProviders(), seen.slug());
+                    """, seen.healthy(), seen.activeUsers(), seen.connectedProviders(), seen.aiCostMicroUsd(), seen.slug());
         }
+        Map<String, Integer> limits = new HashMap<>();
+        jdbc.query("SELECT slug, ai_limit_cents FROM platform_environments WHERE state = 'RUNNING'",
+                rs -> { limits.put(rs.getString(1), rs.getInt(2)); });
+        return new Wanted(limits);
     }
 
     /** The oldest waiting job, or one whose agent stopped answering. An environment runs one job at a time. */
@@ -475,7 +489,8 @@ class PlatformService {
                 instant(rs, "last_backup_at"), instant(rs, "created_at"),
                 kind == null ? null : new JobView(kind, rs.getString("status"), rs.getString("step"), rs.getString("error_code"),
                         instant(rs, "job_created_at")), admins, archivedAt, instant(rs, "delete_at"),
-                archivedAt != null && archivedAt.plus(PROTECTED_PERIOD).isAfter(Instant.now()));
+                archivedAt != null && archivedAt.plus(PROTECTED_PERIOD).isAfter(Instant.now()),
+                rs.getInt("ai_limit_cents"), rs.getObject("ai_cost_micro_usd", Long.class));
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {
@@ -489,12 +504,16 @@ class PlatformService {
             JobView job, List<AdminView> admins,
             Instant archivedAt,
             Instant deleteAt,
-            boolean deletionNeedsEmailCode) { }
+            boolean deletionNeedsEmailCode,
+            int aiLimitCents,
+            Long aiCostMicroUsd) { }
     record DeletionCode(Instant expiresAt) { }
     record JobView(String kind, String status, String step, String errorCode, Instant createdAt) { }
     record AdminView(String email, String fullName, Instant invitedAt, boolean linkReady) { }
     record ActivationLink(String url) { }
-    record Observation(String slug, boolean healthy, Integer activeUsers, Integer connectedProviders) { }
+    record Observation(String slug, boolean healthy, Integer activeUsers, Integer connectedProviders, Long aiCostMicroUsd) { }
+    /** Limits by address, in cents. */
+    record Wanted(Map<String, Integer> aiLimits) { }
     record Work(UUID jobId, UUID claimToken, String kind, String slug, String name, int port, String publicUrl, String release,
             JsonNode payload) { }
     private record Agent(Instant seenAt, List<String> releases) { }

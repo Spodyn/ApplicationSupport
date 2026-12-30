@@ -45,6 +45,13 @@ After 30 days the agent deletes the database, files, passwords and backups (`DEL
 moves the date by up to 12 months at a time. Deleting in the first 30 days needs the code e-mailed to `USI_PLATFORM_DELETION_EMAIL`, so
 the superadmin mail (Settings → Superadmin mail) must work. Copies of backups kept elsewhere are not touched; delete them separately.
 
+## AI in companies
+
+Two optional values in the agent's `settings.json`: `geminiKeyFile` (path of the owner's Gemini key; the agent copies it to every company
+at its next start or update) and `geminiRelay` (`true` where `infra/staging/compose.gemini.yaml` runs). AI still stays off until the
+company's administrator turns it on. **Limit AI…** sets the company's monthly budget (DEC-AI-LIMIT-001); the agent passes it on with its
+next heartbeat, and the company's own installation enforces it even when the console is unreachable.
+
 ## Backups
 
 Every update and every day. Encrypted, restored on trial before they count, newest 14 kept in `environments/<slug>/backups`.

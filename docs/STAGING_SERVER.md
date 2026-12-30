@@ -37,6 +37,12 @@ Values that are not secret go to `state/runtime.env`: `USI_PUBLIC_HOST`, image n
 `USI_TEAMS_APP_ID`, `USI_TEAMS_CLIENT_ID`, `USI_TEAMS_TENANT_ID`, `USI_TEAMS_PERSONAL_BRIDGE`, `USI_PLATFORM_ENABLED`,
 `USI_PLATFORM_OWNER_EMAIL` and `USI_PLATFORM_DELETION_EMAIL` (receives the code for deleting a removed company early). Two-factor sign-in of the platform owner cannot be turned off here.
 
+### Gemini refuses the location of the server
+
+Google places some IPv4 addresses in the wrong country and answers "User location is not supported" (`AI_LOCATION_REJECTED`) although
+the server stands in a supported one. Add `-f compose.gemini.yaml` to the compose command: a small relay then reaches Gemini over the
+server's own IPv6 address. Use it only when the server really stands in a country Google supports.
+
 ## Moving data from another installation
 
 - Stored provider secrets, mail passwords and two-factor secrets are encrypted with the server key. A database copied to

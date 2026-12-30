@@ -4897,7 +4897,7 @@
       "feature": "Optional AI assistance: conversation summary, reply suggestion, background topic and urgency, topic routing condition",
       "status": "IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "AI is off until an administrator enables it and the server has a provider key; summary and reply suggestion run on the server and send only Customer/Team-labelled, bounded conversation text without names or internal notes; the suggestion fills the draft and never sends; new Cases are classified in the background with SKIP LOCKED leases into one administrator topic and an urgency flag, retried with backoff, and a routing rule with that topic assigns a still unowned NEW Case; a used-up daily provider limit returns RATE_LIMITED, pauses classification and the UI shows 'Limit AI na dziś wyczerpany'; settings are ADMIN-only and audited; with the separate switch on, every resolved Case gets one tag from the list per closure, never one outside it, and a failed or limited provider only delays it",
+      "expected": "AI is off until an administrator enables it and the server has a provider key; summary and reply suggestion run on the server and send only Customer/Team-labelled, bounded conversation text without names or internal notes; the suggestion fills the draft and never sends; new Cases are classified in the background with SKIP LOCKED leases into one administrator topic and an urgency flag, retried with backoff, and a routing rule with that topic assigns a still unowned NEW Case; a used-up daily provider limit returns RATE_LIMITED, pauses classification and the UI shows 'Limit AI na dziś wyczerpany'; settings are ADMIN-only and audited; with the separate switch on, every resolved Case gets one tag from the list per closure, never one outside it, and a failed or limited provider only delays it; the estimated monthly cost is counted per company, and at the limit set only by a superadmin AI stops for that company until the next month",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/ai/internal/AiAndTranslationIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/ai/internal/GeminiTextProviderTests.java",
@@ -4905,6 +4905,7 @@
         "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/ModulithArchitectureTests.java",
         "apps/web/tests/unit/ai-assist.test.ts",
+        "apps/web/tests/unit/ai-limit.test.tsx",
         "apps/web/tests/unit/routing-rules.test.ts",
         "apps/web/tests/e2e/application.spec.ts"
       ],
@@ -4914,6 +4915,7 @@
         "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/AiClassificationWorker.java",
         "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/AiCaseTagWorker.java",
         "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/ConversationText.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/AiUsage.java",
         "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/GeminiTextProvider.java",
         "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/AiSettingsService.java",
         "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/AiController.java",
@@ -4978,6 +4980,13 @@
         {
           "source": "apps/web/tests/unit/ai-assist.test.ts",
           "identifier": "apps/web/tests/unit/ai-assist.test.ts",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/ai-limit.test.tsx",
+          "identifier": "apps/web/tests/unit/ai-limit.test.tsx",
           "layer": "frontend",
           "ci": "web",
           "kind": "suite"

@@ -12,6 +12,7 @@ export interface PlatformRepository {
   archive(id: string, name: string, code: string): Promise<void>
   restore(id: string): Promise<void>
   extend(id: string, months: number): Promise<void>
+  aiLimit(id: string, limitCents: number): Promise<void>
   /** E-mails the deletion code; returns when it expires. */
   sendDeletionCode(id: string): Promise<string>
   deleteNow(id: string, code: string): Promise<void>

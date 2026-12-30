@@ -34,6 +34,8 @@ BACKUP = re.compile(r"\d{8}T\d{6}Z")
 COLOURS = ("blue", "green")
 KEEP_BACKUPS = 14
 DEFAULTS = {
+    # The owner's Gemini key and whether infra/staging/compose.gemini.yaml passes requests on. Without a file companies have no AI.
+    "geminiKeyFile": None, "geminiRelay": False,
     "bind": "127.0.0.1", "scannerHost": "host.docker.internal", "scannerPort": 3310,
     "postgresImage": "postgres:18.7", "rabbitmqImage": "rabbitmq:4.3.9-management",
     "caddyImage": "caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0",
@@ -124,6 +126,7 @@ class Environment:
         self.root = state / "environments" / slug
         self.project = f"usi-env-{slug}"
         self.file = self.root / "environment.json"
+        self.ai_limit = None
 
     def load(self):
         return json.loads(self.file.read_text(encoding="utf-8")) if self.file.exists() else None
@@ -165,6 +168,15 @@ class Environment:
         if os.name == "posix" and os.geteuid() == 0:
             os.chown(path, 0, 10001)
 
+    def share_gemini(self, lines):
+        """The key is copied before a version starts, so a changed key arrives with the next start or update."""
+        if self.settings["geminiKeyFile"]:
+            path = self.root / "core/usi.ai.gemini-api-key"
+            write(path, Path(self.settings["geminiKeyFile"]).read_text(encoding="utf-8").strip())
+            self.protect(path, 0o640)
+        if self.settings["geminiRelay"]:
+            lines.update(USI_GEMINI_URL="https://generativelanguage.googleapis.com:8443", USI_GEMINI_HOST="generativelanguage.googleapis.com")
+
     def write_variables(self, data, images):
         s = self.settings
         lines = {
@@ -175,6 +187,7 @@ class Environment:
             "USI_RABBITMQ_IMAGE": s["rabbitmqImage"], "USI_CADDY_IMAGE": s["caddyImage"], "USI_MINIO_IMAGE": s["minioImage"],
             "USI_MC_IMAGE": s["mcImage"],
         }
+        self.share_gemini(lines)
         for colour in COLOURS:
             lines[f"USI_API_{colour.upper()}"] = images[colour]["api"]
             lines[f"USI_WEB_{colour.upper()}"] = images[colour]["web"]
@@ -428,6 +441,12 @@ class Environment:
             if Path(file).name != file or not hmac.compare_digest(seal(folder / file, passphrase), expected["hmac"]):
                 raise Failed("BACKUP_DAMAGED")
 
+    def apply_ai_limit(self, cents):
+        """DEC-AI-LIMIT-001: the company's own installation enforces the limit chosen in the owner's console."""
+        if cents is not None and self.ai_limit is not None and cents != self.ai_limit:
+            self.request(self.load()["active"], "/api/v1/provisioning/ai-limit", {"limitCents": cents})
+            LOG.info("%s: AI limit is now %s cents a month", self.project, cents)
+
     def observe(self):
         data = self.load()
         if not data or not data["running"]:
@@ -437,6 +456,9 @@ class Environment:
             if self.serving():
                 status = self.request(self.load()["active"], "/api/v1/provisioning/status")
                 seen.update(healthy=True, activeUsers=status["activeUsers"], connectedProviders=status["connectedProviders"])
+                if "aiLimitCents" in status:  # versions before 2026.12.30-7 do not count AI
+                    seen.update(aiCostMicroUsd=status["aiCostMicroUsd"])
+                    self.ai_limit = status["aiLimitCents"]
         except (Failed, ValueError, KeyError):
             pass
         return seen
@@ -516,11 +538,17 @@ class Agent:
         """Runs beside long operations, so the console keeps seeing the agent and the job is not given to another one."""
         while True:
             try:
-                seen = [self.environment(folder.name).observe() for folder in sorted((self.state / "environments").iterdir())
-                        if SLUG.fullmatch(folder.name)]
-                self.call("/heartbeat", {"releases": [entry["version"] for entry in self.releases()][:50],
-                                         "environments": [entry for entry in seen if entry]})
+                environments = [self.environment(folder.name) for folder in sorted((self.state / "environments").iterdir())
+                                if SLUG.fullmatch(folder.name)]
+                seen = [environment.observe() for environment in environments]
+                wanted = self.call("/heartbeat", {"releases": [entry["version"] for entry in self.releases()][:50],
+                                                  "environments": [entry for entry in seen if entry]})
                 self.report()
+                for environment in environments:
+                    try:
+                        environment.apply_ai_limit(((wanted or {}).get("aiLimits") or {}).get(environment.slug))
+                    except Failed as failure:  # tried again with the next heartbeat
+                        LOG.warning("%s did not take the AI limit: %s", environment.project, failure.code)
             except (OSError, ValueError, KeyError, Failed) as error:
                 LOG.warning("The console did not take the heartbeat: %s", type(error).__name__)
             time.sleep(15)

@@ -14,7 +14,7 @@ final class DisabledTextProvider implements AiTextProvider {
     }
 
     @Override
-    public String generate(Request request) {
+    public Answer generate(Request request) {
         throw new Unavailable("AI_NOT_CONFIGURED");
     }
 }

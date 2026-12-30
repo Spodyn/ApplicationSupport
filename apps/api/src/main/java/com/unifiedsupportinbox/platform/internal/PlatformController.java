@@ -7,6 +7,7 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -15,6 +16,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -82,6 +84,13 @@ class PlatformController {
         return platform.extend(actor(authentication), environmentId, input.months());
     }
 
+    /** DEC-AI-LIMIT-001: the company's environment takes the new limit over within a minute. */
+    @PutMapping("/environments/{environmentId}/ai-limit")
+    PlatformService.EnvironmentView aiLimit(@PathVariable UUID environmentId, @Valid @RequestBody AiLimitRequest input,
+            Authentication authentication) {
+        return platform.aiLimit(actor(authentication), environmentId, input.limitCents());
+    }
+
     /** E-mails the code that allows deletion in the first 30 days; the address is never returned. */
     @PostMapping("/environments/{environmentId}/deletion-code")
     PlatformService.DeletionCode deletionCode(@PathVariable UUID environmentId, Authentication authentication) {
@@ -113,6 +122,7 @@ class PlatformController {
             @NotBlank @Email @Size(max = 320) String adminEmail, @NotBlank @Size(max = 200) String adminName) { }
     record ArchiveRequest(@Size(max = 120) String name, @Size(max = 64) String twoFactorCode) { }
     record RetentionRequest(@Min(1) @Max(12) int months) { }
+    record AiLimitRequest(@NotNull @Min(0) @Max(100_000) Integer limitCents) { }
     record DeleteRequest(@NotBlank @Size(max = 64) String code) { }
     record CommandRequest(@NotBlank @Size(max = 16) String command) { }
     record AdminRequest(@NotBlank @Email @Size(max = 320) String email, @NotBlank @Size(max = 200) String fullName) { }

@@ -35,16 +35,18 @@ class AiCaseTagWorker {
     private final AiSettingsRepository settings;
     private final AiTextProvider provider;
     private final AiQuotaGuard quota;
+    private final AiUsage usage;
     private final ConversationText conversations;
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
     private final boolean scheduled;
 
-    AiCaseTagWorker(AiSettingsRepository settings, AiTextProvider provider, AiQuotaGuard quota, ConversationText conversations,
+    AiCaseTagWorker(AiSettingsRepository settings, AiTextProvider provider, AiQuotaGuard quota, AiUsage usage, ConversationText conversations,
             JdbcTemplate jdbc, ObjectMapper json, @Value("${usi.ai.worker.enabled:true}") boolean scheduled) {
         this.settings = settings;
         this.provider = provider;
         this.quota = quota;
+        this.usage = usage;
         this.conversations = conversations;
         this.jdbc = jdbc;
         this.json = json;
@@ -65,7 +67,7 @@ class AiCaseTagWorker {
     int runOnce(Instant now) {
         AiSettingsRepository.Settings current = settings.load();
         if (!current.tagOnClose() || current.topics().isEmpty() || !provider.configured()) return 0;
-        // Queued even while the quota is used up, so no closure falls out of the look-back window.
+        // Queued even while a limit is used up, so no closure falls out of the look-back window.
         jdbc.update("""
                 INSERT INTO case_ai_tags (case_id, resolved_at, next_attempt_at)
                 SELECT c.id, c.resolved_at, ? FROM cases c
@@ -76,7 +78,7 @@ class AiCaseTagWorker {
                     attempts = 0, next_attempt_at = EXCLUDED.next_attempt_at, lease_until = NULL, last_error_code = NULL,
                     tagged_at = NULL, updated_at = now()
                 """, Timestamp.from(now), Timestamp.from(now.minus(LOOK_BACK)));
-        if (quota.exhausted(now)) return 0;
+        if (quota.exhausted(now) || usage.limitReached(now)) return 0;
         List<Claimed> claimed = jdbc.query("""
                 UPDATE case_ai_tags SET status = 'RUNNING', lease_until = ?, attempts = attempts + 1, updated_at = now()
                 WHERE case_id IN (
@@ -107,7 +109,7 @@ class AiCaseTagWorker {
         }
         String result;
         try {
-            result = provider.generate(new AiTextProvider.Request(AiTextProvider.Task.TAGGING, instruction(tags), conversation,
+            result = usage.generate(new AiTextProvider.Request(AiTextProvider.Task.TAGGING, instruction(tags), conversation,
                     tags, true, 2048));
         } catch (AiTextProvider.QuotaExhausted exhausted) {
             quota.exhaustedUntil(exhausted.until());

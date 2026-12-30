@@ -175,7 +175,7 @@ class PlatformIntegrationTests {
         String company = "{\"name\":\"Firma Testowa\",\"slug\":\"firma-testowa\",\"adminEmail\":\"Szef@Firma.example\",\"adminName\":\"Szef\"}";
         assertThat(owner.send("POST", "/api/v1/platform/environments", company).statusCode()).as("no agent yet").isEqualTo(409);
 
-        assertThat(agent("heartbeat", "{\"releases\":[\"v1\"],\"environments\":[]}").statusCode()).isEqualTo(204);
+        assertThat(agent("heartbeat", "{\"releases\":[\"v1\"],\"environments\":[]}").statusCode()).isEqualTo(200);
         var created = owner.send("POST", "/api/v1/platform/environments", company);
         assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
         String id = JSON.readTree(created.body()).path("id").asString();
@@ -212,6 +212,7 @@ class PlatformIntegrationTests {
         assertThat(afterFailure.path("release").asString()).isEqualTo("v1");
         assertThat(afterFailure.path("state").asString()).isEqualTo("RUNNING");
         assertThat(afterFailure.path("activeUsers").asInt()).isEqualTo(3);
+        assertThat(afterFailure.path("aiCostMicroUsd").isNull()).as("a version that does not count AI yet").isTrue();
         assertThat(afterFailure.path("job").path("errorCode").asString()).isEqualTo("NEW_VERSION_UNHEALTHY");
 
         owner.send("POST", commands, "{\"command\":\"UPDATE\"}");
@@ -266,6 +267,35 @@ class PlatformIntegrationTests {
         finish(backup, ",\"succeeded\":false,\"errorCode\":\"BACKUP_FAILED\"");
         ReflectionTestUtils.invokeMethod(platform, "requestDueBackups");
         assertThat(agent("jobs/claim", "").statusCode()).as("an hour between attempts").isEqualTo(204);
+    }
+
+    @Test void theOwnerSetsTheAiLimitOfACompanyAndOfTheirOwnInstallation() throws Exception {
+        owner.login("owner@example.test", null);
+        enableTwoFactor(owner);
+        jdbc.update("INSERT INTO platform_environments (slug, name, port, public_url, state) VALUES ('acme', 'Acme', 8201, 'http://acme.localhost:8201', 'RUNNING')");
+        String id = jdbc.queryForObject("SELECT id::text FROM platform_environments", String.class);
+        String path = "/api/v1/platform/environments/" + id + "/ai-limit";
+        var changed = JSON.readTree(owner.send("PUT", path, "{\"limitCents\":1000}").body());
+        assertThat(changed.path("aiLimitCents").asInt()).isEqualTo(1000);
+        for (String wrong : new String[] {"{}", "{\"limitCents\":-1}", "{\"limitCents\":100001}"}) {
+            assertThat(owner.send("PUT", path, wrong).statusCode()).as(wrong).isEqualTo(400);
+        }
+        String seen = "{\"releases\":[\"v1\"],\"environments\":[{\"slug\":\"acme\",\"healthy\":true,\"activeUsers\":1,\"connectedProviders\":0,\"aiCostMicroUsd\":1230000}]}";
+        assertThat(JSON.readTree(agent("heartbeat", seen).body()).path("aiLimits").path("acme").asInt()).isEqualTo(1000);
+        assertThat(JSON.readTree(owner.send("GET", "/api/v1/platform/environments", null).body()).path("environments").get(0)
+                .path("aiCostMicroUsd").asLong()).isEqualTo(1_230_000);
+
+        var own = JSON.readTree(owner.send("PUT", "/api/v1/platform/ai-limit", "{\"limitCents\":250}").body());
+        assertThat(own.path("limitCents").asInt()).isEqualTo(250);
+        user("admin@example.test", UserRole.ADMIN);
+        var admin = new Browser();
+        admin.login("admin@example.test", null);
+        assertThat(admin.send("PUT", "/api/v1/platform/ai-limit", "{\"limitCents\":9000}").statusCode()).as("a company's administrator").isEqualTo(403);
+        assertThat(JSON.readTree(admin.send("GET", "/api/v1/admin/ai/settings", null).body()).path("aiLimitCents").asInt()).isEqualTo(250);
+
+        assertThat(service("/api/v1/provisioning/ai-limit", AGENT_TOKEN, "{\"limitCents\":700}").statusCode()).isEqualTo(401);
+        assertThat(service("/api/v1/provisioning/ai-limit", PROVISIONING_TOKEN, "{\"limitCents\":300}").statusCode()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT monthly_limit_cents FROM ai_settings", Integer.class)).isEqualTo(300);
     }
 
     @Test void serverProgramsNeedTheirOwnTokenAndProvisioningOnlyInvitesAdministrators() throws Exception {

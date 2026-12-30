@@ -24,6 +24,8 @@ function map(view: ApiPlatformServiceEnvironmentView): PlatformEnvironment {
     archivedAt: view.archivedAt ?? undefined,
     deleteAt: view.deleteAt ?? undefined,
     deletionNeedsEmailCode: view.deletionNeedsEmailCode,
+    aiLimitCents: view.aiLimitCents,
+    aiCostMicroUsd: view.aiCostMicroUsd ?? undefined,
     admins: view.admins.map((admin) => ({ ...admin, invitedAt: admin.invitedAt ?? undefined })),
   }
 }
@@ -55,6 +57,9 @@ export function createPlatformRepository(transport: ApiTransport): PlatformRepos
     },
     async extend(environmentId, months) {
       await api.apiPlatformControllerExtend({ environmentId, body: { months } })
+    },
+    async aiLimit(environmentId, limitCents) {
+      await api.apiPlatformControllerAiLimit({ environmentId, body: { limitCents } })
     },
     async sendDeletionCode(environmentId) {
       return (await api.apiPlatformControllerDeletionCode({ environmentId })).expiresAt

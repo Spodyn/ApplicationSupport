@@ -37,10 +37,13 @@ class ProvisioningController {
     Status status() {
         return jdbc.queryForObject("""
                 SELECT (SELECT count(*) FROM users WHERE active) AS users,
-                       (SELECT count(DISTINCT provider) FROM integrations WHERE status = 'ENABLED') AS providers
-                """, (rs, row) -> new Status(rs.getInt("users"), rs.getInt("providers")));
+                       (SELECT count(DISTINCT provider) FROM integrations WHERE status = 'ENABLED') AS providers,
+                       s.monthly_limit_cents, coalesce(u.cost_micro_usd, 0) AS ai_cost
+                FROM ai_settings s LEFT JOIN ai_usage u ON u.month = date_trunc('month', now() AT TIME ZONE 'UTC')::date
+                WHERE s.id = 1
+                """, (rs, row) -> new Status(rs.getInt("users"), rs.getInt("providers"), rs.getInt("monthly_limit_cents"), rs.getLong("ai_cost")));
     }
 
     record AdminRequest(@Email @NotBlank @Size(max = 320) String email, @NotBlank @Size(max = 200) String fullName) { }
-    record Status(int activeUsers, int connectedProviders) { }
+    record Status(int activeUsers, int connectedProviders, int aiLimitCents, long aiCostMicroUsd) { }
 }

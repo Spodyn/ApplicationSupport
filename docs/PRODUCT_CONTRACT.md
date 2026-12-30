@@ -458,6 +458,7 @@ DEC-AI-GEMINI-001 adds optional AI assistance:
 - **Tags of closed Cases (DEC-AI-CASE-TAGS-001):** a separate switch, off by default, makes AI read the whole conversation after a Case is resolved and choose one tag from the same list. The tag replaces the opening topic on the Case and feeds "Tagi zamkniętych spraw" in statistics (count, share, previous period, SLA, resolution time, filter and export). Ignored Cases and Cases without text stay untagged; a reopened Case is tagged again when closed.
 - **Data sent:** the conversation text with the labels Customer/Team only — no names, internal notes or attachments — bounded to 60 messages and 15,000 characters.
 - **Daily limit:** when the provider's free daily limit is used up, the UI shows "Limit AI na dziś wyczerpany" and the AI buttons stay inactive until it renews; classification resumes afterwards.
+- **Monthly limit (DEC-AI-LIMIT-001):** each company has a monthly AI budget in US dollars (3 by default) that only the owner of the service changes. Administrators see the estimated cost; from 80% there is a warning, and at the limit the buttons show "Limit AI na ten miesiąc wyczerpany" and background work waits. Other companies are not affected.
 
 DEC-TRANSLATION-001 adds optional translation (Google Cloud Translation):
 

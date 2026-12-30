@@ -35,7 +35,9 @@ class Fake(agent.Environment):
             raise agent.Failed("BACKUP_FAILED")
 
     def request(self, colour, path, body=None, code=""):
-        return {"activeUsers": 1, "connectedProviders": 0}
+        if body is not None:
+            self.done.append(f"{path} {body}")
+        return {"activeUsers": 1, "connectedProviders": 0, "aiLimitCents": 300, "aiCostMicroUsd": 1500}
 
     def watch(self, seconds):
         return self.broken != "watch"
@@ -116,6 +118,32 @@ class AgentTest(unittest.TestCase):
         self.assertIn("down --volumes --remove-orphans", environment.done)
         self.assertFalse(environment.root.exists())
         environment.delete(lambda step: None)
+
+    def test_the_ai_limit_is_passed_on_only_when_it_differs(self):
+        environment = Fake(self.state)
+        environment.apply_ai_limit(500)
+        with mock.patch.object(environment, "serving", return_value=True):
+            self.assertEqual(1500, environment.observe()["aiCostMicroUsd"])
+        for same in (300, None):
+            environment.apply_ai_limit(same)
+        self.assertEqual([], environment.done, "nothing before the first answer, nor when nothing changed")
+        environment.apply_ai_limit(0)
+        self.assertEqual(["/api/v1/provisioning/ai-limit {'limitCents': 0}"], environment.done)
+
+    def test_the_owners_gemini_key_reaches_a_company_only_when_configured(self):
+        images = {colour: {"api": "a", "web": "w"} for colour in agent.COLOURS}
+        environment = Fake(self.state)
+        (environment.root / "core").mkdir()
+        environment.write_variables(environment.load(), images)
+        self.assertFalse((environment.root / "core/usi.ai.gemini-api-key").exists())
+        source = self.state / "key"
+        source.write_text("test-only-value\n", encoding="utf-8")
+        environment.settings = {**agent.DEFAULTS, "geminiKeyFile": str(source), "geminiRelay": True}
+        environment.write_variables(environment.load(), images)
+        self.assertEqual("test-only-value", (environment.root / "core/usi.ai.gemini-api-key").read_text(encoding="utf-8"))
+        variables = (environment.root / "variables.env").read_text(encoding="utf-8")
+        self.assertIn("USI_GEMINI_HOST=generativelanguage.googleapis.com", variables)
+        self.assertNotIn("test-only-value", variables)
 
     def test_service_endpoints_are_closed_at_the_entrance(self):
         text = agent.proxy_config("blue", None)

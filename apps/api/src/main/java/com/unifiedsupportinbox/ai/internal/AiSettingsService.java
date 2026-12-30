@@ -28,23 +28,27 @@ class AiSettingsService {
     private final TranslationProvider translation;
     private final AiQuotaGuard quota;
     private final AuditEventStore audit;
+    private final AiUsage usage;
 
     AiSettingsService(AiSettingsRepository settings, AiTextProvider ai, TranslationProvider translation, AiQuotaGuard quota,
-            AuditEventStore audit) {
+            AuditEventStore audit, AiUsage usage) {
         this.settings = settings;
         this.ai = ai;
         this.translation = translation;
         this.quota = quota;
         this.audit = audit;
+        this.usage = usage;
     }
 
     AdminView view() {
         AiSettingsRepository.Settings current = settings.load();
         Instant now = Instant.now();
         long used = settings.translationUsage(now);
+        AiUsage.Month month = usage.month(now);
         return new AdminView(current.aiEnabled(), current.translationEnabled(), current.translationMonthlyLimit(), current.topics(),
                 current.version(), ai.configured(), ai.displayName(), quota.exhausted(now), translation.configured(), used,
-                used * 100 >= current.translationMonthlyLimit() * 80L, current.tagOnClose());
+                used * 100 >= current.translationMonthlyLimit() * 80L, current.tagOnClose(),
+                month.limitCents(), month.costMicroUsd(), month.requests(), month.limitReached());
     }
 
     Status status() {
@@ -53,7 +57,8 @@ class AiSettingsService {
         boolean translationAvailable = current.translationEnabled() && translation.configured();
         return new Status(current.aiEnabled() && ai.configured(), quota.exhausted(now), translationAvailable,
                 translationAvailable && settings.translationUsage(now) >= current.translationMonthlyLimit(),
-                settings.interfaceLanguage(), current.topics(), current.tagOnClose() && ai.configured());
+                settings.interfaceLanguage(), current.topics(), current.tagOnClose() && ai.configured(),
+                usage.limitReached(now));
     }
 
     @Transactional
@@ -96,10 +101,11 @@ class AiSettingsService {
 
     record AdminView(boolean aiEnabled, boolean translationEnabled, int translationMonthlyLimit, List<String> topics, long version,
             boolean aiConfigured, String aiProvider, boolean aiQuotaExhausted, boolean translationConfigured,
-            long translationUsedThisMonth, boolean translationWarning, boolean tagOnClose) {
+            long translationUsedThisMonth, boolean translationWarning, boolean tagOnClose, int aiLimitCents, long aiCostMicroUsd,
+            long aiRequestsThisMonth, boolean aiLimitReached) {
     }
 
     record Status(boolean aiAvailable, boolean aiQuotaExhausted, boolean translationAvailable, boolean translationLimitReached,
-            String targetLanguage, List<String> topics, boolean caseTagsAvailable) {
+            String targetLanguage, List<String> topics, boolean caseTagsAvailable, boolean aiLimitReached) {
     }
 }

@@ -16,9 +16,12 @@ import {
   daysLeft, jobActive, jobErrorText, jobLabels, PLATFORM_OPERATOR, PLATFORM_OPERATOR_SETUP, stepLabels, suggestSlug, updateAvailable,
   type EnvironmentCommand, type EnvironmentInput, type EnvironmentJob, type PlatformEnvironment,
 } from "@/lib/domain/platform"
+import { formatUsd, usdToCents } from "@/lib/domain/ai"
+import { locale } from "@/lib/i18n/catalog"
+import { AiCost, AiLimitInput } from "@/components/settings/ai-limit"
 import { formatDateTime } from "@/lib/format"
 import { userError } from "@/lib/i18n/errors"
-import { useT } from "@/lib/i18n/provider"
+import { useLanguagePreference, useT } from "@/lib/i18n/provider"
 import { useCurrentUser, usePlatform, usePlatformActions } from "@/lib/services/queries"
 
 type Action = EnvironmentCommand
@@ -64,6 +67,7 @@ function Console() {
   const [asked, setAsked] = useState<{ action: Action; environment: PlatformEnvironment }>()
   const [sensitive, setSensitive] = useState<{ kind: "ARCHIVE" | "DELETE"; environment: PlatformEnvironment }>()
   const [inviting, setInviting] = useState<PlatformEnvironment>()
+  const [limiting, setLimiting] = useState<PlatformEnvironment>()
   const [link, setLink] = useState<{ email: string; url: string }>()
   const [copied, setCopied] = useState(false)
   const overview = platform.data
@@ -135,7 +139,7 @@ function Console() {
                       onDelete={() => setSensitive({ kind: "DELETE", environment })} />
                     : (
                     <EnvironmentCard key={environment.id} environment={environment} releases={overview.releases} busy={actions.pending}
-                      onAction={(action) => request(action, environment)} onArchive={() => setSensitive({ kind: "ARCHIVE", environment })} onInvite={() => setInviting(environment)}
+                      onAction={(action) => request(action, environment)} onArchive={() => setSensitive({ kind: "ARCHIVE", environment })} onInvite={() => setInviting(environment)} onLimit={() => setLimiting(environment)}
                       onLink={(email) => void showLink(environment, email)} />
                   ))}</ul>}
               </>
@@ -157,6 +161,15 @@ function Console() {
           setInviting(undefined)
         } catch (error) {
           notify.error(t("Nie udało się zaprosić administratora"), userError(error))
+        }
+      }} />}
+      {limiting && <AiLimitDialog environment={limiting} pending={actions.aiLimit.isPending} onClose={() => setLimiting(undefined)} onSubmit={async (limitCents) => {
+        try {
+          await actions.aiLimit.mutateAsync({ id: limiting.id, limitCents })
+          setLimiting(undefined)
+          notify.success(t("Zapisano limit AI."))
+        } catch (error) {
+          notify.error(t("Nie udało się zapisać limitu AI."), userError(error))
         }
       }} />}
       {sensitive?.kind === "ARCHIVE" && <ArchiveDialog environment={sensitive.environment} pending={actions.archive.isPending} onClose={() => setSensitive(undefined)}
@@ -195,16 +208,18 @@ function stateChip(environment: PlatformEnvironment) {
   return { label: "Zatrzymane", tone: "usi-c-pa" }
 }
 
-function EnvironmentCard({ environment, releases, busy, onAction, onArchive, onInvite, onLink }: {
+function EnvironmentCard({ environment, releases, busy, onAction, onArchive, onInvite, onLimit, onLink }: {
   environment: PlatformEnvironment
   releases: string[]
   busy: boolean
   onAction: (action: Action) => void
   onArchive: () => void
   onInvite: () => void
+  onLimit: () => void
   onLink: (email: string) => void
 }) {
   const t = useT()
+  const money = locale(useLanguagePreference().selectedLanguage)
   const { job, state } = environment
   const running = state === "RUNNING"
   const working = jobActive(job)
@@ -234,6 +249,7 @@ function EnvironmentCard({ environment, releases, busy, onAction, onArchive, onI
               : <>
                 <DropdownMenuItem disabled={blocked || state === "CREATING"} onClick={() => onAction("START")}>{state === "FAILED" ? t("Ponów instalację") : t("Uruchom")}</DropdownMenuItem>
               </>}
+            <DropdownMenuItem disabled={busy} onClick={onLimit}>{t("Limit AI…")}</DropdownMenuItem>
             <DropdownMenuItem variant="destructive" disabled={blocked || state === "CREATING"} onClick={onArchive}>{t("Usuń firmę…")}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -246,6 +262,8 @@ function EnvironmentCard({ environment, releases, busy, onAction, onArchive, onI
         <Fact label={t("Aktywne konta")} value={environment.activeUsers ?? "-"} />
         <Fact label={t("Połączone usługi")} value={environment.connectedProviders ?? "-"} />
         <Fact label={t("Ostatnia kopia")} value={environment.lastBackupAt ? formatDateTime(environment.lastBackupAt) : t("brak")} />
+        {environment.aiLimitCents !== undefined && <Fact label={t("AI w tym miesiącu")} value={t("{{used}} z {{limit}}", {
+          used: environment.aiCostMicroUsd === undefined ? "-" : formatUsd(environment.aiCostMicroUsd, money), limit: formatUsd(environment.aiLimitCents * 10_000, money) })} />}
       </dl>
 
       {canUpdate && (
@@ -459,6 +477,34 @@ function InviteDialog({ environment, pending, onClose, onSubmit }: {
           <LabelledInput label={t("Imię i nazwisko administratora")} value={fullName} onChange={setFullName} maxLength={200} />
           <LabelledInput label={t("E-mail administratora")} type="email" value={email} onChange={setEmail} maxLength={320} />
           <DialogFooter><Button type="button" variant="outline" onClick={onClose}>{t("Anuluj")}</Button><Button type="submit" disabled={pending}>{t("Zaproś")}</Button></DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** DEC-AI-LIMIT-001: the company's administrator sees this limit but cannot change it. */
+function AiLimitDialog({ environment, pending, onClose, onSubmit }: {
+  environment: PlatformEnvironment
+  pending: boolean
+  onClose: () => void
+  onSubmit: (limitCents: number) => Promise<void>
+}) {
+  const t = useT()
+  const current = environment.aiLimitCents ?? 0
+  const [value, setValue] = useState(String(current / 100))
+  const cents = usdToCents(value)
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); if (cents !== undefined) void onSubmit(cents) }}>
+          <DialogHeader>
+            <DialogTitle>{t("Limit AI: {{name}}", { name: environment.name })}</DialogTitle>
+            <DialogDescription>{t("Limit dotyczy tylko tej firmy i zacznie działać w ciągu minuty.")}</DialogDescription>
+          </DialogHeader>
+          {environment.aiCostMicroUsd !== undefined && <AiCost limitCents={current} costMicroUsd={environment.aiCostMicroUsd} />}
+          <AiLimitInput value={value} onChange={setValue} />
+          <DialogFooter><Button type="button" variant="outline" onClick={onClose}>{t("Anuluj")}</Button><Button type="submit" disabled={pending || cents === undefined}>{t("Zapisz limit")}</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

@@ -11,7 +11,9 @@ import {
 import { locale } from "@/lib/i18n/catalog"
 import { userError } from "@/lib/i18n/errors"
 import { useLanguagePreference, useT } from "@/lib/i18n/provider"
-import { useAiAdminSettings, useSaveAiSettings } from "@/lib/services/queries"
+import { PLATFORM_OPERATOR } from "@/lib/domain/platform"
+import { useAiAdminSettings, useCurrentUser, useSaveAiSettings } from "@/lib/services/queries"
+import { AiLimit } from "./ai-limit"
 import { Field, Notice, SaveButton, SettingSwitch, SettingsCard } from "./settings-primitives"
 
 /** DEC-AI-GEMINI-001 / DEC-TRANSLATION-001: both features are off until the administrator turns them on here. */
@@ -27,6 +29,7 @@ function AiSettingsForm({ settings }: { settings: AiAdminSettings }) {
   const t = useT()
   const language = useLanguagePreference().selectedLanguage
   const save = useSaveAiSettings()
+  const owner = useCurrentUser().data?.effectivePermissions?.includes(PLATFORM_OPERATOR) ?? false
   const [aiEnabled, setAiEnabled] = useState(settings.aiEnabled)
   const [translationEnabled, setTranslationEnabled] = useState(settings.translationEnabled)
   const [tagOnClose, setTagOnClose] = useState(settings.tagOnClose)
@@ -57,6 +60,7 @@ function AiSettingsForm({ settings }: { settings: AiAdminSettings }) {
         </Notice>}
         <SettingSwitch label={t("Włącz asystenta AI")} checked={aiEnabled} onChange={setAiEnabled}
           description={settings.aiConfigured ? t("Dostawca: {{provider}}", { provider: settings.aiProvider ?? "Gemini" }) : t("Wymaga klucza na serwerze.")} />
+        <AiLimit key={settings.aiLimitCents} settings={settings} owner={owner} />
         <SettingSwitch label={t("Taguj sprawy po zamknięciu")} checked={tagOnClose} onChange={setTagOnClose}
           description={t("Po rozwiązaniu sprawy AI czyta całą rozmowę i nadaje jeden tag z listy poniżej. Tagi są widoczne przy sprawie i w statystykach. Działa także przy wyłączonym asystencie i obejmuje sprawy zamknięte w ostatnich 7 dniach.")} />
         <p className="text-xs text-muted-foreground">{t("Do dostawcy trafia treść rozmowy z etykietami „Klient” i „Zespół”, bez imion, nazwisk i notatek wewnętrznych.")}</p>

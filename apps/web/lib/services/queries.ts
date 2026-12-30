@@ -944,6 +944,15 @@ export function useSaveAiSettings() {
   })
 }
 
+/** DEC-AI-LIMIT-001: accepted only from the owner of the service. */
+export function useSaveOwnAiLimit() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (limitCents: number) => serviceRegistry.ai.saveOwnLimit(limitCents),
+    onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: queryKeys.aiSettings() }), client.invalidateQueries({ queryKey: queryKeys.aiStatus() })]),
+  })
+}
+
 /** Topic and urgency of the listed Cases; unclassified Cases are simply missing. */
 export function useCaseInsights(caseIds: string[], enabled: boolean) {
   const ids = [...new Set(caseIds)].sort().slice(0, 200)
@@ -1375,8 +1384,9 @@ export function usePlatformActions() {
   })
   const restore = useMutation({ mutationFn: (id: string) => serviceRegistry.platform.restore(id), onSettled })
   const extend = useMutation({ mutationFn: ({ id, months }: { id: string; months: number }) => serviceRegistry.platform.extend(id, months), onSettled })
+  const aiLimit = useMutation({ mutationFn: ({ id, limitCents }: { id: string; limitCents: number }) => serviceRegistry.platform.aiLimit(id, limitCents), onSettled })
   const sendDeletionCode = useMutation({ mutationFn: (id: string) => serviceRegistry.platform.sendDeletionCode(id), onSettled })
   const deleteNow = useMutation({ mutationFn: ({ id, code }: { id: string; code: string }) => serviceRegistry.platform.deleteNow(id, code), gcTime: 0, onSettled })
-  const pending = [create, command, inviteAdmin, takeLink, archive, restore, extend, sendDeletionCode, deleteNow].some((mutation) => mutation.isPending)
-  return { create, command, inviteAdmin, takeLink, archive, restore, extend, sendDeletionCode, deleteNow, pending }
+  const pending = [create, command, inviteAdmin, takeLink, archive, restore, extend, aiLimit, sendDeletionCode, deleteNow].some((mutation) => mutation.isPending)
+  return { create, command, inviteAdmin, takeLink, archive, restore, extend, aiLimit, sendDeletionCode, deleteNow, pending }
 }

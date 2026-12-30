@@ -16,12 +16,14 @@ class AiAssistService {
     private final AiSettingsRepository settings;
     private final AiTextProvider provider;
     private final AiQuotaGuard quota;
+    private final AiUsage usage;
     private final ConversationText conversations;
 
-    AiAssistService(AiSettingsRepository settings, AiTextProvider provider, AiQuotaGuard quota, ConversationText conversations) {
+    AiAssistService(AiSettingsRepository settings, AiTextProvider provider, AiQuotaGuard quota, AiUsage usage, ConversationText conversations) {
         this.settings = settings;
         this.provider = provider;
         this.quota = quota;
+        this.usage = usage;
         this.conversations = conversations;
     }
 
@@ -61,13 +63,14 @@ class AiAssistService {
         AiSettingsRepository.Settings current = settings.load();
         if (!current.aiEnabled() || !provider.configured()) throw ApiProblemException.conflict("AI features are turned off.");
         if (!conversations.caseExists(caseId)) throw ApiProblemException.notFound("Case not found.");
+        if (usage.limitReached(Instant.now())) throw ApiProblemException.rateLimited("The AI limit for this month is used up. The rest of the application works normally.");
         if (quota.exhausted(Instant.now())) throw quotaProblem();
         return "en".equals(settings.interfaceLanguage());
     }
 
     private String call(AiTextProvider.Request request) {
         try {
-            return plainDashes(provider.generate(request));
+            return plainDashes(usage.generate(request));
         } catch (AiTextProvider.QuotaExhausted exhausted) {
             quota.exhaustedUntil(exhausted.until());
             throw quotaProblem();

@@ -11,7 +11,7 @@ import {
   useTranslateMessage, type useInboxWorkflow,
 } from "@/lib/services/queries"
 import { aiError, userError } from "@/lib/i18n/errors"
-import { languageName, replyLanguage } from "@/lib/domain/ai"
+import { aiPauseReason, languageName, replyLanguage } from "@/lib/domain/ai"
 import { useLanguagePreference, useT } from "@/lib/i18n/provider"
 import { cn } from "@/lib/utils"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
@@ -104,6 +104,7 @@ export function ConversationPanel({
   // DEC-AI-GEMINI-001 / DEC-TRANSLATION-001: the server's status decides which assistance is offered.
   const interfaceLanguage = useLanguagePreference().selectedLanguage
   const ai = useAiStatus().data
+  const aiPaused = ai && aiPauseReason(ai)
   const summary = useAiSummary(item.id)
   const suggestion = useAiReplySuggestion(item.id)
   const translations = useCaseTranslations(record?.id, Boolean(ai?.translationAvailable))
@@ -384,8 +385,8 @@ export function ConversationPanel({
           {canReassign && <button type="button" onClick={() => setActionDialog("admin")} className="usi-btn usi-btn-sm usi-btn-adm"><ShieldCheck className="size-[15px]" aria-hidden="true" />{t("Przypisz innemu agentowi…")}</button>}
           {canForceResolve && <button type="button" onClick={() => setActionDialog("force")} className="usi-btn usi-btn-sm usi-btn-adm"><ShieldCheck className="size-[15px]" aria-hidden="true" />{t("Wymuś rozwiązanie…")}</button>}
           {ai?.aiAvailable && record && <button type="button" data-ai-summary-trigger onClick={() => summary.mutate()}
-            disabled={summary.isPending || ai.aiQuotaExhausted || messages.length === 0} aria-busy={summary.isPending}
-            title={ai.aiQuotaExhausted ? t("Limit AI na dziś wyczerpany") : t("Krótkie podsumowanie rozmowy przygotowane przez AI")}
+            disabled={summary.isPending || Boolean(aiPaused) || messages.length === 0} aria-busy={summary.isPending}
+            title={aiPaused ? t(aiPaused) : t("Krótkie podsumowanie rozmowy przygotowane przez AI")}
             className="usi-btn usi-btn-sm usi-btn-g sm:ml-auto"><Sparkles className="size-4" aria-hidden="true" />{summary.isPending ? t("Podsumowywanie…") : t("Podsumuj")}</button>}
         </div>
         {record?.snoozedForCurrentUserUntil && <p className="mt-2 text-xs text-ink2" data-active-snooze>
@@ -449,8 +450,8 @@ export function ConversationPanel({
         attachmentsAllowed={acceptsAttachments(item.platform)} replyLimit={replyLengthLimit(item.platform)}
         replyUnavailable={windowClosed ? t("Okno odpowiedzi zamknięte, możesz odpisać, gdy klient napisze ponownie") : undefined}
         assist={!noteMode && canReply && (ai?.aiAvailable || customerLanguage) ? <>
-          {ai?.aiAvailable && (ai.aiQuotaExhausted
-            ? <span data-ai-quota className="whitespace-nowrap text-[12.5px] text-muted-foreground">{t("Limit AI na dziś wyczerpany")}</span>
+          {ai?.aiAvailable && (aiPaused
+            ? <span data-ai-quota className="whitespace-nowrap text-[12.5px] text-muted-foreground">{t(aiPaused)}</span>
             : <button type="button" data-ai-suggest onClick={suggestReply} disabled={submitting || suggestion.isPending} aria-busy={suggestion.isPending}
               title={t("AI przygotuje szkic na podstawie rozmowy i tego, co już napisałeś. Sprawdź go przed wysłaniem.")}
               className="inline-flex items-center gap-1.5 whitespace-nowrap rounded text-[12.5px] text-ink2 hover:text-foreground disabled:pointer-events-none disabled:opacity-50">

@@ -66,6 +66,15 @@ export type ApiAiControllerTextResult = {
   "text"?: string
 }
 
+export type ApiAiLimitControllerLimitInput = {
+  "limitCents": number
+}
+
+export type ApiAiLimitControllerLimitView = {
+  "limitCents": number
+  "costMicroUsd": number
+}
+
 export type ApiAiSettingsServiceAdminView = {
   "aiEnabled": boolean
   "translationEnabled": boolean
@@ -79,6 +88,10 @@ export type ApiAiSettingsServiceAdminView = {
   "translationUsedThisMonth": number
   "translationWarning": boolean
   "tagOnClose"?: boolean
+  "aiLimitCents"?: number
+  "aiCostMicroUsd"?: number
+  "aiRequestsThisMonth"?: number
+  "aiLimitReached"?: boolean
 }
 
 export type ApiAiSettingsServiceSettingsInput = {
@@ -98,6 +111,7 @@ export type ApiAiSettingsServiceStatus = {
   "targetLanguage"?: string
   "topics"?: Array<string>
   "caseTagsAvailable"?: boolean
+  "aiLimitReached"?: boolean
 }
 
 export type ApiAnalyticsRecordsControllerDashboardFacts = {
@@ -693,6 +707,7 @@ export type ApiPlatformAgentControllerEnvironment = {
   "healthy": boolean
   "activeUsers"?: number | null
   "connectedProviders"?: number | null
+  "aiCostMicroUsd"?: number | null
 }
 
 export type ApiPlatformAgentControllerFinish = {
@@ -716,6 +731,10 @@ export type ApiPlatformAgentControllerProgress = {
 export type ApiPlatformControllerAdminRequest = {
   "email": string
   "fullName": string
+}
+
+export type ApiPlatformControllerAiLimitRequest = {
+  "limitCents": number
 }
 
 export type ApiPlatformControllerArchiveRequest = {
@@ -820,6 +839,8 @@ export type ApiPlatformServiceEnvironmentView = {
   "archivedAt"?: string | null
   "deleteAt"?: string | null
   "deletionNeedsEmailCode"?: boolean
+  "aiLimitCents"?: number
+  "aiCostMicroUsd"?: number | null
 }
 
 export type ApiPlatformServiceJobView = {
@@ -835,6 +856,10 @@ export type ApiPlatformServiceOverview = {
   "releases": Array<string>
   "environments": Array<ApiPlatformServiceEnvironmentView>
   "deletionCodeAvailable"?: boolean
+}
+
+export type ApiPlatformServiceWanted = {
+  "aiLimits": Record<string, number>
 }
 
 export type ApiPlatformServiceWork = {
@@ -868,6 +893,8 @@ export type ApiProvisioningControllerAdminRequest = {
 export type ApiProvisioningControllerStatus = {
   "activeUsers": number
   "connectedProviders": number
+  "aiLimitCents"?: number
+  "aiCostMicroUsd"?: number
 }
 
 export type ApiPushSubscriptionControllerKeys = {

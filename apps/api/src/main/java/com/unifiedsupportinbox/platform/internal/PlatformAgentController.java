@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
@@ -25,11 +26,11 @@ class PlatformAgentController {
         this.platform = platform;
     }
 
+    /** Answers with the AI limits companies should have; the agent passes on those that differ. */
     @PostMapping("/heartbeat")
-    ResponseEntity<Void> heartbeat(@Valid @RequestBody Heartbeat input) {
-        platform.heartbeat(input.releases(), input.environments().stream().map(seen -> new PlatformService.Observation(
-                seen.slug(), seen.healthy(), seen.activeUsers(), seen.connectedProviders())).toList());
-        return ResponseEntity.noContent().build();
+    PlatformService.Wanted heartbeat(@Valid @RequestBody Heartbeat input) {
+        return platform.heartbeat(input.releases(), input.environments().stream().map(seen -> new PlatformService.Observation(
+                seen.slug(), seen.healthy(), seen.activeUsers(), seen.connectedProviders(), seen.aiCostMicroUsd())).toList());
     }
 
     /** 204 when nothing waits. */
@@ -53,7 +54,8 @@ class PlatformAgentController {
 
     record Heartbeat(@NotNull @Size(max = 50) List<@NotBlank @Size(max = 64) String> releases,
             @NotNull @Size(max = 1000) List<@Valid @NotNull Environment> environments) { }
-    record Environment(@NotBlank @Size(max = 31) String slug, boolean healthy, Integer activeUsers, Integer connectedProviders) { }
+    record Environment(@NotBlank @Size(max = 31) String slug, boolean healthy, Integer activeUsers, Integer connectedProviders,
+            @PositiveOrZero Long aiCostMicroUsd) { }
     record Progress(@NotNull UUID claimToken, @NotBlank @Pattern(regexp = "[A-Z_]{1,64}") String step) { }
     record Finish(@NotNull UUID claimToken, boolean succeeded, @Pattern(regexp = "[A-Z0-9_]{1,128}") String errorCode,
             @Size(max = 256) String activationToken, Instant activationExpiresAt) { }

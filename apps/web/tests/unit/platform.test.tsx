@@ -78,6 +78,23 @@ describe("environment console", () => {
     expect(await screen.findByDisplayValue("http://acme.localhost:8201/activate#invitation=abc")).toBeInTheDocument()
   })
 
+  it("shows a company's AI cost and changes its limit", async () => {
+    as("platform_operator")
+    vi.spyOn(serviceRegistry.platform, "overview").mockResolvedValue({ agentOnline: true, releases: ["1.0"], deletionCodeAvailable: true,
+      environments: [{ ...environment, aiLimitCents: 300, aiCostMicroUsd: 1_230_000 }] })
+    const aiLimit = vi.spyOn(serviceRegistry.platform, "aiLimit").mockResolvedValue()
+    wrap(<EnvironmentsPage />)
+    expect(await screen.findByText(/1\.23 of .*3\.00/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Acme" }))
+    fireEvent.click(await screen.findByRole("menuitem", { name: "AI limit…" }))
+    const amount = await screen.findByLabelText(/Monthly AI limit/)
+    fireEvent.change(amount, { target: { value: "ten" } })
+    expect(screen.getByRole("button", { name: "Save limit" })).toBeDisabled()
+    fireEvent.change(amount, { target: { value: "2,50" } })
+    fireEvent.click(screen.getByRole("button", { name: "Save limit" }))
+    await waitFor(() => expect(aiLimit).toHaveBeenCalledWith("e1", 250))
+  })
+
   it("removes a company only after its name and a code from the phone", async () => {
     as("platform_operator")
     vi.spyOn(serviceRegistry.platform, "overview").mockResolvedValue({ agentOnline: true, releases: ["1.0"], environments: [environment], deletionCodeAvailable: true })

@@ -39,6 +39,9 @@ export interface PlatformEnvironment {
   deleteAt?: string
   /** True for the first 30 days, when an early deletion needs the code sent by e-mail. */
   deletionNeedsEmailCode?: boolean
+  /** DEC-AI-LIMIT-001: monthly limit in cents and the cost the company last reported, in millionths of a dollar. */
+  aiLimitCents?: number
+  aiCostMicroUsd?: number
 }
 
 export interface PlatformOverview {

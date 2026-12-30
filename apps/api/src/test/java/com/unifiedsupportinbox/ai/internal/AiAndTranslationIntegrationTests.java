@@ -52,6 +52,7 @@ class AiAndTranslationIntegrationTests {
     @Autowired private TranslationService translations;
     @Autowired private AiController controller;
     @Autowired private AiQuotaGuard quota;
+    @Autowired private AiUsage usage;
     @Autowired private ScriptedText text;
     @Autowired private ScriptedTranslation translation;
 
@@ -148,6 +149,49 @@ class AiAndTranslationIntegrationTests {
         assertThat(text.calls.get()).isEqualTo(calls);
         assertThat(settings.status().aiQuotaExhausted()).isTrue();
         assertProblem(() -> assist.summary(UUID.randomUUID()), ApiProblemCode.RESOURCE_NOT_FOUND);
+    }
+
+    @Test
+    void theMonthlyLimitStopsButtonsAndBackgroundWorkUntilTheOwnerRaisesIt() {
+        enable(true, false, 10_000);
+        tagOn();
+        UUID caseId = intake("t-1", "Awaria serwera");
+        assertThat(settings.view().aiLimitCents()).isEqualTo(300);
+        text.answer.set("• Klient zgłasza awarię.");
+        assist.summary(caseId);
+        // 100 tokens in at 0.25 USD and 10 out at 1.50 USD per million.
+        assertThat(settings.view().aiCostMicroUsd()).isEqualTo(40);
+        assertThat(settings.view().aiRequestsThisMonth()).isEqualTo(1);
+        text.answer.set("");
+        assertProblem(() -> assist.summary(caseId), ApiProblemCode.PROVIDER_FAILURE);
+        assertThat(settings.view().aiCostMicroUsd()).as("an empty answer is billed too").isEqualTo(80);
+
+        jdbc.update("UPDATE ai_usage SET cost_micro_usd = 2999999");
+        assertThat(settings.status().aiLimitReached()).isFalse();
+        jdbc.update("UPDATE ai_usage SET cost_micro_usd = 3000000");
+        int calls = text.calls.get();
+        assertThat(settings.status().aiLimitReached()).isTrue();
+        assertProblem(() -> assist.summary(caseId), ApiProblemCode.RATE_LIMITED);
+        assertThat(worker.runOnce(Instant.now())).isZero();
+        resolve(caseId);
+        assertThat(tags.runOnce(Instant.now())).isZero();
+        assertThat(text.calls.get()).isEqualTo(calls);
+        assertThat(tag(caseId)).as("queued, so nothing is lost").containsEntry("status", "PENDING").containsEntry("attempts", 0);
+
+        long version = settings.view().version();
+        usage.limit(com.unifiedsupportinbox.audit.AuditActorType.ADMIN, adminId, 500);
+        usage.limit(com.unifiedsupportinbox.audit.AuditActorType.ADMIN, adminId, 500);
+        assertThat(settings.view().version()).as("an open settings form stays valid").isEqualTo(version);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE action = 'AI_LIMIT_UPDATED'", Integer.class)).isEqualTo(1);
+        text.answer.set(null);
+        assertThat(tags.runOnce(Instant.now())).isEqualTo(1);
+        assertProblem(() -> usage.limit(com.unifiedsupportinbox.audit.AuditActorType.ADMIN, adminId, -1), ApiProblemCode.VALIDATION_FAILED);
+
+        jdbc.update("UPDATE ai_usage SET month = (month - interval '1 month')::date");
+        usage.limit(com.unifiedsupportinbox.audit.AuditActorType.SYSTEM, null, 0);
+        assertThat(settings.status().aiLimitReached()).as("0 turns AI off").isTrue();
+        usage.limit(com.unifiedsupportinbox.audit.AuditActorType.SYSTEM, null, 1);
+        assertThat(settings.status().aiLimitReached()).as("a new month starts from zero").isFalse();
     }
 
     @Test
@@ -357,6 +401,10 @@ class AiAndTranslationIntegrationTests {
                 settings.view().version(), on));
     }
 
+    private void tagOn() {
+        settings.update(admin(), new AiSettingsService.SettingsInput(true, false, 10_000, List.of("Awaria", "Inne"), settings.view().version(), true));
+    }
+
     private void resolve(UUID caseId) {
         jdbc.update("UPDATE cases SET status = 'RESOLVED', resolved_at = clock_timestamp() WHERE id = ?", caseId);
     }
@@ -408,14 +456,14 @@ class AiAndTranslationIntegrationTests {
         }
 
         @Override
-        public String generate(Request request) {
+        public Answer generate(Request request) {
             calls.incrementAndGet();
             lastInput.set(request.input());
             lastInstruction.set(request.instruction());
             RuntimeException next = failure.get();
             if (next != null) throw next;
             if (duringCall.get() != null) duringCall.get().run();
-            return answer.get() != null ? answer.get() : fake.generate(request);
+            return answer.get() != null ? new Answer(answer.get(), 100, 10) : fake.generate(request);
         }
     }
 

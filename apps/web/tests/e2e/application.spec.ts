@@ -2894,7 +2894,7 @@ test("AI summary, reply suggestion, urgency and on-click translation go through 
   await expect(sent.locator("[data-translation-origin]")).toContainText("Dziękujemy, sprawdzamy eksport faktur.")
 
   await page.getByRole("button", { name: "Summarize" }).click()
-  await expect(page.locator("[data-ai-summary]")).toContainText("AI limit for today used up")
+  await expect(page.locator("[data-ai-summary]")).toContainText("AI limit used up")
   await expect(page.locator("[data-ai-quota]")).toHaveText("AI limit for today used up")
   await expect(page.getByRole("button", { name: "Summarize" })).toBeDisabled()
 

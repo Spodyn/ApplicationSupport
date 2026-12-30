@@ -13,11 +13,15 @@ interface AiTextProvider {
     String displayName();
 
     /** Generates text, or JSON when {@code request.json()}; blocking, so never call it inside a database transaction. */
-    String generate(Request request);
+    Answer generate(Request request);
 
     enum Task { SUMMARY, REPLY_SUGGESTION, CLASSIFICATION, TAGGING }
 
     record Request(Task task, String instruction, String input, List<String> topics, boolean json, int maxOutputTokens) {
+    }
+
+    /** The text (empty when the model returned none) and the tokens billed for it, reasoning included. */
+    record Answer(String text, long inputTokens, long outputTokens) {
     }
 
     /** The free quota is used up; nothing is retried before {@code until}. */
