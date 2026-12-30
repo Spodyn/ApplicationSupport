@@ -251,6 +251,10 @@ test('administrator creates and edits a selected-team connection through the rea
   await page.getByRole('option',{name:customer.name,exact:true}).click()
   await dialog.getByRole('button',{name:'Zapisz konfigurację',exact:true}).click()
   await expect(dialog).not.toBeVisible()
+  const sender=page.getByRole('dialog',{name:'Kto odpowiada w tym połączeniu?',exact:true})
+  await expect(sender).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(sender).not.toBeVisible()
   const card=page.locator('[data-slot="card"]').filter({hasText:name})
   await card.getByText('Zaawansowane',{exact:true}).click()
   await expect(card.getByText('Brakuje konfiguracji bota na serwerze',{exact:true})).toBeVisible()
@@ -339,9 +343,9 @@ test('selected Case survives reload when another active conversation moves ahead
     const other = 'Other active conversation ' + randomUUID().slice(0, 8)
     await inbound(page, other)
     await expect(page.getByRole('button').filter({hasText: other})).toBeVisible()
-    await expect(page.getByRole('paragraph').filter({hasText: wanted})).toBeVisible()
+    await expect(page.locator('.usi-body').filter({hasText: wanted})).toBeVisible()
     await page.reload()
-    await expect(page.getByRole('paragraph').filter({hasText: wanted})).toBeVisible()
+    await expect(page.locator('.usi-body').filter({hasText: wanted})).toBeVisible()
     await expect(page).toHaveURL(new RegExp('caseId=' + item.id))
   } finally { await closeFixtureCases(page) }
 })
@@ -2294,7 +2298,7 @@ test('appearance persists on the account across sign-out and another browser wit
 
   await page.getByRole('link', {name: 'Settings', exact: true}).click()
   // Every user manages personal saved replies (DEC-SAVED-REPLIES-001).
-  await expect(page.getByRole('tab')).toHaveText(['Personalization', 'Inbox preferences', 'Saved replies'])
+  await expect(page.getByRole('tab')).toHaveText(['Personalization', 'Account security', 'Inbox preferences', 'Saved replies'])
   await page.getByRole('radio', {name: 'Azure Precision'}).check()
   await page.getByRole('radio', {name: 'Light'}).check()
   await expect.poll(preference(page)).toEqual({look: 'PRECISION', mode: 'LIGHT', saved: true})

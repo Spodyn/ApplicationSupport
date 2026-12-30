@@ -13,6 +13,8 @@ services:
     environment:
       USI_SITE_ADDRESS: ${USI_SITE_ADDRESS:-${USI_PUBLIC_HOST:?Set the public host name}}
       USI_TLS_DIRECTIVE: ${USI_TLS_DIRECTIVE:-}
+      USI_PUBLIC_HOST: ${USI_PUBLIC_HOST:?Set the public host name}
+      USI_REDIRECT_ADDRESS: ${USI_REDIRECT_ADDRESS:-http://redirect.invalid}
     ports:
       - ${USI_BIND_ADDRESS:-0.0.0.0}:${USI_HTTP_PORT:-80}:80
       - ${USI_BIND_ADDRESS:-0.0.0.0}:${USI_HTTPS_PORT:-443}:443

@@ -31,6 +31,8 @@ python3 infra/staging/init_state.py --directory /srv/hdinbox/state --admin-email
 | `trust`, `minio-tls`, `ca` | Private certificate for traffic to the object storage. It is valid for one year. |
 | `recovery` | The age key of backups. Keep a second copy outside the server. |
 
+A second name that only leads to the application, such as the bare domain, goes to `USI_REDIRECT_ADDRESS`.
+
 Values that are not secret go to `state/runtime.env`: `USI_PUBLIC_HOST`, image names, `USI_SLACK_CLIENT_ID`,
 `USI_TEAMS_APP_ID`, `USI_TEAMS_CLIENT_ID`, `USI_TEAMS_TENANT_ID`, `USI_TEAMS_PERSONAL_BRIDGE`, `USI_PLATFORM_ENABLED` and
 `USI_PLATFORM_OWNER_EMAIL`. Two-factor sign-in of the platform owner cannot be turned off here.

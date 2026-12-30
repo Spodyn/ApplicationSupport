@@ -28,3 +28,8 @@
     reverse_proxy web:3000
   }
 }
+
+# Optional second name, such as the bare domain, that only leads to the application.
+{$USI_REDIRECT_ADDRESS:http://redirect.invalid} {
+  redir https://{$USI_PUBLIC_HOST}{uri} 302
+}

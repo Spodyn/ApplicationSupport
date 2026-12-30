@@ -106,6 +106,13 @@ class StagingComposeTests(unittest.TestCase):
         lines = (ROOT / "infra/staging/Caddyfile").read_text(encoding="utf-8")
         self.assertLess(lines.index("handle @private {"), lines.index("handle @backend {"))
 
+    def test_second_name_only_redirects_and_is_off_by_default(self):
+        caddy = (ROOT / "infra/staging/Caddyfile").read_text(encoding="utf-8")
+        block = caddy.split("{$USI_REDIRECT_ADDRESS:http://redirect.invalid} {", 1)[1]
+        self.assertIn("redir https://{$USI_PUBLIC_HOST}{uri} 302", block)
+        self.assertNotIn("reverse_proxy", block)
+        self.assertEqual(self.model["services"]["caddy"]["environment"]["USI_REDIRECT_ADDRESS"], "http://redirect.invalid")
+
     def test_data_and_acme_state_are_persistent(self):
         self.assertEqual(set(self.model["volumes"]), {"postgres_data", "rabbitmq_data", "minio_data", "clamav_data", "caddy_data", "caddy_config", "telegram_sessions"})
         self.assertEqual(self.model["services"]["api"]["environment"]["STAGING_BOOTSTRAP_ENABLED"] if "STAGING_BOOTSTRAP_ENABLED" in self.model["services"]["api"]["environment"] else self.model["services"]["api"]["environment"]["USI_BOOTSTRAP_ADMIN_ENABLED"], "false")
