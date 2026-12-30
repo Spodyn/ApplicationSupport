@@ -204,6 +204,7 @@ export async function prepareDesign(page: Page, options: Options = {}) {
     appearance: options.appearance ?? new Map<string, AppearanceSelection>(),
     appearanceWrites: [] as { accountId: string; selection: AppearanceSelection }[],
     requests: [] as string[],
+    logQueries: [] as string[],
     unexpected: [] as string[],
   }
   await page.clock.setFixedTime(now)
@@ -268,6 +269,18 @@ export async function prepareDesign(page: Page, options: Options = {}) {
         users: users.map(({ id, fullName }) => ({ id, fullName })) })
     }
     if (path === "/admin/users") return json({ items: users, nextCursor: null })
+    if (path === "/admin/logs/options") return json({ actions: ["GENERAL_SETTINGS_UPDATED", "REQUEST_FAILED"], people: [admin.email, agent.email] })
+    if (path === "/admin/logs") {
+      state.logQueries.push(url.searchParams.toString())
+      const entry = { actorType: "ADMIN", actorEmail: admin.email, actorName: admin.displayName, failed: false, correlationId: "design", metadataJson: "{}" }
+      if (url.searchParams.get("kind") === "AUDIT") return json({ items: [{ ...entry, id: id(9101), occurredAt: "2026-11-29T13:00:05Z", action: "GENERAL_SETTINGS_UPDATED",
+        metadataJson: JSON.stringify({ changes: [{ field: "general.organizationName", before: "Test", after: "HDInbox" }, { field: "password", hidden: true }] }) }], nextCursor: null })
+      const older = url.searchParams.has("cursor")
+      return json({ nextCursor: older ? null : "older", items: [older
+        ? { ...entry, id: id(9103), occurredAt: "2026-11-28T09:00:00Z", action: "CASE_CLAIM", actorType: "USER", actorEmail: agent.email, caseId: selectedCaseId, caseReference: "CASE-00002048", subject: "CASE-00002048" }
+        : { ...entry, id: id(9102), occurredAt: "2026-11-29T12:00:00Z", action: "REQUEST_FAILED", actorType: "USER", actorEmail: agent.email, failed: true, httpStatus: 409, errorCode: "CONFLICT",
+          metadataJson: JSON.stringify({ method: "POST", route: "/api/v1/cases/{caseId}/claim" }) }] })
+    }
     if (path === "/admin/integrations") return json(integrations)
     if (method === "GET" && /^\/admin\/integrations\/(sender-mode\/(SLACK|TEAMS)|[^/]+\/sender-mode)$/.test(path)) return json({ mode: "BOT", version: 0, supportAccountReady: false })
     if (path === "/admin/integrations/telegram/availability") return json({ available: false, credentialsConfigured: false })

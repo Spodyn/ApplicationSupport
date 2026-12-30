@@ -198,6 +198,32 @@ test("a standard user reaches Personalization without any administrative setting
   expect(state.requests.filter((request) => request.includes("/admin/"))).toEqual([])
 })
 
+test("someone who may only read logs sees both logs, filters them and exports a file (DEC-LOG-VIEWS-001)", async ({ page }, testInfo) => {
+  const state = await prepareDesign(page, { session: { ...admin, effectivePermissions: ["view_audit"] } })
+  await page.goto("/settings?tab=audit-logs")
+  await expect(page.getByRole("heading", { name: "Audit Logs" })).toBeVisible()
+  await expect(page.getByRole("tab", { name: "General" })).toHaveCount(0)
+  const audit = page.getByRole("list", { name: "Audit Logs" })
+  await expect(audit).toContainText("2026-11-29 13:00:05 UTC")
+  await expect(audit).toContainText("name:TestHDInbox")
+  await expect(audit).toContainText("password:changed")
+  await page.screenshot({ path: testInfo.outputPath("audit-logs.png"), fullPage: true })
+
+  await page.getByRole("tab", { name: "App Logs" }).click()
+  const app = page.getByRole("list", { name: "App Logs" })
+  await expect(app).toContainText("Error 409")
+  await expect(app).toContainText("POST /api/v1/cases/{caseId}/claim")
+  await page.getByRole("button", { name: "Load older" }).click()
+  await expect(app.getByRole("link", { name: "CASE-00002048" })).toHaveAttribute("href", /caseId=/)
+  await page.screenshot({ path: testInfo.outputPath("app-logs.png"), fullPage: true })
+  await page.getByRole("switch", { name: "Errors only" }).click()
+  await page.getByLabel("From (UTC)").fill("2026-11-28")
+  await expect.poll(() => state.logQueries.at(-1)).toContain("from=2026-11-28T00%3A00%3A00Z&errorsOnly=true")
+  const download = page.waitForEvent("download")
+  await page.getByRole("button", { name: "Download CSV" }).click()
+  expect((await download).suggestedFilename()).toMatch(/^hdinbox-app-logs-.*\.csv$/)
+})
+
 test("a failed save keeps the preview, explains it and retries", async ({ page }) => {
   await prepareDesign(page, { failAppearanceSave: true })
   await page.goto("/settings?tab=personalization")

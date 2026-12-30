@@ -5,5 +5,5 @@ Requires=docker.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 /srv/hdinbox/app/daily_logs.py --directory /srv/hdinbox/logs
+ExecStart=/usr/bin/python3 /srv/hdinbox/app/daily_logs.py --directory /srv/hdinbox/logs --name test
 UMask=0077

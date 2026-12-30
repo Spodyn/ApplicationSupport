@@ -121,13 +121,15 @@ class IntegrationService implements ProviderIntegrationProvisioning {
             throw ApiProblemException.validationFailed("Integration provider cannot be changed.");
         }
         try {
+            IntegrationRecord before = integrations.findById(integrationId).orElse(null);
             IntegrationRecord updated = integrations.updateConfiguration(
                             integrationId,
                             normalized.displayName(),
                             normalized.workspaceExternalId(),
                             normalized.workspaceName(),
                             normalized.secretRef());
-            appendAudit(actor, updated, "INTEGRATION_CONFIGURATION_UPDATED", Map.of());
+            auditEvents.appendChange(AuditActors.type(actor), AuditActors.userId(actor), "INTEGRATION_CONFIGURATION_UPDATED",
+                    "INTEGRATION", integrationId, configuration(before), configuration(updated), Map.of("provider", updated.provider().name()));
             return updated.toView();
         } catch (DataIntegrityViolationException exception) {
             throw ApiProblemException.conflict("An active integration already exists for this workspace.");
@@ -245,6 +247,15 @@ class IntegrationService implements ProviderIntegrationProvisioning {
                 && actor.isAuthenticated()
                 && actor.getAuthorities().stream()
                         .anyMatch(authority -> expected.equals(authority.getAuthority()));
+    }
+
+    private static Map<String, Object> configuration(IntegrationRecord integration) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        if (integration == null) return values;
+        values.put("displayName", integration.displayName());
+        values.put("workspaceName", integration.workspaceName());
+        values.put("workspaceExternalId", integration.workspaceExternalId());
+        return values;
     }
 
     private void appendAudit(

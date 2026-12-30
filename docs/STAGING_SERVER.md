@@ -45,9 +45,13 @@ Values that are not secret go to `state/runtime.env`: `USI_PUBLIC_HOST`, image n
 
 ## Logs
 
-Everything the containers print is copied to text files, one per UTC day, for example `/srv/hdinbox/logs/2026-12-30.txt`. A company's
-environment has its own folder there. Every line has its UTC time and the name of the service. Files older than 100 days are deleted
-automatically. Only root can read the folder.
+What the containers print is copied to text files, one per UTC day for all companies, for example `/srv/hdinbox/logs/2026-12-30.txt`.
+Every line has the UTC time, company, service, level, the person's e-mail and the message; further lines of an error are indented.
+Routine lines and database values are left out, and a line repeated in a row is written once with a count. Files older than a week are
+compressed (`zless 2026-12-01.txt.gz`), and files older than 100 days are deleted. If all files together exceed 5 GB, the oldest go
+earlier. Only root can read the folder. The logs of a deleted company stay until they expire (DEC-LOG-VIEWS-001).
+
+`--name` in `hdinbox-logs.service` is the company name shown for the main installation.
 
 `daily_logs.py` runs every minute from a systemd timer:
 

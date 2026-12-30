@@ -30,7 +30,7 @@ Permission zapisany przy `USER` nie daje niczego. Backend jest authoritative; uk
 | `view_global_statistics` | Statystyki globalne/per-user dla organizacji. |
 | `reassign_cases` | Administracyjny assign/reassign/unassign. |
 | `force_resolve` | Administracyjny force-resolve nieterminalnego Case. |
-| `view_audit` | Wyszukiwanie/eksport sanitizowanego audytu. |
+| `view_audit` | Podgląd logów: Audit Logs i App Logs własnej firmy, z eksportem CSV. |
 
 Nie dodawać nowego permission bez jawnej zmiany kontraktu.
 
@@ -75,7 +75,7 @@ Wszystkie ścieżki pod `/api/v1`.
 - `GET /admin/current-cases`: ADMIN.
 - `/admin/cases/{id}/reassign|unassign`: `reassign_cases`.
 - `/admin/cases/{id}/force-resolve`: `force_resolve`.
-- `/admin/audit/**`: `view_audit`.
+- `/admin/audit/**`, `/admin/logs/**`: `view_audit`.
 
 ## Administrative invariants
 

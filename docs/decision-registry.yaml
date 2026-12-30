@@ -847,7 +847,7 @@ decisions:
     status: owner-approved
     date: '2026-12-30'
     source: [OWNER_REQUEST_2026_12_30_LOGS]
-    rule: 'The server keeps the logs of all HDInbox containers in text files, one per UTC day, and deletes each file after 100 days. A company has its own folder. Only root can read them.'
+    rule: 'The server keeps the logs of all HDInbox containers in text files, one per UTC day, and deletes each file after 100 days. Only root can read them. Format and size limit: DEC-LOG-VIEWS-001.'
     canonical_docs: [STAGING_SERVER.md]
   - id: DEC-PLATFORM-MAIL-001
     status: owner-approved
@@ -855,6 +855,12 @@ decisions:
     source: [OWNER_REQUEST_2026_12_30_PLATFORM_MAIL]
     rule: 'The owner''s console has its own outgoing mail, separate from the system mail each company sets up for itself. Only a superadmin sees and changes it, under Settings, and every change needs a fresh two-factor code, because this mail carries the codes that delete a company. Alerts, invitations and password resets inside a company always use that company''s own mail. Neither side ever falls back to the other.'
     canonical_docs: [SYSTEM_MAIL.md, SECURITY.md]
+  - id: DEC-LOG-VIEWS-001
+    status: owner-approved
+    date: '2026-12-30'
+    source: [OWNER_REQUEST_2026_12_30_LOG_VIEWS]
+    rule: 'An administrator, and a custom account with view_audit, reads two logs of the own company in Settings. Audit Logs: every change of settings, accounts, roles, permissions and integrations with the value before and after, and sign-ins including failed ones; kept as long as the company exists. App Logs: work on Cases, delivery results and refused or failed requests of the last 100 days. Every entry has the UTC time, the persons e-mail, the action and the result, and cannot be changed or deleted in the application. Passwords and keys are only named as changed. Message text, passwords, keys and a mistyped sign-in address are never kept. Entries of the owners console are shown only to a superadmin. Server log files are for the owner only: one file per UTC day for all companies with the company, service, level and person on every line, compressed after 7 days, deleted after 100 days or, oldest first, above 5 GB in total. They stay when a company is deleted. Replaces the company folders of DEC-DAILY-LOGS-001.'
+    canonical_docs: [SECURITY.md, PERMISSION_MATRIX.md, STAGING_SERVER.md]
 
 technical_resolutions:
   - id: TECH-TEAMS-SELECTED-FILES-001

@@ -64,9 +64,10 @@ class OutOfOfficeService {
             throw ApiProblemException.validationFailed("Out-of-office configuration version must be positive.");
         }
         String template = validateTemplate(input.template());
+        OutOfOfficePolicyView before = policies.get();
         OutOfOfficePolicyView updated = policies.update(input.enabled(), template, input.sendOncePerClosure(), input.version(), actor.getName())
                 .orElseThrow(() -> ApiProblemException.conflict("Out-of-office configuration changed since it was loaded."));
-        auditEvents.append(AuditActors.type(actor), AuditActors.userId(actor), "OUT_OF_OFFICE_UPDATED", "OUT_OF_OFFICE", fixedId(), null,
+        auditEvents.appendChange(AuditActors.type(actor), AuditActors.userId(actor), "OUT_OF_OFFICE_UPDATED", "OUT_OF_OFFICE", fixedId(), before, updated,
                 Map.of("enabled", updated.enabled(), "sendOncePerClosure", updated.sendOncePerClosure(), "version", updated.version()));
         return updated;
     }

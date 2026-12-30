@@ -62,7 +62,7 @@ export const navItems: NavItem[] = [
 ]
 
 /** Permissions that open at least one administrative section of Settings. */
-const settingsPermissions = ["manage_users", "manage_integrations", "manage_sla", "manage_schedule", "manage_notifications"]
+const settingsPermissions = ["manage_users", "manage_integrations", "manage_sla", "manage_schedule", "manage_notifications", "view_audit"]
 export const managesSettings = (permissions: readonly string[]) => settingsPermissions.some((permission) => permissions.includes(permission))
 
 export function visibleNavItems(user: { role: string; effectivePermissions: string[] } | undefined) {

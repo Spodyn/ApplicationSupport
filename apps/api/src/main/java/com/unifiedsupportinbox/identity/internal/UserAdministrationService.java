@@ -111,6 +111,7 @@ class UserAdministrationService {
         lockAdministrators();
         UserAccount target = requireUser(userId);
         UserRole previous = target.role();
+        UserView before = view(target);
         if (previous != input.role() && (previous == UserRole.SUPERADMIN || input.role() == UserRole.SUPERADMIN)) {
             requireSuperadmin(actor, input.twoFactorCode());
         }
@@ -126,9 +127,10 @@ class UserAdministrationService {
         assertSuperadminRemains(previous);
         // A new role starts with a new sign-in, which also asks for the second step the role may require.
         if (!target.isSessionEligibleAt(Instant.now()) || previous != target.role()) invalidateSessions(target.id());
-        audit.append(actorType(actor), actor.userId(), "USER_UPDATED", "USER", target.id(), null,
+        UserView after = view(target);
+        audit.appendChange(actorType(actor), actor.userId(), "USER_UPDATED", "USER", target.id(), before, after,
                 Map.of("previousRole", previous.name(), "role", target.role().name(), "active", target.active()));
-        return view(target);
+        return after;
     }
 
     @Transactional
@@ -162,7 +164,7 @@ class UserAdministrationService {
         }
         permissionStore.replaceExplicitPermissions(userId, List.of());
         audit.append(actorType(actor), actor.userId(), "USER_DELETED", "USER", userId, null,
-                Map.of("role", target.role().name()));
+                Map.of("name", target.email(), "role", target.role().name()));
         try {
             users.delete(target);
             users.flush();

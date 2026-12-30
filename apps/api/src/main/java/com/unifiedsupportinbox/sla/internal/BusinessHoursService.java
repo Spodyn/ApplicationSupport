@@ -63,9 +63,10 @@ class BusinessHoursService implements BusinessHoursScheduleCatalog {
         requireManageSchedule(actor);
         String normalizedTimezone = normalizeTimezone(timezone);
         List<BusinessHoursIntervalValue> intervals = normalizeIntervals(intervalInputs);
+        BusinessHoursScheduleView before = schedules.findActive().orElse(null);
         BusinessHoursScheduleView updated = schedules.replaceActive(normalizedTimezone, intervals, actor.getName());
-        auditEvents.append(AuditActors.type(actor), AuditActors.userId(actor), "SCHEDULE_UPDATED", "SCHEDULE",
-                updated.id(), null, java.util.Map.of("timezone", updated.timezone(), "intervalCount", intervals.size()));
+        auditEvents.appendChange(AuditActors.type(actor), AuditActors.userId(actor), "SCHEDULE_UPDATED", "SCHEDULE",
+                updated.id(), before, updated, java.util.Map.of("timezone", updated.timezone(), "intervalCount", intervals.size()));
         openCases.apply(updated);
         return updated;
     }
@@ -90,8 +91,8 @@ class BusinessHoursService implements BusinessHoursScheduleCatalog {
         }
         schedules.replaceExceptions(active.id(), List.copyOf(values));
         BusinessHoursScheduleView updated = schedules.findActive().orElseThrow();
-        auditEvents.append(AuditActors.type(actor), AuditActors.userId(actor), "SCHEDULE_EXCEPTIONS_UPDATED",
-                "SCHEDULE", updated.id(), null, java.util.Map.of("exceptionCount", values.size()));
+        auditEvents.appendChange(AuditActors.type(actor), AuditActors.userId(actor), "SCHEDULE_EXCEPTIONS_UPDATED",
+                "SCHEDULE", updated.id(), active, updated, java.util.Map.of("exceptionCount", values.size()));
         openCases.apply(updated);
         return updated;
     }

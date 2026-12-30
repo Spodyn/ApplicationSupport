@@ -86,7 +86,7 @@ class AiSettingsService {
         metadata.put("translationMonthlyLimit", limit);
         metadata.put("topicCount", topics.size());
         metadata.put("tagOnClose", tagOnClose);
-        audit.append(AuditActors.type(actor), AuditActors.userId(actor), "AI_SETTINGS_UPDATED", "AI_SETTINGS", SETTINGS_ENTITY, null, metadata);
+        audit.appendChange(AuditActors.type(actor), AuditActors.userId(actor), "AI_SETTINGS_UPDATED", "AI_SETTINGS", SETTINGS_ENTITY, before, next, metadata);
         return view();
     }
 

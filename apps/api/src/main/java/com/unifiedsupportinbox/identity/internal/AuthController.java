@@ -1,5 +1,6 @@
 package com.unifiedsupportinbox.identity.internal;
 
+import com.unifiedsupportinbox.ApiProblemCode;
 import com.unifiedsupportinbox.ApiProblemException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -28,16 +29,19 @@ class AuthController {
     private final PlatformOperators permissions;
     private final AuthenticationAbuseGuard abuse;
     private final TwoFactorService twoFactor;
+    private final SignInLog signIns;
 
     AuthController(
             SessionAuthenticationService authentication,
             SecurityContextRepository securityContexts,
-            PlatformOperators permissions, AuthenticationAbuseGuard abuse, TwoFactorService twoFactor) {
+            PlatformOperators permissions, AuthenticationAbuseGuard abuse, TwoFactorService twoFactor,
+            SignInLog signIns) {
         this.authentication = authentication;
         this.securityContexts = securityContexts;
         this.permissions = permissions;
         this.abuse = abuse;
         this.twoFactor = twoFactor;
+        this.signIns = signIns;
     }
 
     @PostMapping("/login")
@@ -50,7 +54,17 @@ class AuthController {
             response.setHeader("Retry-After", Long.toString(retryAfter));
             throw ApiProblemException.rateLimited("Too many authentication attempts. Try again later.");
         }
-        UsiSessionPrincipal principal = authentication.authenticate(input.email(), input.password(), input.code());
+        UsiSessionPrincipal principal;
+        try {
+            principal = authentication.authenticate(input.email(), input.password(), input.code());
+        } catch (ApiProblemException refused) {
+            boolean password = refused.code() != ApiProblemCode.TWO_FACTOR_REQUIRED;
+            // Without a code this is only the first of the two steps.
+            if (password || input.code() != null && !input.code().isBlank()) {
+                signIns.refused(input.email(), password ? "PASSWORD" : "CODE", request.getRemoteAddr());
+            }
+            throw refused;
+        }
         boolean setupRequired = twoFactor.setupMissing(principal.userId(), principal.role());
         List<String> effectivePermissions = setupRequired ? List.of() : permissions.sessionPermissions(principal.userId());
 
@@ -72,6 +86,7 @@ class AuthController {
         SecurityContextHolder.setContext(context);
         securityContexts.saveContext(context, request, response);
 
+        signIns.signedIn(principal, request.getRemoteAddr());
         return ResponseEntity.ok(CurrentSessionResponse.from(principal, effectivePermissions, setupRequired));
     }
 

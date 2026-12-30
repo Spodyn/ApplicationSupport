@@ -5776,7 +5776,7 @@
       "feature": "Server logs in daily text files",
       "status": "IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "Every container line lands once in the file of its UTC day; files disappear after 100 days",
+      "expected": "Every relevant container line lands once in the file of its UTC day with its company and person; files are compressed after 7 days and disappear after 100 days or above 5 GB",
       "tests": [
         "scripts/tests/test_daily_logs.py"
       ],
@@ -5793,7 +5793,7 @@
         },
         "negative": {
           "id": "DAILY_LOGS-NEGATIVE",
-          "expected": "Other projects and other files in the folder are not touched"
+          "expected": "Other projects, other files, routine lines and database values are left out"
         },
         "boundary": {
           "id": "DAILY_LOGS-BOUNDARY",
@@ -5812,6 +5812,73 @@
       "verification": {
         "automated": "NOT RUN",
         "revision": "e66516902a9a3cf8bda8a0c907184e14c81cc3ee",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "Tested locally on 2026-12-30; no server check is claimed here."
+      }
+    },
+    {
+      "id": "LOG_VIEWS",
+      "feature": "Audit Logs, App Logs and the request log",
+      "status": "IMPLEMENTED",
+      "risk": "HIGH",
+      "expected": "Settings show who changed what from what to what, sign-ins, work and errors, with filters and CSV; secrets, message text and mistyped addresses are never kept",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/LogViewIntegrationTests.java",
+        "apps/web/tests/unit/log-view.test.tsx",
+        "apps/web/tests/e2e/redesign.spec.ts"
+      ],
+      "gap": "Exports above 10,000 entries need narrower dates",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/audit/LogViewController.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/audit/LogViewRepository.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/audit/AppLog.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/audit/AuditChanges.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/identity/internal/RequestLogFilter.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/identity/internal/SignInLog.java",
+        "apps/web/components/settings/log-view-panel.tsx"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "LOG_VIEWS-POSITIVE",
+          "expected": "A settings change lists the person, UTC time and both values"
+        },
+        "negative": {
+          "id": "LOG_VIEWS-NEGATIVE",
+          "expected": "Without view_audit access is refused; a password is only named"
+        },
+        "boundary": {
+          "id": "LOG_VIEWS-BOUNDARY",
+          "expected": "Paging continues without gaps and work entries end after 100 days"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/LogViewIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/LogViewIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/log-view.test.tsx",
+          "identifier": "apps/web/tests/unit/log-view.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/e2e/redesign.spec.ts",
+          "identifier": "apps/web/tests/e2e/redesign.spec.ts",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "a4f564aab6c8c157f95cff2042da16e39972b4b8",
         "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
         "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
         "live": "NOT TESTED",

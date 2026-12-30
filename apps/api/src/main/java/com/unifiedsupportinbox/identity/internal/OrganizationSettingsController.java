@@ -51,12 +51,12 @@ class OrganizationSettingsController {
                 || input.organizationName().strip().length() > 200 || !"pl".equals(input.interfaceLanguage())) {
             throw ApiProblemException.validationFailed("Organization settings are invalid.");
         }
+        SettingsView before = read();
         jdbc.update("""
                 UPDATE organization_settings SET organization_name = ?, interface_language = ?, compact_mode = ?,
                     updated_by = ?, updated_at = now() WHERE singleton = TRUE
                 """, input.organizationName().strip(), input.interfaceLanguage(), input.compactMode(), actor.userId());
-        appendAudit(actor, "GENERAL_SETTINGS_UPDATED");
-        return read();
+        return changed(actor, "GENERAL_SETTINGS_UPDATED", before);
     }
 
     @PutMapping("/role-permissions")
@@ -70,12 +70,12 @@ class OrganizationSettingsController {
         } catch (IllegalArgumentException exception) {
             throw ApiProblemException.validationFailed("One or more permission codes are invalid.");
         }
+        SettingsView before = read();
         jdbc.update("""
                 UPDATE organization_settings SET admin_default_permissions = ?::text[], updated_by = ?, updated_at = now()
                 WHERE singleton = TRUE
                 """, "{" + String.join(",", normalized) + "}", actor.userId());
-        appendAudit(actor, "ROLE_PERMISSION_DEFAULTS_UPDATED");
-        return read();
+        return changed(actor, "ROLE_PERMISSION_DEFAULTS_UPDATED", before);
     }
 
     @PutMapping("/sla-display")
@@ -86,12 +86,12 @@ class OrganizationSettingsController {
         if (input == null || input.warningBeforeDeadlineMinutes() < 0) {
             throw ApiProblemException.validationFailed("SLA display settings are invalid.");
         }
+        SettingsView before = read();
         jdbc.update("""
                 UPDATE organization_settings SET sla_warning_before_minutes = ?, sla_business_hours_only = ?,
                     updated_by = ?, updated_at = now() WHERE singleton = TRUE
                 """, input.warningBeforeDeadlineMinutes(), input.businessHoursOnly(), actor.userId());
-        appendAudit(actor, "SLA_DISPLAY_SETTINGS_UPDATED");
-        return read();
+        return changed(actor, "SLA_DISPLAY_SETTINGS_UPDATED", before);
     }
 
     /** DEC-MANDATORY-TWO-FACTOR-001: takes effect the next time each person signs in. */
@@ -106,11 +106,10 @@ class OrganizationSettingsController {
         if (administratorTwoFactor && input.policy().equals("OFF")) {
             throw ApiProblemException.conflict("Administrators always use two-factor sign-in.");
         }
+        SettingsView before = read();
         jdbc.update("UPDATE organization_settings SET two_factor_policy = ?, updated_by = ?, updated_at = now() WHERE singleton = TRUE",
                 input.policy(), actor.userId());
-        audit.append(AuditActorType.ADMIN, actor.userId(), "TWO_FACTOR_POLICY_UPDATED", "SETTINGS", SETTINGS_AUDIT_ID, null,
-                Map.of("policy", input.policy()));
-        return read();
+        return changed(actor, "TWO_FACTOR_POLICY_UPDATED", before);
     }
 
     private SettingsView read() {
@@ -140,8 +139,10 @@ class OrganizationSettingsController {
         return actor;
     }
 
-    private void appendAudit(UsiSessionPrincipal actor, String action) {
-        audit.append(AuditActorType.ADMIN, actor.userId(), action, "SETTINGS", SETTINGS_AUDIT_ID, null, Map.of());
+    private SettingsView changed(UsiSessionPrincipal actor, String action, SettingsView before) {
+        SettingsView after = read();
+        audit.appendChange(AuditActorType.ADMIN, actor.userId(), action, "SETTINGS", SETTINGS_AUDIT_ID, before, after, Map.of());
+        return after;
     }
 
     record GeneralInput(String organizationName, String interfaceLanguage, boolean compactMode) { }

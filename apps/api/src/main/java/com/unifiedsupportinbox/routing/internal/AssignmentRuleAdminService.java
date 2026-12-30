@@ -64,7 +64,7 @@ class AssignmentRuleAdminService {
             throw ApiProblemException.validationFailed("At most " + MAX_RULES + " routing rules are allowed.");
         }
         AssignmentRule rule = rules.insert(normalized);
-        record(actor, "ASSIGNMENT_RULE_CREATED", rule);
+        record(actor, "ASSIGNMENT_RULE_CREATED", null, rule);
         return view(rule);
     }
 
@@ -73,10 +73,10 @@ class AssignmentRuleAdminService {
         requireAdmin(actor);
         if (input == null || input.version() == null) throw ApiProblemException.validationFailed("version is required.");
         AssignmentRuleRepository.Input normalized = validate(input);
-        rules.find(id).orElseThrow(() -> ApiProblemException.notFound("Routing rule was not found."));
+        AssignmentRule before = rules.find(id).orElseThrow(() -> ApiProblemException.notFound("Routing rule was not found."));
         AssignmentRule rule = rules.update(id, input.version(), normalized)
                 .orElseThrow(() -> ApiProblemException.conflict("The routing rule changed; reload and try again."));
-        record(actor, "ASSIGNMENT_RULE_UPDATED", rule);
+        record(actor, "ASSIGNMENT_RULE_UPDATED", before, rule);
         return view(rule);
     }
 
@@ -85,7 +85,7 @@ class AssignmentRuleAdminService {
         requireAdmin(actor);
         AssignmentRule rule = rules.find(id).orElseThrow(() -> ApiProblemException.notFound("Routing rule was not found."));
         rules.delete(id);
-        record(actor, "ASSIGNMENT_RULE_DELETED", rule);
+        record(actor, "ASSIGNMENT_RULE_DELETED", null, rule);
     }
 
     @Transactional
@@ -155,7 +155,7 @@ class AssignmentRuleAdminService {
         return List.copyOf(new LinkedHashSet<>(values.stream().filter(java.util.Objects::nonNull).toList()));
     }
 
-    private void record(Authentication actor, String action, AssignmentRule rule) {
+    private void record(Authentication actor, String action, AssignmentRule before, AssignmentRule rule) {
         Map<String, Object> metadata = new LinkedHashMap<>();
         metadata.put("name", rule.name());
         metadata.put("enabled", rule.enabled());
@@ -165,7 +165,8 @@ class AssignmentRuleAdminService {
         metadata.put("customerCount", rule.customerIds().size());
         metadata.put("phraseCount", rule.phrases().size());
         metadata.put("topics", rule.topics());
-        audit.append(AuditActors.type(actor), AuditActors.userId(actor), action, "ASSIGNMENT_RULE", rule.id(), null, metadata);
+        if (before == null) audit.append(AuditActors.type(actor), AuditActors.userId(actor), action, "ASSIGNMENT_RULE", rule.id(), null, metadata);
+        else audit.appendChange(AuditActors.type(actor), AuditActors.userId(actor), action, "ASSIGNMENT_RULE", rule.id(), before, rule, metadata);
     }
 
     private static void requireAdmin(Authentication actor) {

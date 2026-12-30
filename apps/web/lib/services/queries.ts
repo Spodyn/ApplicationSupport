@@ -4,6 +4,7 @@ import { translate as t } from "@/lib/i18n/catalog"
 import { useId } from "react"
 import { queryOptions, useInfiniteQuery, useIsMutating, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { InboxMode } from "./inbox-preferences"
+import { LOG_EXPORT_LIMIT, type LogEntry, type LogFilters, type LogKind } from "@/lib/domain/logs"
 import type { AccountAppearance, Appearance } from "@/lib/domain/appearance"
 import { useRealtimeCase } from "@/lib/realtime/realtime-context"
 import { currentUserQueryKey } from "@/lib/services/current-user"
@@ -1057,6 +1058,35 @@ export function useMailActions() {
     onSuccess: (rules) => client.setQueryData(queryKeys.mailRules, rules),
   })
   return { saveSettings, sendTest, saveRules }
+}
+
+export function useLogEntries(kind: LogKind, filters: LogFilters) {
+  return useInfiniteQuery({
+    queryKey: ["logs", kind, filters],
+    queryFn: ({ pageParam }) => serviceRegistry.logs.search(kind, filters, pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.nextCursor,
+  })
+}
+
+/** Every entry behind the filters, newest first, up to the export limit. */
+export function useLogExport(kind: LogKind) {
+  return useMutation({
+    mutationFn: async (filters: LogFilters) => {
+      const items: LogEntry[] = []
+      let cursor: string | undefined
+      do {
+        const page = await serviceRegistry.logs.search(kind, filters, cursor, 500)
+        items.push(...page.items)
+        cursor = page.nextCursor
+      } while (cursor && items.length < LOG_EXPORT_LIMIT)
+      return { items, complete: !cursor }
+    },
+  })
+}
+
+export function useLogOptions(kind: LogKind) {
+  return useQuery({ queryKey: ["logs", kind, "options"], queryFn: () => serviceRegistry.logs.options(kind) })
 }
 
 export function usePlatformMailSettings() {

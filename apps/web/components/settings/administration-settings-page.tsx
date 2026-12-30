@@ -34,6 +34,8 @@ import {
   Info,
   Mail,
   MailCheck,
+  History,
+  ScrollText,
   MessageSquareText,
   MoonStar,
   Pencil,
@@ -88,6 +90,7 @@ import { notify } from "@/components/design-system/notify"
 import { PlatformMark } from "@/components/design-system/platform-mark"
 import { SettingsLayout, useSettingsNavigation, type SettingsEntry, type SettingsGroup } from "./settings-layout"
 import { SettingsSection } from "./settings-section"
+import { LogViewPanel } from "./log-view-panel"
 import { MailNotificationRules, MailSettingsPanel, PlatformMailPanel } from "./mail-settings-panel"
 import { EnabledState, Field, Notice, SaveButton, SettingSwitch, SettingsCard, notificationTypeLabels } from "./settings-primitives"
 import type {
@@ -163,6 +166,13 @@ export function AdministrationSettingsPage({ initialTab, permissions }: { initia
       label: "Dostęp",
       entries: [
         { value: "sign-in", needs: "manage_users", label: "Logowanie dwuetapowe", icon: Smartphone, content: section((data) => <TwoFactorPolicyPanel policy={data.twoFactorPolicy} administratorsRequired={data.administratorTwoFactorRequired ?? false} actions={actions} />) },
+      ],
+    },
+    {
+      label: "Logi",
+      entries: [
+        { value: "audit-logs", needs: "view_audit", label: "Audit Logs", icon: History, content: <LogViewPanel kind="audit" /> },
+        { value: "app-logs", needs: "view_audit", label: "App Logs", icon: ScrollText, content: <LogViewPanel kind="app" /> },
       ],
     },
     {

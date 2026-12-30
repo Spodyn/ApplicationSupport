@@ -7,6 +7,7 @@ import { apiAnalyticsRepository } from "./api/analytics-adapter"
 import { apiInboxPreferencesRepository } from "./api/inbox-preferences-adapter"
 import { apiAppearanceRepository } from "./api/appearance-adapter"
 import { apiMailRepository } from "./api/mail-adapter"
+import { apiLogRepository } from "./api/logs-adapter"
 import { apiEmailMailboxRepository } from "./api/email-mailbox-adapter"
 import { apiSavedReplyRepository } from "./api/saved-replies-adapter"
 import { apiCustomerNoteRepository } from "./api/customer-note-adapter"
@@ -33,6 +34,7 @@ export const serviceRegistry = {
   administrationSettings: apiAdministrationSettingsRepository,
   analytics: apiAnalyticsRepository,
   mail: apiMailRepository,
+  logs: apiLogRepository,
   emailMailboxes: apiEmailMailboxRepository,
   savedReplies: apiSavedReplyRepository,
   customerNotes: apiCustomerNoteRepository,

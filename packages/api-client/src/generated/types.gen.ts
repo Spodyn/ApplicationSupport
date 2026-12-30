@@ -200,6 +200,34 @@ export type ApiAssignmentRuleControllerReorderRequest = {
   "ruleIds"?: Array<string>
 }
 
+export type ApiAuditLogViewServiceEntry = {
+  "id"?: string
+  "occurredAt"?: string
+  "actorType"?: "USER" | "ADMIN" | "SYSTEM" | "PROVIDER"
+  "actorEmail"?: string
+  "actorName"?: string
+  "action"?: string
+  "entityType"?: string
+  "subject"?: string
+  "caseId"?: string
+  "caseReference"?: string
+  "failed"?: boolean
+  "errorCode"?: string
+  "httpStatus"?: number
+  "correlationId"?: string
+  "metadataJson"?: string
+}
+
+export type ApiAuditLogViewServiceOptions = {
+  "actions"?: Array<string>
+  "people"?: Array<string>
+}
+
+export type ApiAuditLogViewServicePage = {
+  "items"?: Array<ApiAuditLogViewServiceEntry>
+  "nextCursor"?: string
+}
+
 export type ApiAuditSearchServiceAuditEventItem = {
   "id"?: string
   "actorType"?: "USER" | "ADMIN" | "SYSTEM" | "PROVIDER"

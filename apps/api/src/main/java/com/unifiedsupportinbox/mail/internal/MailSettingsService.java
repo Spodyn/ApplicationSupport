@@ -155,8 +155,9 @@ class MailSettingsService implements PlatformMail {
         metadata.put("port", port);
         metadata.put("security", security.name());
         metadata.put("passwordChanged", passwordChanged);
-        audit.append(actorType, actor, scope == Scope.PLATFORM ? "PLATFORM_MAIL_SETTINGS_UPDATED" : "MAIL_SETTINGS_UPDATED",
-                "MAIL_SETTINGS", scope == Scope.PLATFORM ? PLATFORM_SETTINGS_ENTITY : SETTINGS_ENTITY, null, metadata);
+        audit.appendChange(actorType, actor, scope == Scope.PLATFORM ? "PLATFORM_MAIL_SETTINGS_UPDATED" : "MAIL_SETTINGS_UPDATED",
+                "MAIL_SETTINGS", scope == Scope.PLATFORM ? PLATFORM_SETTINGS_ENTITY : SETTINGS_ENTITY,
+                view(current), view(next), metadata);
         return view(settings.load(scope));
     }
 
@@ -204,7 +205,9 @@ class MailSettingsService implements PlatformMail {
         requireAdmin(actor);
         if (input == null || input.size() > MAX_RULES) throw ApiProblemException.validationFailed("Too many e-mail notification rules.");
         rules.lockAll();
-        Set<UUID> existing = new HashSet<>(rules.list().stream().map(Rule::id).toList());
+        Set<UUID> existing = new HashSet<>();
+        List<RuleView> before = rules.list().stream().map(MailSettingsService::view).toList();
+        before.forEach(rule -> existing.add(rule.id()));
         Set<String> names = new HashSet<>();
         List<Rule> next = new ArrayList<>();
         for (RuleInput rule : input) {
@@ -224,9 +227,10 @@ class MailSettingsService implements PlatformMail {
                     recipients(rule.recipients()), null));
         }
         rules.replace(next);
-        audit.append(AuditActors.type(actor), AuditActors.userId(actor), "MAIL_NOTIFICATION_RULES_UPDATED", "MAIL_SETTINGS",
-                SETTINGS_ENTITY, null, Map.of("rules", next.size()));
-        return rules.list().stream().map(MailSettingsService::view).toList();
+        List<RuleView> after = rules.list().stream().map(MailSettingsService::view).toList();
+        audit.appendChange(AuditActors.type(actor), AuditActors.userId(actor), "MAIL_NOTIFICATION_RULES_UPDATED", "MAIL_SETTINGS",
+                SETTINGS_ENTITY, Map.of("rules", before), Map.of("rules", after), Map.of("ruleCount", after.size()));
+        return after;
     }
 
     @Transactional(readOnly = true)

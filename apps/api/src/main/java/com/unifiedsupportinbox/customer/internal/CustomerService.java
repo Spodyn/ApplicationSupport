@@ -55,9 +55,11 @@ class CustomerService implements CustomerDirectory {
         requireAdmin(actor);
         CustomerEntity customer = required(customerId);
         try {
+            CustomerView before = view(customer);
             customer.update(name, externalRef);
             CustomerEntity updated = customers.saveAndFlush(customer);
-            appendAudit(actor, updated, "CUSTOMER_UPDATED");
+            auditEvents.appendChange(AuditActors.type(actor), AuditActors.userId(actor), "CUSTOMER_UPDATED", "CUSTOMER", customerId,
+                    before, view(updated), java.util.Map.of("name", updated.name()));
             return view(updated);
         } catch (DataIntegrityViolationException exception) {
             throw duplicate();

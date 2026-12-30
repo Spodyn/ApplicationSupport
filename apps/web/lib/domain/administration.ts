@@ -254,7 +254,7 @@ export const administrationPermissionLabels: Record<AdministrationPermission, st
   view_global_statistics: "Statystyki globalne",
   reassign_cases: "Przepisywanie i odpinanie spraw",
   force_resolve: "Administracyjne rozwiązanie sprawy",
-  view_audit: "Dostęp do audytu",
+  view_audit: "Podgląd logów",
 }
 
 export const allAdministrationPermissions: readonly AdministrationPermission[] =

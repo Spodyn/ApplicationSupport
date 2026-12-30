@@ -11,7 +11,9 @@ import org.springframework.stereotype.Component;
 @Component
 public class ApiProblemFactory {
 
-    static final String CORRELATION_ID_ATTRIBUTE = "usi.correlationId";
+    public static final String CORRELATION_ID_ATTRIBUTE = "usi.correlationId";
+    /** Lets the request log name the problem without reading the response. */
+    public static final String PROBLEM_CODE_ATTRIBUTE = ApiProblemFactory.class.getName() + ".code";
     private static final Pattern SAFE_CORRELATION_ID = Pattern.compile("[A-Za-z0-9._:-]{1,128}");
 
     public ApiProblem fromException(ApiProblemException exception, HttpServletRequest request) {
@@ -31,6 +33,7 @@ public class ApiProblemFactory {
             String detail,
             HttpServletRequest request,
             List<ApiProblem.FieldError> fieldErrors) {
+        request.setAttribute(PROBLEM_CODE_ATTRIBUTE, code.name());
         return new ApiProblem(
                 code.name(),
                 title,

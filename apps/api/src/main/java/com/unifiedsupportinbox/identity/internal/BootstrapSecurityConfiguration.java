@@ -1,5 +1,6 @@
 package com.unifiedsupportinbox.identity.internal;
 
+import com.unifiedsupportinbox.audit.AppLog;
 import com.unifiedsupportinbox.ApiProblemAccessDeniedHandler;
 import com.unifiedsupportinbox.ApiProblemAuthenticationEntryPoint;
 import com.unifiedsupportinbox.CorrelationIdFilter;
@@ -73,6 +74,7 @@ class BootstrapSecurityConfiguration {
             SessionUserRefreshFilter sessionUserRefreshFilter,
             CsrfCookieExposureFilter csrfCookieExposureFilter,
             CorrelationIdFilter correlationIdFilter, ApiProblemFactory problems, ObjectMapper mapper,
+            AppLog appLog, SignInLog signIns,
             @Value("${usi.api.requests-per-minute:1800}") int requestsPerMinute) throws Exception {
         return http
                 .securityContext(securityContext -> securityContext
@@ -185,7 +187,7 @@ class BootstrapSecurityConfiguration {
                         .requestMatchers("/api/v1/admin/notifications/**").hasAuthority("manage_notifications")
                         // System mail holds SMTP credentials: ADMIN role only (DEC-SYSTEM-MAIL-001).
                         .requestMatchers("/api/v1/admin/mail/**").hasRole("ADMIN")
-                        .requestMatchers("/api/v1/admin/audit/**").hasAuthority("view_audit")
+                        .requestMatchers("/api/v1/admin/audit/**", "/api/v1/admin/logs", "/api/v1/admin/logs/**").hasAuthority("view_audit")
                         .requestMatchers("/api/v1/statistics/overview", "/api/v1/statistics/sla")
                                 .hasAuthority("view_global_statistics")
                         .requestMatchers("/api/v1/statistics/records").authenticated()
@@ -215,6 +217,7 @@ class BootstrapSecurityConfiguration {
                         .logoutUrl("/api/v1/auth/logout")
                         .invalidateHttpSession(true)
                         .clearAuthentication(true)
+                        .addLogoutHandler((request, response, authentication) -> signIns.signedOut(authentication))
                         .deleteCookies("USI_SESSION")
                         .logoutSuccessHandler(
                                 new HttpStatusReturningLogoutSuccessHandler(HttpStatus.NO_CONTENT)))
@@ -222,6 +225,7 @@ class BootstrapSecurityConfiguration {
                 .addFilterAfter(sessionUserRefreshFilter, AnonymousAuthenticationFilter.class)
                 .addFilterAfter(new ApiRequestBudgetFilter(requestsPerMinute, problems, mapper, System::nanoTime),
                         SessionUserRefreshFilter.class)
+                .addFilterAfter(new RequestLogFilter(appLog), SessionUserRefreshFilter.class)
                 .addFilterBefore(correlationIdFilter, CsrfFilter.class)
                 .addFilterBefore(new RequestBodyLimitFilter(problems, mapper), CsrfFilter.class)
                 .build();
