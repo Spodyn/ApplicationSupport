@@ -1,6 +1,6 @@
-# Unified Support Inbox
+# HDInbox
 
-Unified Support Inbox (USI) to produkcyjnie projektowana wspólna skrzynka wsparcia dla Slacka, Microsoft Teams i Telegrama. Obecny kod zawiera zaakceptowany frontend/mock baseline; docelowy system jest rozwijany jako full-stack modularny monolit zgodnie z zamrożonym kontraktem v1.
+HDInbox (wcześniej Unified Support Inbox, USI) to produkcyjnie projektowana wspólna skrzynka wsparcia dla Slacka, Microsoft Teams i Telegrama. Obecny kod zawiera zaakceptowany frontend/mock baseline; docelowy system jest rozwijany jako full-stack modularny monolit zgodnie z zamrożonym kontraktem v1.
 
 ## Dokumentacja kanoniczna
 

@@ -17,7 +17,7 @@ class MessageMutationController {
             @RequestHeader(ApiV1Conventions.IDEMPOTENCY_KEY_HEADER) String key,
             @RequestBody Input input,Authentication authentication) {
         if(input==null||input.expectedRevision()==null)throw ApiProblemException.validationFailed("Message revision is required.");
-        var result=mutations.request(messageId,actor(authentication),key,input.action(),input.body(),input.expectedRevision(),UUID.randomUUID().toString());
+        var result=mutations.request(messageId,actor(authentication),key,input.action(),input.body(),input.bodyFormat(),input.expectedRevision(),UUID.randomUUID().toString());
         return ResponseEntity.status(result.status()).body(result.body());
     }
     @PostMapping("/{operationId}/retry")
@@ -30,5 +30,5 @@ class MessageMutationController {
         if(authentication==null||!authentication.isAuthenticated())throw ApiProblemException.authenticationRequired();
         try{return UUID.fromString(authentication.getName());}catch(IllegalArgumentException bad){throw ApiProblemException.authenticationRequired();}
     }
-    record Input(String action,String body,Long expectedRevision) {}
+    record Input(String action,String body,com.unifiedsupportinbox.messaging.MessageBodyFormat bodyFormat,Long expectedRevision) {}
 }

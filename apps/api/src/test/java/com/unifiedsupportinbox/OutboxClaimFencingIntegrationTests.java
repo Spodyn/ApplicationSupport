@@ -85,6 +85,28 @@ class OutboxClaimFencingIntegrationTests {
         assertThat(published.publishedAt()).isNotNull();
     }
 
+    @Test
+    void cleanupRemovesOnlyEventsPublishedLongerAgoThanTheRetention() {
+        for (int days : new int[] {0, 6, 8, 30}) {
+            jdbcTemplate.update("""
+                    INSERT INTO outbox_events (type, aggregate_type, aggregate_id, payload_json, status, published_at, correlation_id)
+                    VALUES ('case.old', 'case', ?, '{}'::jsonb, 'PUBLISHED', CURRENT_TIMESTAMP - make_interval(days => ?), 'corr')
+                    """, UUID.randomUUID(), days);
+        }
+        jdbcTemplate.update("""
+                INSERT INTO outbox_events (type, aggregate_type, aggregate_id, payload_json, status, created_at, next_attempt_at, correlation_id)
+                SELECT 'case.unsent', 'case', uuidv7(), '{}'::jsonb, state, CURRENT_TIMESTAMP - INTERVAL '30 days',
+                       CURRENT_TIMESTAMP - INTERVAL '30 days', 'corr'
+                FROM unnest(ARRAY['PENDING', 'PROCESSING']) AS state
+                """);
+
+        assertThat(store.deletePublishedBefore(Duration.ofDays(7), 1)).isEqualTo(2);
+
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM outbox_events WHERE status = 'PUBLISHED'", Integer.class)).isEqualTo(2);
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM outbox_events WHERE type = 'case.unsent'", Integer.class)).isEqualTo(2);
+        assertThat(store.deletePublishedBefore(Duration.ofDays(7), 1)).isZero();
+    }
+
     private void expireClaim(UUID eventId) {
         jdbcTemplate.update("""
                 UPDATE outbox_events

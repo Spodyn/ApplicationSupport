@@ -9,12 +9,15 @@ const fixture = vi.hoisted(() => ({
   oauthReady: true,
   start: vi.fn(),
   detect: vi.fn(),
+  plan: vi.fn(),
+  planned: "BOT",
 }))
 
 vi.mock("@/lib/services/queries", () => ({
   useSlackInstallation: () => ({ data: { manifest: "{\"display_information\":{}}", createAppUrl: "https://api.slack.com/apps?new_app=1&manifest_json=%7B%7D",
     redirectUrl: "https://usi.example.test/api/v1/admin/integrations/slack/oauth/callback", eventsUrl: "https://usi.example.test/api/v1/providers/slack/events",
     oauthReady: fixture.oauthReady }, isError: false }),
+  useNextSender: () => ({ state: { data: fixture.planned }, choose: { isPending: false, error: null, mutate: fixture.plan } }),
   useStartSlackOAuth: () => ({ isPending: false, mutateAsync: fixture.start }),
   useEmailMailbox: () => ({ data: undefined, isError: false }),
   useEmailMailboxActions: () => ({ create: { isPending: false, mutateAsync: vi.fn() }, update: { isPending: false, mutateAsync: vi.fn() } }),
@@ -24,7 +27,7 @@ vi.mock("@/lib/services/queries", () => ({
 const teams: ManagedIntegration = { id: "t1", platform: "teams", displayName: "Teams", status: "enabled", health: "healthy", workspace: "Acme", workspaceId: "x", hasSecretReference: true }
 
 function wizard(overrides: Partial<Parameters<typeof ConnectChannelWizard>[0]> = {}) {
-  const handlers = { onSlackManual: vi.fn(), onTeams: vi.fn(), onTelegram: vi.fn(), onEmail: vi.fn(), onWhatsApp: vi.fn(), onDiscord: vi.fn(), onOpenChange: vi.fn() }
+  const handlers = { onSlackManual: vi.fn(), onTeams: vi.fn(), onTelegram: vi.fn(), onTelegramBot: vi.fn(), onEmail: vi.fn(), onWhatsApp: vi.fn(), onDiscord: vi.fn(), onTeamsPersonal: vi.fn(), onOpenChange: vi.fn() }
   render(<LanguageProvider initialLanguage="pl"><ConnectChannelWizard open integrations={[]} telegramAvailable
     runtime={[{ platform: "teams", callbackUrl: "https://usi.example.test/api/v1/provider-callbacks/teams", botConfigured: true, clientId: "33333333-3333-4333-8333-333333333333", packageUrl: "/api/v1/admin/integrations/teams/package" }]}
     {...handlers} {...overrides} /></LanguageProvider>)
@@ -36,16 +39,18 @@ describe("Dodaj kanał komunikacji", () => {
     fixture.oauthReady = true
     fixture.start.mockReset()
     fixture.detect.mockReset()
+    fixture.plan.mockReset()
+    fixture.planned = "BOT"
     document.documentElement.lang = "pl"
   })
 
-  it("offers every platform from one entry point and explains why one is unavailable", () => {
+  it("offers every platform from one entry point, also when it is already connected", () => {
     wizard({ integrations: [teams], telegramAvailable: false })
     const dialog = screen.getByRole("dialog", { name: "Dodaj kanał komunikacji" })
     expect(within(dialog).getByRole("button", { name: /^Slack/ })).toBeEnabled()
-    expect(within(dialog).getByRole("button", { name: /^Microsoft Teams/ })).toBeDisabled()
-    expect(dialog).toHaveTextContent("Ta instancja ma już połączony zespół Teams.")
-    expect(within(dialog).getByRole("button", { name: /^Telegram/ })).toBeDisabled()
+    expect(within(dialog).getByRole("button", { name: /^Microsoft Teams/ })).toBeEnabled()
+    expect(dialog).toHaveTextContent("Połączeń: 1")
+    expect(within(dialog).getByRole("button", { name: /^Telegram/ })).toBeEnabled()
     expect(within(dialog).getByRole("button", { name: /^E-mail|^Poczta/ })).toBeEnabled()
   })
 
@@ -89,9 +94,37 @@ describe("Dodaj kanał komunikacji", () => {
   it("reminds about Telegram privacy before asking for the application details", () => {
     const handlers = wizard()
     fireEvent.click(screen.getByRole("button", { name: /^Telegram/ }))
+    fireEvent.click(screen.getByRole("radio", { name: /^Wspólne konto supportu/ }))
     expect(screen.getByRole("note")).toHaveTextContent("Użyj osobnego numeru tylko do wsparcia")
     fireEvent.click(screen.getByRole("button", { name: "Dalej: dane aplikacji Telegram" }))
     expect(handlers.onTelegram).toHaveBeenCalled()
+  })
+
+  it("connects a Telegram bot by default and says why the shared account cannot be picked", () => {
+    const handlers = wizard({ telegramAvailable: false })
+    fireEvent.click(screen.getByRole("button", { name: /^Telegram/ }))
+    expect(screen.getByRole("radio", { name: /^Bot/ })).toBeChecked()
+    const account = screen.getByRole("radio", { name: /^Wspólne konto supportu/ })
+    expect(account).toBeDisabled()
+    expect(account).toHaveAccessibleName(expect.stringContaining("nie uruchomiono obsługi wspólnego konta Telegram"))
+    fireEvent.click(screen.getByRole("button", { name: "Dalej: token bota Telegram" }))
+    expect(handlers.onTelegramBot).toHaveBeenCalled()
+    expect(handlers.onTelegram).not.toHaveBeenCalled()
+  })
+
+  it.each([["Slack", "SLACK"], ["Microsoft Teams", "TEAMS"]])("remembers who will reply before %s is connected", (name) => {
+    wizard()
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${name}`) }))
+    expect(screen.getByRole("radio", { name: /^Bot/ })).toBeChecked()
+    fireEvent.click(screen.getByRole("radio", { name: /^Wspólne konto supportu/ }))
+    expect(fixture.plan).toHaveBeenCalledWith("SUPPORT_ACCOUNT")
+  })
+
+  it("tells what is left to do when the shared account was picked", () => {
+    fixture.planned = "SUPPORT_ACCOUNT"
+    wizard()
+    fireEvent.click(screen.getByRole("button", { name: /^Slack/ }))
+    expect(screen.getByText(/na karcie integracji kliknij Połącz i zaloguj wspólne konto/)).toBeInTheDocument()
   })
 
   it("states the WhatsApp 24-hour rule before handing over to the number form", () => {
@@ -100,6 +133,29 @@ describe("Dodaj kanał komunikacji", () => {
     expect(document.querySelector("[data-wizard-steps='whatsapp']")).toHaveTextContent("tylko w ciągu 24 godzin")
     fireEvent.click(screen.getByRole("button", { name: "Dalej: dane numeru WhatsApp" }))
     expect(handlers.onWhatsApp).toHaveBeenCalled()
+  })
+
+  it("connects another Telegram account next to the first one", () => {
+    const handlers = wizard({ integrations: [{ ...teams, id: "a1", platform: "telegram", workspaceId: "tdlib-account" }] })
+    fireEvent.click(screen.getByRole("button", { name: /^Telegram/ }))
+    fireEvent.click(screen.getByRole("radio", { name: /^Wspólne konto supportu/ }))
+    fireEvent.click(screen.getByRole("button", { name: "Dalej: dane aplikacji Telegram" }))
+    expect(handlers.onTelegram).toHaveBeenCalled()
+  })
+
+  it.each(["Slack", "Microsoft Teams", "Telegram", "E-mail", "WhatsApp", "Discord", "Teams Free"])("shows numbered steps with pictures for %s", (name) => {
+    wizard()
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${name}`) }))
+    const steps = document.querySelectorAll("[data-setup-step]")
+    expect(steps.length).toBeGreaterThanOrEqual(3)
+    steps.forEach((step) => expect(within(step as HTMLElement).getByRole("img", { name: /^Podgląd ekranu/ })).toBeInTheDocument())
+  })
+
+  it("shows the personal Teams steps before the account form", () => {
+    const handlers = wizard()
+    fireEvent.click(screen.getByRole("button", { name: /^Teams Free/ }))
+    fireEvent.click(screen.getByRole("button", { name: "Dalej: dodaj konto" }))
+    expect(handlers.onTeamsPersonal).toHaveBeenCalled()
   })
 
   it("asks for the Message Content intent before handing over to the Discord bot form", () => {

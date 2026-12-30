@@ -123,15 +123,18 @@ class TeamsConnectorClient {
      */
     private static void putText(java.util.Map<String,Object> body,String text,
             com.unifiedsupportinbox.messaging.MessageBodyFormat format,String quotedMessageId) {
-        boolean markdown=format==com.unifiedsupportinbox.messaging.MessageBodyFormat.MARKDOWN;
+        boolean formatted=format==com.unifiedsupportinbox.messaging.MessageBodyFormat.MARKDOWN&&text!=null;
+        var entities=new java.util.ArrayList<Map<String,Object>>();
         if(quotedMessageId==null) {
-            body.put("text",text); body.put("textFormat",markdown ? "markdown" : "plain");
-            return;
+            body.put("text",formatted?TeamsText.html(text,entities):text); body.put("textFormat",formatted ? "xml" : "plain");
+        } else {
+            String placeholder="<quoted messageId=\""+quotedMessageId+"\"/>";
+            if(formatted)text=TeamsText.markdown(text,entities);
+            body.put("text",text==null||text.isBlank()?placeholder:placeholder+" "+text);
+            if(formatted)body.put("textFormat","markdown");
+            entities.addFirst(Map.of("type","quotedReply","quotedReply",Map.of("messageId",quotedMessageId)));
         }
-        String placeholder="<quoted messageId=\""+quotedMessageId+"\"/>";
-        body.put("text",text==null||text.isBlank()?placeholder:placeholder+" "+text);
-        if(markdown)body.put("textFormat","markdown");
-        body.put("entities",java.util.List.of(Map.of("type","quotedReply","quotedReply",Map.of("messageId",quotedMessageId))));
+        if(!entities.isEmpty())body.put("entities",entities);
     }
 
     MutationResult mutate(String token,MutationCommand command) {
@@ -185,7 +188,7 @@ class TeamsConnectorClient {
             return DeliveryResult.permanentFailure("TEAMS_DELIVERY_UNCONFIRMED");
         }
     }
-    private static Duration retryAfter(HttpResponse<?> response) {
+    static Duration retryAfter(HttpResponse<?> response) {
         try { return Duration.ofSeconds(Math.max(1,Long.parseLong(response.headers().firstValue("Retry-After").orElse("5")))); }
         catch (NumberFormatException malformed) { return Duration.ofSeconds(5); }
     }

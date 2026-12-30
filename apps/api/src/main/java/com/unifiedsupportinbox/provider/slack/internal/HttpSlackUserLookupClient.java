@@ -9,6 +9,8 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -42,37 +44,75 @@ class HttpSlackUserLookupClient implements SlackUserLookupClient {
         if (botToken == null || botToken.length == 0 || userId == null || !userId.matches("[UW][A-Z0-9]{2,40}")) {
             return Optional.empty();
         }
+        JsonNode json = get(botToken, URI.create(endpoint + "?user=" + URLEncoder.encode(userId, StandardCharsets.UTF_8)));
+        if (json == null) return Optional.empty();
+        return name(json.path("user"));
+    }
+
+    private static Optional<String> name(JsonNode user) {
+        JsonNode profile = user.path("profile");
+        for (String candidate : new String[] {
+                profile.path("display_name").asText(""),
+                profile.path("real_name").asText(""),
+                user.path("real_name").asText(""),
+                user.path("name").asText("")}) {
+            if (!candidate.isBlank()) return Optional.of(candidate.strip());
+        }
+        return Optional.empty();
+    }
+
+    @Override
+    public Map<String, String> userGroups(byte[] botToken) {
+        if (botToken == null || botToken.length == 0) return Map.of();
+        JsonNode json = get(botToken, endpoint.resolve("usergroups.list"));
+        var groups = new HashMap<String, String>();
+        if (json != null) for (JsonNode group : json.path("usergroups")) {
+            String handle = group.path("handle").asText(group.path("name").asText(""));
+            if (!handle.isBlank()) groups.put(group.path("id").asText(), handle.strip());
+        }
+        return groups;
+    }
+
+    @Override
+    public Map<String, String> people(byte[] botToken) {
+        var people = new java.util.LinkedHashMap<String, String>();
+        if (botToken == null || botToken.length == 0) return people;
+        String cursor = "";
+        for (int page = 0; page < 5; page++) {
+            JsonNode json = get(botToken, endpoint.resolve("users.list?limit=200&cursor=" + URLEncoder.encode(cursor, StandardCharsets.UTF_8)));
+            if (json == null) break;
+            for (JsonNode member : json.path("members")) {
+                if (member.path("deleted").asBoolean(false) || member.path("is_bot").asBoolean(false) || "USLACKBOT".equals(member.path("id").asText())) continue;
+                name(member).ifPresent(name -> people.put(member.path("id").asText(), name));
+            }
+            cursor = json.path("response_metadata").path("next_cursor").asText("");
+            if (cursor.isBlank()) break;
+        }
+        return people;
+    }
+
+    /** Null unless Slack answered with {@code "ok": true}. */
+    private JsonNode get(byte[] botToken, URI address) {
         byte[] authorization = new byte["Bearer ".length() + botToken.length];
         try {
             System.arraycopy("Bearer ".getBytes(StandardCharsets.US_ASCII), 0, authorization, 0, "Bearer ".length());
             System.arraycopy(botToken, 0, authorization, "Bearer ".length(), botToken.length);
-            HttpRequest request = HttpRequest.newBuilder(URI.create(endpoint + "?user="
-                            + URLEncoder.encode(userId, StandardCharsets.UTF_8)))
+            HttpRequest request = HttpRequest.newBuilder(address)
                     .timeout(REQUEST_TIMEOUT)
                     .header("Authorization", new String(authorization, StandardCharsets.US_ASCII))
                     .GET()
                     .build();
             HttpResponse<byte[]> response = httpClient.send(request, HttpResponse.BodyHandlers.ofByteArray());
             if (response.statusCode() < 200 || response.statusCode() >= 300 || response.body() == null) {
-                return Optional.empty();
+                return null;
             }
             JsonNode json = objectMapper.readTree(response.body());
-            if (!json.path("ok").asBoolean(false)) return Optional.empty();
-            JsonNode user = json.path("user");
-            JsonNode profile = user.path("profile");
-            for (String candidate : new String[] {
-                    profile.path("display_name").asText(""),
-                    profile.path("real_name").asText(""),
-                    user.path("real_name").asText(""),
-                    user.path("name").asText("")}) {
-                if (!candidate.isBlank()) return Optional.of(candidate.strip());
-            }
-            return Optional.empty();
+            return json.path("ok").asBoolean(false) ? json : null;
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
-            return Optional.empty();
+            return null;
         } catch (IOException | JacksonException | IllegalArgumentException exception) {
-            return Optional.empty();
+            return null;
         } finally {
             Arrays.fill(authorization, (byte) 0);
         }

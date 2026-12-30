@@ -32,7 +32,8 @@ describe("external message rendering policy", () => {
       { type: "code", value: "\n:eyes:\n" },
       { type: "text", value: " " },
       { type: "link", label: "👀", href: url },
-      { type: "text", value: ` ${url}` },
+      { type: "text", value: " " },
+      { type: "link", label: url, href: url },
     ])
     expect(slackMessagePreview("[label](javascript:evil) \`\`\` :eyes:")).toBe("[label](javascript:evil)  :eyes:")
     expect(slackMessagePreview("<https://example.invalid/:eyes:>")).toBe("https://example.invalid/:eyes:")

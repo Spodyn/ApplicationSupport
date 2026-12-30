@@ -32,17 +32,20 @@ class TeamsInboundAttachments {
     private final ObjectMapper json;
     private final ChannelIngestionPolicy channels;
     private final IntegrationHealthReporter health;
+    private final TeamsSupportAccountOAuth accounts;
     TeamsInboundAttachments(JdbcTemplate jdbc,PlatformTransactionManager manager,TeamsFilesHttpClient files,TeamsFilesConfiguration configuration,
             ObjectProvider<AttachmentObjectStorage> objects,ObjectProvider<AttachmentSecurityService> scanner,AttachmentMetadataCatalog metadata,
-            OutboxEventStore outbox,ObjectMapper json,ChannelIngestionPolicy channels,IntegrationHealthReporter health) {
+            OutboxEventStore outbox,ObjectMapper json,ChannelIngestionPolicy channels,IntegrationHealthReporter health,
+            TeamsSupportAccountOAuth accounts) {
         this.jdbc=jdbc;this.tx=new TransactionTemplate(manager);this.files=files;this.configuration=configuration;
-        this.objects=objects;this.scanner=scanner;this.metadata=metadata;this.outbox=outbox;this.json=json;this.channels=channels;this.health=health;
+        this.objects=objects;this.scanner=scanner;this.metadata=metadata;this.outbox=outbox;this.json=json;this.channels=channels;this.health=health;this.accounts=accounts;
     }
     // Called inside the existing inbound processing transaction. No provider calls here.
     void enqueue(Command command,Result result,JsonNode activity) {
         if(!activity.path("attachments").isArray()||activity.path("attachments").isEmpty())return;
-        jdbc.update("INSERT INTO teams_attachment_jobs(message_id,inbound_event_id) VALUES (?,?) ON CONFLICT DO NOTHING",
-                result.messageId(),command.inboundEventId());
+        // Teams also reports our own replies; their files are already stored with the message.
+        jdbc.update("INSERT INTO teams_attachment_jobs(message_id,inbound_event_id) SELECT id,? FROM messages WHERE id=? AND inbound ON CONFLICT DO NOTHING",
+                command.inboundEventId(),result.messageId());
     }
     void processNext() {
         UUID token=UUID.randomUUID();
@@ -103,7 +106,7 @@ class TeamsInboundAttachments {
         var store=objects.getIfUnique();var security=scanner.getIfUnique();
         if(store==null||security==null)throw ProviderAttachmentException.unavailable("TEAMS_FILE_STORAGE_UNAVAILABLE",null);
         if(current.storageKey()==null) {
-            try(var downloaded=files.download(job.integration(),job.activity(),source,configuration.location(job.integration(),job.channel()))) {
+            try(var downloaded=download(job,source)) {
                 String key=AttachmentStorageKey.generate();boolean linked=false;
                 try(var stream=java.nio.file.Files.newInputStream(downloaded.path())) {
                     store.put(key,stream,downloaded.size(),downloaded.contentType());
@@ -132,6 +135,15 @@ class TeamsInboundAttachments {
                 throw ProviderAttachmentException.unavailable("TEAMS_FILE_SCAN_PENDING",null);
         }catch(ProviderAttachmentException failure){throw failure;}
         catch(RuntimeException failure){throw ProviderAttachmentException.unavailable("TEAMS_FILE_SCAN_UNAVAILABLE",null);}
+    }
+    /** A folder set by the administrator goes first; otherwise the shared account reads the folder of the channel. */
+    private TeamsFilesHttpClient.Download download(Job job,TeamsFilesHttpClient.Source source) {
+        var location=configuration.location(job.integration(),job.channel());
+        if("REFERENCE".equals(source.kind())&&location.driveId()==null) {
+            var token=accounts.filesToken(job.integration());
+            if(token.isPresent())return files.downloadAs(token.get(),job.integration(),job.activity(),source);
+        }
+        return files.download(job.integration(),job.activity(),source,location);
     }
     private void failAttachment(UUID id,String code) {
         jdbc.update("UPDATE attachments SET scan_status='ERROR',scan_error=? WHERE id=? AND scan_status NOT IN ('CLEAN','INFECTED')",code,id);

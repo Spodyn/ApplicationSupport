@@ -21,7 +21,6 @@ import java.time.OffsetDateTime;
 import java.util.HexFormat;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -30,11 +29,14 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+/** Stores files customers send, for the shared account and for bots. */
 @Component
-@ConditionalOnProperty(name = "usi.providers.telegram.account.enabled", havingValue = "true")
 class TdlibInboundAttachments {
     private static final long FILE_LIMIT = ProviderAttachmentGateway.MAX_FILE_BYTES;
-    private final TdlibAccount accounts;
+    private final ObjectProvider<TdlibAccount> accounts;
+    private final TelegramBotRepository bots;
+    private final TelegramBotSecrets botSecrets;
+    private final TelegramBotApi botApi;
     private final ChannelIngestionPolicy policy;
     private final ObjectProvider<AttachmentObjectStorage> objects;
     private final ObjectProvider<AttachmentSecurityService> scanner;
@@ -44,10 +46,14 @@ class TdlibInboundAttachments {
     private final ObjectMapper json;
     private final TdlibPayloads payloads;
 
-    TdlibInboundAttachments(TdlibAccount accounts, ChannelIngestionPolicy policy,
+    TdlibInboundAttachments(ObjectProvider<TdlibAccount> accounts, TelegramBotRepository bots,
+            TelegramBotSecrets botSecrets, TelegramBotApi botApi, ChannelIngestionPolicy policy,
             ObjectProvider<AttachmentObjectStorage> objects, ObjectProvider<AttachmentSecurityService> scanner,
             JdbcTemplate jdbc, PlatformTransactionManager transactions, OutboxEventStore outbox, ObjectMapper json) {
         this.accounts = accounts;
+        this.bots = bots;
+        this.botSecrets = botSecrets;
+        this.botApi = botApi;
         this.policy = policy;
         this.objects = objects;
         this.scanner = scanner;
@@ -130,7 +136,11 @@ class TdlibInboundAttachments {
     }
 
     private boolean download(Job job, UUID lease, AttachmentObjectStorage objects) throws IOException {
-        var session = accounts.requireReady(job.integration());
+        var bot = bots.find(job.integration());
+        if (bot.isPresent()) return downloadFromBot(job, lease, objects, bot.get());
+        var account = accounts.getIfAvailable();
+        if (account == null) throw new TdlibProcess.Unavailable();
+        var session = account.requireReady(job.integration());
         long chat = Long.parseLong(job.chat());
         if (session.channel(chat) == null) throw new FileRejected("TELEGRAM_FILE_CHAT_UNAVAILABLE");
         var message = session.call(payloads.command("getMessage").put("chat_id", chat)
@@ -165,6 +175,28 @@ class TdlibInboundAttachments {
         } finally {
             // The provider file is only needed while transferring to the quarantined object store.
             session.call(payloads.command("deleteFile").put("file_id", source.downloadId()));
+        }
+    }
+
+    /** The Bot API hands out files up to 20 MB; a larger one is reported instead of retried. */
+    private boolean downloadFromBot(Job job, UUID lease, AttachmentObjectStorage objects,
+            TelegramBotRepository.TelegramBot bot) throws IOException {
+        String token = botSecrets.token(bot.secretRef()).orElseThrow(() -> new FileRejected("TELEGRAM_BOT_TOKEN_MISSING"));
+        var response = botApi.call(token, "getFile", botApi.body().put("file_id", job.providerFile()));
+        if (!response.ok()) {
+            if (response.says("file is too big")) throw new FileRejected("POLICY_ATTACHMENT_SIZE");
+            if (response.status() == 400) throw new FileRejected("TELEGRAM_FILE_UNAVAILABLE");
+            throw new IOException("Telegram file is unavailable.");
+        }
+        Path file = Files.createTempFile("usi-telegram-in-", ".part");
+        try {
+            long length = botApi.download(token, response.result().path("file_path").asText(), file, FILE_LIMIT);
+            if (length > FILE_LIMIT) throw new FileRejected("POLICY_ATTACHMENT_SIZE");
+            if (length <= 0) throw new IOException("Telegram file is empty.");
+            if (!allowed(job)) throw new FileRejected("TELEGRAM_FILE_CHAT_UNAVAILABLE");
+            return store(job, lease, objects, file, length);
+        } finally {
+            Files.deleteIfExists(file);
         }
     }
 

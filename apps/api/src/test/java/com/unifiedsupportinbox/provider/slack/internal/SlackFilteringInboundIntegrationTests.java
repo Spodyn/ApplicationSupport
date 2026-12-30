@@ -178,6 +178,46 @@ class SlackFilteringInboundIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM cases",Integer.class)).isEqualTo(1);assertThat(sink.commands()).isEmpty();
     }
 
+    @Test void ownSupportAccountMutationCallbacksNeverBecomeCustomerCommands() {
+        UUID integration=createSlackIntegration(),channel=createChannel(integration,"C-support",true,false);
+        UUID author=jdbc.queryForObject("INSERT INTO users(email,display_name,role,active) VALUES ('account@example.test','Author','USER',true) RETURNING id",UUID.class);
+        UUID caseId=jdbc.queryForObject("INSERT INTO cases(customer_id,integration_id,channel_id,provider,external_conversation_id) SELECT customer_id,integration_id,id,'SLACK',external_channel_id FROM channels WHERE id=? RETURNING id",UUID.class,channel);
+        UUID message=jdbc.queryForObject("INSERT INTO messages(case_id,kind,author_user_id,body,inbound,delivery_status,external_message_id,correlation_id,sender_mode) VALUES (?,'SUPPORT',?,'before',false,'SENT','1790000000.1','callback','SUPPORT_ACCOUNT') RETURNING id",UUID.class,caseId,author);
+        var edit=persist(integration,"account-edit","""
+                {"type":"event_callback","event_id":"account-edit","event":{"type":"message","subtype":"message_changed","channel":"C-support","channel_type":"channel",
+                 "event_ts":"1790000001.1","message":{"type":"message","user":"U-support","ts":"1790000000.1","text":"after","edited":{"ts":"1790000001.1"}},
+                 "previous_message":{"type":"message","user":"U-support","ts":"1790000000.1","text":"before"}}}
+                """);
+        assertThat(worker.process(edit.id())).isEqualTo(SlackInboundWorker.AttemptResult.PROCESSED);
+        assertThat(jdbc.queryForObject("SELECT body FROM messages WHERE id=?",String.class,message)).isEqualTo("after");
+        var deletion=persist(integration,"account-delete","""
+                {"type":"event_callback","event_id":"account-delete","event":{"type":"message","subtype":"message_deleted","channel":"C-support","channel_type":"channel",
+                 "event_ts":"1790000002.1","deleted_ts":"1790000000.1","previous_message":{"type":"message","user":"U-support","ts":"1790000000.1","text":"after"}}}
+                """);
+        assertThat(worker.process(deletion.id())).isEqualTo(SlackInboundWorker.AttemptResult.PROCESSED);
+        assertThat(jdbc.queryForObject("SELECT deleted_at IS NOT NULL FROM messages WHERE id=?",Boolean.class,message)).isTrue();
+        assertThat(sink.commands()).isEmpty();
+    }
+
+    @Test void aFileSentByTheSharedAccountNeverComesBackAsACustomerMessage() {
+        UUID integration=createSlackIntegration(),channel=createChannel(integration,"C-support-file",true,false);
+        UUID author=jdbc.queryForObject("INSERT INTO users(email,display_name,role,active) VALUES ('file@example.test','Author','USER',true) RETURNING id",UUID.class);
+        UUID caseId=jdbc.queryForObject("INSERT INTO cases(customer_id,integration_id,channel_id,provider,external_conversation_id) SELECT customer_id,integration_id,id,'SLACK',external_channel_id FROM channels WHERE id=? RETURNING id",UUID.class,channel);
+        UUID message=jdbc.queryForObject("INSERT INTO messages(case_id,kind,author_user_id,body,inbound,delivery_status,external_message_id,correlation_id,sender_mode) VALUES (?,'SUPPORT',?,'text',false,'SENDING','1790000000.2','file','SUPPORT_ACCOUNT') RETURNING id",UUID.class,caseId,author);
+        UUID attachment=UUID.randomUUID();
+        jdbc.update("INSERT INTO attachments(id,message_id,storage_key,original_filename,size_bytes,sha256,scan_status) VALUES (?,?,?,'a.pdf',4,?,'CLEAN')",attachment,message,"synthetic/"+attachment,"a".repeat(64));
+        jdbc.update("INSERT INTO slack_outbound_uploads(attachment_id,slack_file_id) VALUES (?,'F-OWN')",attachment);
+        for(String[] item:new String[][]{{"own-file","\"subtype\":\"file_share\",\"user\":\"U-support\",\"ts\":\"1790000003.1\",\"thread_ts\":\"1790000000.1\",\"text\":\"\",\"files\":[{\"id\":\"F-OWN\",\"name\":\"a.pdf\"}]"},
+                {"own-file-deleted","\"subtype\":\"message_deleted\",\"deleted_ts\":\"1790000003.1\",\"previous_message\":{\"type\":\"message\",\"user\":\"U-support\",\"ts\":\"1790000003.1\",\"files\":[{\"id\":\"F-OWN\"}]}"}}) {
+            var event=persist(integration,item[0],"{\"type\":\"event_callback\",\"event_id\":\""+item[0]+"\",\"event\":{\"type\":\"message\",\"channel\":\"C-support-file\",\"channel_type\":\"channel\",\"event_ts\":\"1790000003.1\","+item[1]+"}}");
+            assertThat(worker.process(event.id())).isEqualTo(SlackInboundWorker.AttemptResult.PROCESSED);
+        }
+        assertThat(sink.commands()).isEmpty();
+        var customer=persist(integration,"customer-file","{\"type\":\"event_callback\",\"event_id\":\"customer-file\",\"event\":{\"type\":\"message\",\"channel\":\"C-support-file\",\"channel_type\":\"channel\",\"event_ts\":\"1790000004.1\",\"subtype\":\"file_share\",\"user\":\"U-customer\",\"ts\":\"1790000004.1\",\"thread_ts\":\"1790000000.1\",\"text\":\"\",\"files\":[{\"id\":\"F-CUSTOMER\",\"name\":\"b.pdf\"}]}}");
+        worker.process(customer.id());
+        assertThat(sink.commands()).hasSize(1);
+    }
+
     private UUID createSlackIntegration() {
         UUID integrationId = UUID.randomUUID();
         jdbc.update("""

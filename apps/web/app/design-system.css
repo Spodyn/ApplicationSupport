@@ -1,5 +1,5 @@
 /*
- * Unified Support Inbox design system.
+ * HDInbox design system.
  *
  * Every rule reads the --usi-* tokens from design-tokens.css, so Violet Aura and
  * Azure Precision (light and dark) share one component set. The few rules that
@@ -184,6 +184,7 @@
   .usi-sl[data-sla-tone="breached"], .usi-slabox[data-sla-tone="breached"] { background: var(--usi-br); color: var(--usi-brt); }
   .usi-sl[data-sla-tone="paused"], .usi-slabox[data-sla-tone="paused"] { background: var(--usi-pa); color: var(--usi-pat); }
   .usi-chip.usi-sl { height: 22px; border-radius: 6px; padding: 0 8px; }
+  .usi-qc .usi-sl { height: auto; min-height: 21px; max-width: 100%; padding-block: 3px; font-size: 11px; line-height: 1.3; white-space: normal; }
   .usi-slabar { display: none; }
   /* The shared clock ticks once a second; a linear transition of the same length keeps the bar moving. */
   .usi-slabar > i { display: block; height: 100%; border-radius: 2px; background: var(--usi-okl); transform-origin: left; transition: transform 1s linear; }
@@ -244,6 +245,16 @@
   .usi-msg[data-message-kind="internal_note"] .usi-meta b { color: var(--usi-nlb); }
   .usi-body { margin-top: 3px; font-size: 14px; line-height: 1.55; white-space: pre-wrap; color: var(--usi-tx); }
   .usi-msg[data-message-kind="internal_note"] .usi-body { color: var(--usi-ntx); }
+  .usi-body strong { font-weight: 700; }
+  .usi-body code { padding: 1px 5px; border-radius: 4px; background: var(--usi-pa); color: var(--usi-pat); font: 0.9em/1.4 var(--font-mono, ui-monospace, monospace); }
+  .usi-body pre {
+    margin: 6px 0; padding: 9px 11px; border: 1px solid var(--usi-bd2); border-radius: var(--usi-rs); background: var(--usi-bg); color: var(--usi-tx);
+    font: 12.5px/1.5 var(--font-mono, ui-monospace, monospace); white-space: pre; overflow-x: auto; max-width: 100%;
+  }
+  .usi-body blockquote { margin: 4px 0; padding: 1px 0 1px 10px; border-left: 3px solid var(--usi-pal); color: var(--usi-tx2, var(--usi-mu)); }
+  .usi-body > :first-child:is(pre, blockquote) { margin-top: 2px; }
+  .usi-mention { padding: 1px 5px; border-radius: 4px; background: color-mix(in srgb, var(--usi-link) 18%, transparent); color: var(--usi-link); font-weight: 600; }
+  .usi-mention:is([data-mention="group"], [data-mention="channel"]) { box-shadow: inset 0 0 0 1px currentColor; }
   .usi-file {
     display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-width: 0; padding: 6px 10px;
     border: 1px solid var(--usi-bd2); border-radius: var(--usi-rs); background: var(--usi-bg); font-size: 12px;
@@ -266,6 +277,14 @@
     display: inline-flex; align-items: center; justify-content: center; gap: 5px; cursor: pointer; font-size: 12px;
   }
   .usi-mact button:hover:enabled { background: var(--usi-card2); color: var(--usi-tx); }
+
+  .usi-react {
+    display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 999px;
+    border: 1px solid var(--usi-bd2); background: var(--usi-card); color: var(--usi-tx); font-size: 12px;
+  }
+  .usi-react[data-own] { border-color: var(--usi-pal); background: var(--usi-pa); color: var(--usi-pat); }
+  button.usi-react { cursor: pointer; }
+  button.usi-react:hover:enabled { border-color: var(--usi-pal); }
 
   /* Activity history */
   .usi-ev { display: grid; grid-template-columns: 10px 1fr auto; gap: 8px; font-size: 12.5px; align-items: start; }

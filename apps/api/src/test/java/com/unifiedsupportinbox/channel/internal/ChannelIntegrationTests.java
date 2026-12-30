@@ -204,6 +204,30 @@ class ChannelIntegrationTests {
     }
 
     @Test
+    void lastMessageTimeFollowsStoredCustomerAndSupportMessages() {
+        UUID integrationId = createIntegration("TEAMS", "Support Teams");
+        ChannelView quiet = discovery.upsert(new DiscoveredChannel(integrationId, "quiet", "quiet",
+                ChannelGroupingStrategy.TEAMS_ROOT_REPLIES, true, null, "{}"));
+        ChannelView channel = discovery.upsert(new DiscoveredChannel(integrationId, "busy", "busy",
+                ChannelGroupingStrategy.TEAMS_ROOT_REPLIES, true, Instant.parse("2026-01-01T10:00:00Z"), "{}"));
+        UUID customer = createCustomer("Last message customer");
+        for (String time : java.util.List.of("2026-01-02T10:00:00Z", "2026-01-03T10:00:00Z")) {
+            UUID caseId = jdbc.queryForObject("""
+                    INSERT INTO cases(integration_id, channel_id, customer_id, provider, external_conversation_id)
+                    VALUES (?, ?, ?, 'TEAMS', ?) RETURNING id
+                    """, UUID.class, integrationId, channel.id(), customer, time);
+            jdbc.update("""
+                    INSERT INTO messages(case_id, kind, external_message_id, author_external_id, author_name, body, inbound, provider_created_at, created_at, correlation_id)
+                    VALUES (?, 'CUSTOMER', gen_random_uuid()::text, 'customer', 'Customer', 'x', TRUE, ?::timestamptz, ?::timestamptz, 'last-message')
+                    """, caseId, time, "2026-01-05T10:00:00Z");
+        }
+
+        ChannelRepository channels = context.getBean(ChannelRepository.class);
+        assertThat(channels.findById(channel.id()).orElseThrow().lastMessageAt()).isEqualTo(Instant.parse("2026-01-03T10:00:00Z"));
+        assertThat(channels.findById(quiet.id()).orElseThrow().lastMessageAt()).isNull();
+    }
+
+    @Test
     void adminCanListAndUpdateIgnoredStateWithManageIntegrations() throws Exception {
         UUID integrationId = createIntegration("SLACK", "Support Slack");
         ChannelView channel = discovery.upsert(new DiscoveredChannel(

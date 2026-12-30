@@ -268,6 +268,7 @@ export async function prepareDesign(page: Page, options: Options = {}) {
     }
     if (path === "/admin/users") return json({ items: users, nextCursor: null })
     if (path === "/admin/integrations") return json(integrations)
+    if (method === "GET" && /^\/admin\/integrations\/(sender-mode\/(SLACK|TEAMS)|[^/]+\/sender-mode)$/.test(path)) return json({ mode: "BOT", version: 0, supportAccountReady: false })
     if (path === "/admin/integrations/telegram/availability") return json({ available: false, credentialsConfigured: false })
     if (path === "/admin/integrations/setup") return json([
       { provider: "SLACK", callbackUrl: "https://usi.firma.pl/api/integrations/slack/events", botConfigured: true },
@@ -287,7 +288,7 @@ export async function prepareDesign(page: Page, options: Options = {}) {
     if (path === "/admin/customers") return json([{ id: id(600), name: "Northstar Retail", externalRef: "NSR", active: true }, { id: id(601), name: "Orbit Labs", externalRef: null, active: true }])
     if (path === "/admin/channels") return json([{ id: id(8101), integrationId: integrations[0].id, provider: "SLACK", externalChannelId: "C07RZL2K9QF", name: "rozliczenia-premium", customerId: id(600), customerName: "Northstar Retail", ignored: false, groupingStrategy: "SLACK_ROOT_THREAD", active: true, lastMessageAt: at("14:29") }])
     if (path === "/admin/settings") return json({ general: { organizationName: "Firma", interfaceLanguage: "en", compactMode: false },
-      rolePermissions: [{ role: "ADMIN", permissions: admin.effectivePermissions }, { role: "USER", permissions: [] }], warningBeforeDeadlineMinutes: 15, businessHoursOnly: true })
+      rolePermissions: [{ role: "ADMIN", permissions: admin.effectivePermissions }, { role: "USER", permissions: [] }], warningBeforeDeadlineMinutes: 15, businessHoursOnly: true, twoFactorPolicy: "OFF" })
     if (path === "/admin/business-hours") return json({ id: id(8201), timezone: "Europe/Warsaw", active: true,
       intervals: [1, 2, 3, 4, 5].map((dayOfWeek) => ({ dayOfWeek, start: "09:00", end: "17:00" })), exceptions: [], updatedBy: admin.id, updatedAt: at("09:00", 1) })
     if (path === "/admin/out-of-office") return json({ enabled: false, template: "We are away.", sendOncePerClosure: true, version: 1, updatedAt: at("09:00", 1), updatedBy: admin.id })

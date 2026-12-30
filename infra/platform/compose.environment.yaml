@@ -1,0 +1,186 @@
+# DEC-PLATFORM-001: one company's complete, separate USI. Started only by agent.py, which supplies every variable.
+# Two colours of the application exist so that a new version can start beside the running one.
+x-logging: &logging
+  driver: local
+  options: {max-size: 10m, max-file: "5"}
+
+x-api: &api
+  restart: unless-stopped
+  environment: &api-environment
+    SPRING_PROFILES_ACTIVE: local
+    SPRING_CONFIG_IMPORT: "configtree:/run/usi-core/"
+    SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "15"
+    # The version being replaced finishes the requests it has already accepted.
+    SERVER_SHUTDOWN: graceful
+    SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE: 25s
+    USI_INSTANCE_COORDINATED: "true"
+    USI_JAVA_PREFER_IPV4: "true"
+    USI_PUBLIC_BASE_URL: ${USI_PUBLIC_URL:?}
+    USI_SLACK_CALLBACK_URL: ${USI_CALLBACK_URL:?}/api/v1/providers/slack/events
+    USI_TEAMS_CALLBACK_URL: ${USI_CALLBACK_URL:?}/api/v1/provider-callbacks/teams
+    USI_TELEGRAM_CALLBACK_URL: ${USI_CALLBACK_URL:?}/api/v1/provider-callbacks/telegram
+    USI_DATABASE_URL: jdbc:postgresql://postgres:5432/usi
+    USI_RABBITMQ_HOST: rabbitmq
+    USI_RABBITMQ_PORT: "5672"
+    USI_RABBITMQ_VHOST: usi
+    USI_OBJECT_STORAGE_ENDPOINT: http://minio:9000
+    USI_OBJECT_STORAGE_REGION: us-east-1
+    USI_ATTACHMENTS_BUCKET: usi-attachments
+    USI_EXPORTS_BUCKET: usi-exports
+    USI_INTEGRATION_SECRETS_DIRECTORY: /run/usi-integrations/
+    SERVER_FORWARD_HEADERS_STRATEGY: framework
+    MANAGEMENT_SERVER_PORT: "8081"
+    USI_ATTACHMENTS_SCANNER_HOST: ${USI_SCANNER_HOST:?}
+    USI_ATTACHMENTS_SCANNER_PORT: ${USI_SCANNER_PORT:-3310}
+    USI_BOOTSTRAP_ADMIN_ENABLED: "false"
+    USI_TELEGRAM_INBOUND_WORKER_ENABLED: "true"
+  volumes:
+    - ${USI_STATE:?}/core:/run/usi-core:ro
+    - ${USI_STATE}/integrations:/run/usi-integrations:ro
+  extra_hosts: ["host.docker.internal:host-gateway"]
+  read_only: true
+  tmpfs: ["/tmp:size=256m,mode=1777"]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  pids_limit: 512
+  mem_limit: 1536m
+  stop_grace_period: 40s
+  networks: [ingress, data, egress]
+  healthcheck:
+    test: [CMD, curl, --fail, --silent, --output, /dev/null, http://127.0.0.1:8081/actuator/health]
+    interval: 5s
+    timeout: 5s
+    retries: 12
+    start_period: 150s
+  logging: *logging
+
+x-web: &web
+  restart: unless-stopped
+  environment: {USI_DEPLOYMENT_PROFILE: local}
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  pids_limit: 256
+  mem_limit: 384m
+  networks: [ingress]
+  healthcheck:
+    test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+    interval: 5s
+    timeout: 5s
+    retries: 20
+  logging: *logging
+
+services:
+  caddy:
+    image: ${USI_CADDY_IMAGE:?}
+    restart: unless-stopped
+    command: [caddy, run, --config, /etc/usi/Caddyfile, --adapter, caddyfile]
+    ports: ["${USI_BIND:-127.0.0.1}:${USI_PORT:?}:80"]
+    # A directory, so that a replaced file is visible inside the container.
+    volumes: ["${USI_STATE}/proxy:/etc/usi:ro"]
+    read_only: true
+    tmpfs: [/data, /config, /tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    pids_limit: 128
+    mem_limit: 256m
+    networks: [ingress, egress]
+    logging: *logging
+
+  api-blue: {<<: *api, image: "${USI_API_BLUE:?}"}
+  api-green: {<<: *api, image: "${USI_API_GREEN:?}"}
+  web-blue: {<<: *web, image: "${USI_WEB_BLUE:?}"}
+  web-green: {<<: *web, image: "${USI_WEB_GREEN:?}"}
+
+  postgres:
+    image: ${USI_POSTGRES_IMAGE:?}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: usi
+      POSTGRES_USER: usi
+      POSTGRES_PASSWORD_FILE: /run/db-password
+    group_add: ["10001"]
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - ${USI_STATE}/core/USI_DATABASE_PASSWORD:/run/db-password:ro
+    security_opt: ["no-new-privileges:true"]
+    shm_size: 128m
+    networks: [data]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -q -h 127.0.0.1 -U usi -d usi"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+    logging: *logging
+
+  rabbitmq:
+    image: ${USI_RABBITMQ_IMAGE:?}
+    hostname: rabbitmq
+    restart: unless-stopped
+    entrypoint: [/bin/bash, -ec]
+    command:
+      - |
+        export RABBITMQ_DEFAULT_USER=usi
+        IFS= read -r RABBITMQ_DEFAULT_PASS < /run/broker-password || [ -n "$$RABBITMQ_DEFAULT_PASS" ]
+        export RABBITMQ_DEFAULT_PASS
+        exec docker-entrypoint.sh rabbitmq-server
+    environment: {RABBITMQ_DEFAULT_VHOST: usi}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+      - ${USI_STATE}/core/USI_RABBITMQ_PASSWORD:/run/broker-password:ro
+    security_opt: ["no-new-privileges:true"]
+    networks: [data]
+    healthcheck:
+      test: [CMD-SHELL, rabbitmq-diagnostics -q check_running && rabbitmq-diagnostics -q check_port_connectivity]
+      interval: 10s
+      timeout: 10s
+      retries: 18
+    logging: *logging
+
+  minio:
+    image: ${USI_MINIO_IMAGE:?}
+    restart: unless-stopped
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        MINIO_ROOT_USER=$$(cat /run/access-key); MINIO_ROOT_PASSWORD=$$(cat /run/secret-key)
+        export MINIO_ROOT_USER MINIO_ROOT_PASSWORD
+        exec minio server /data
+    volumes:
+      - minio_data:/data
+      - ${USI_STATE}/core/USI_OBJECT_STORAGE_ACCESS_KEY:/run/access-key:ro
+      - ${USI_STATE}/core/USI_OBJECT_STORAGE_SECRET_KEY:/run/secret-key:ro
+    security_opt: ["no-new-privileges:true"]
+    networks: [data]
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, http://127.0.0.1:9000/minio/health/ready]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+    logging: *logging
+
+  minio-init:
+    image: ${USI_MC_IMAGE:?}
+    restart: "no"
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        mc alias set usi http://minio:9000 "$$(cat /run/access-key)" "$$(cat /run/secret-key)" >/dev/null
+        mc mb --ignore-existing usi/usi-attachments usi/usi-exports
+    volumes:
+      - ${USI_STATE}/core/USI_OBJECT_STORAGE_ACCESS_KEY:/run/access-key:ro
+      - ${USI_STATE}/core/USI_OBJECT_STORAGE_SECRET_KEY:/run/secret-key:ro
+    networks: [data]
+    logging: *logging
+
+volumes:
+  postgres_data:
+  rabbitmq_data:
+  minio_data:
+
+networks:
+  ingress: {internal: true}
+  data: {internal: true}
+  egress:

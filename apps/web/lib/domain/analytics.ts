@@ -40,10 +40,16 @@ export interface AnalyticsRecord {
   resolvedDate?: string
   createdDayIndex?: number
   createdHour?: number
+  /** The first Claim by an agent; an administrator's assignment is not one. */
   claimedAt?: string
+  claimedById?: string | null
+  claimedByName?: string | null
+  claimWorkingSeconds?: number | null
   firstResponseAt?: string
   firstResponseStartedAt?: string | null
   firstResponseStoppedAt?: string | null
+  /** Opening-hours time to the first reply; null when the Case has no recorded calendar or reply. */
+  firstResponseWorkingSeconds?: number | null
   resolutionWallSeconds?: number | null
   resolutionWorkingSeconds?: number | null
   resolvedAt?: string
@@ -53,6 +59,7 @@ export interface AnalyticsRecord {
   customerId: string
   customerName: string
   platform: Channel
+  channelId?: string
   sourceChannel: string
   status: AnalyticsStatusDimension
   statusLabel: string
@@ -129,6 +136,16 @@ export interface ClientPerformance {
   averageResolutionMinutes: number | null
 }
 
+/** Resolved Cases of the period by tag; `tag` is undefined for Cases without one. */
+export interface TagPerformance {
+  tag?: string
+  resolved: number
+  share: number
+  previousResolved?: number
+  slaPercentage: number | null
+  averageResolutionMinutes: number | null
+}
+
 export interface HeatmapPoint {
   dayIndex: number
   dayLabel: string
@@ -178,6 +195,7 @@ export interface AnalyticsResult {
   slaAttention: { overdueSupportResponses: number; dueCustomerFollowUps: number }
   backlogAgeDistribution: BacklogAgePoint[]
   clientPerformance: ClientPerformance[]
+  tagPerformance: TagPerformance[]
   heatmap: HeatmapPoint[]
   responseTimeSeries: ResponseTimePoint[]
   userPerformance: UserPerformance[]
@@ -200,6 +218,7 @@ export interface AnalyticsResult {
     customers: { id: string; name: string }[]
     channels: { value: string; label: string; platform: Channel }[]
     statuses: { value: AnalyticsStatusDimension; label: string }[]
+    tags: string[]
     firstResponseOutcomes: { value: FirstResponseOutcome; label: string }[]
   }
 }

@@ -20,8 +20,9 @@ class SlackInboundNormalizationConfiguration {
             InboundEventOutcomeStore outcomes,
             SlackNormalizer normalizer,
             ObjectProvider<InboundMessageCommandHandler> downstreamHandlers,
-            SlackInboundAttachmentService attachments,com.unifiedsupportinbox.messaging.OutboundMutationCallbacks mutations) {
+            SlackInboundAttachmentService attachments,com.unifiedsupportinbox.messaging.OutboundMutationCallbacks mutations,
+            SlackSendEcho sendEcho) {
         return new SlackFilteringInboundEventHandler(
-                channelPolicy, outcomes, normalizer, downstreamHandlers, attachments,mutations);
+                channelPolicy, outcomes, normalizer, downstreamHandlers, attachments,mutations,sendEcho);
     }
 }

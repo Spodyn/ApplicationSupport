@@ -7,6 +7,7 @@ import type {
   CaseListItem,
   CaseMessage,
   CaseResolutionCategory,
+  MessageReactionInput,
 } from "@usi/api-client/generated"
 import type { InboxActivity, InboxCase, InboxMessage } from "@/lib/domain/inbox"
 import type { Channel, SlaState } from "@/lib/domain/shared"
@@ -16,6 +17,7 @@ import {
   type InboxRepository,
 } from "@/lib/services/inbox"
 import { attachmentLimitError } from "@/lib/services/attachment-limits"
+import { fileViewer, supportsInlineImage } from "@/lib/files/file-preview"
 import { mapApiChannel } from "./channel-adapter"
 import { ApiHttpError, browserApiTransport } from "./http-transport"
 
@@ -161,13 +163,11 @@ export function mapCaseDetail(detail: CaseDetail): InboxCase {
     integration: {
       name: detail.integration.displayName,
       workspace: detail.integration.workspaceName ?? detail.integration.workspaceExternalId ?? undefined,
-      ...(detail.integration.workspaceExternalId === "tdlib-account" ? { telegramAccount: true } : {}),
+      ...(/^tdlib-account(:|$)/.test(detail.integration.workspaceExternalId ?? "") ? { telegramAccount: true } : {}),
       externalChannelId: detail.channel.externalChannelId,
     },
   }
 }
-
-const inlineImageTypes = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp"])
 
 export function mapCaseMessage(message: CaseMessage, caseId?: string): InboxMessage
 export function mapCaseMessage(caseId: string, message: CaseMessage): InboxMessage
@@ -179,10 +179,13 @@ export function mapCaseMessage(first: CaseMessage | string, second?: string | Ca
     kind: message.kind.toLowerCase() as InboxMessage["kind"],
     sender: message.authorName ?? undefined,
     body: message.body,
+    format: message.bodyFormat === "MARKDOWN" ? "markdown" : undefined,
     createdAt: message.providerCreatedAt ?? message.createdAt,
     addedAt: message.createdAt,
     recoverySource: message.recoverySource ?? undefined,
     replyable: message.replyable ?? false,
+    reactions: message.reactions?.length ? message.reactions : undefined,
+    canReact: message.canReact ?? false,
     mutation: message.mutation ? {
       isAuthor: message.mutation.isAuthor, canEdit: message.mutation.canEdit, canDelete: message.mutation.canDelete,
       revision: message.mutation.revision, editUnavailable: message.mutation.editUnavailable ?? undefined,
@@ -212,7 +215,8 @@ export function mapCaseMessage(first: CaseMessage | string, second?: string | Ca
         requiredSlackScope: item.requiredSlackScope ?? undefined,
         errorCode: item.errorCode ?? undefined,
         downloadUrl: url,
-        previewUrl: url && inlineImageTypes.has(item.detectedContentType ?? "") ? url + "/preview" : undefined,
+        previewUrl: url && supportsInlineImage(item.detectedContentType) ? url + "/preview" : undefined,
+        viewer: url ? fileViewer(item.detectedContentType, item.fileName) : undefined,
       }
     }),
   }
@@ -239,8 +243,15 @@ export function createApiInboxRepository(transport: ApiTransport): InboxReposito
   const repository: InboxRepository = {
     async mutateMessage(messageId, input) {
       const receipt = await client.mutateCaseMessage({ messageId, "Idempotency-Key": input.idempotencyKey,
-        body: { action: input.action === "edit" ? "EDIT" : "DELETE", body: input.body ?? null, expectedRevision: input.expectedRevision } })
+        body: { action: input.action === "edit" ? "EDIT" : "DELETE", body: input.body ?? null,
+          ...(input.bodyFormat ? { bodyFormat: input.bodyFormat === "markdown" ? "MARKDOWN" as const : "PLAIN_TEXT" as const } : {}), expectedRevision: input.expectedRevision } })
       return { operationId: receipt.operationId }
+    },
+    async getMentionTargets(caseId) {
+      return client.getCaseMentionTargets({ caseId })
+    },
+    async setReaction(messageId, emoji, active) {
+      await client.setCaseMessageReaction({ messageId, body: { emoji: emoji as MessageReactionInput["emoji"], active } })
     },
     async retryMessageMutation(messageId, operationId, idempotencyKey) {
       const receipt = await client.retryCaseMessageMutation({ messageId, operationId, "Idempotency-Key": idempotencyKey })

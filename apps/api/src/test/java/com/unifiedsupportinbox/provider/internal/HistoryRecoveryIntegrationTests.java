@@ -226,4 +226,342 @@ class HistoryRecoveryIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM messages", Integer.class)).isEqualTo(2);
         assertThat(store.view(integration).runs().getFirst().channels().getFirst().status()).isEqualTo("SUCCEEDED");
     }
+
+    UUID answeredCustomerCase(String root, Instant sent) {
+        var event = events.persistAuthenticated(provider, integration, "customer-root", "{}", "customer-root");
+        UUID caseId = messages.handle(new InboundMessageCommandHandler.Command(event.id(), integration, channel,
+                IntegrationProvider.valueOf(provider), "customer-root", "C-RECOVERY", root, root, "human", "question",
+                InboundMessageCommandHandler.Mutation.CREATE, sent, "customer-root")).caseId();
+        jdbc.update("UPDATE case_sla SET first_response_completed_at=CURRENT_TIMESTAMP,last_response_sender='SUPPORT'");
+        return caseId;
+    }
+
+    UUID supportAccountReply(UUID caseId, String root, String status, String externalId) {
+        UUID operator = jdbc.queryForObject("INSERT INTO users(email,display_name,role,active) VALUES ('operator@example.test','Operator','USER',TRUE) RETURNING id", UUID.class);
+        return jdbc.queryForObject("""
+                INSERT INTO messages (case_id,external_message_id,external_thread_key,kind,author_user_id,author_name,
+                    body,body_format,inbound,delivery_status,correlation_id,sender_mode)
+                VALUES (?,?,?,'SUPPORT',?,'Operator','our reply','PLAIN_TEXT',FALSE,?,'synthetic-reply','SUPPORT_ACCOUNT')
+                RETURNING id
+                """, UUID.class, caseId, externalId, root, operator, status);
+    }
+
+    void assertReplyStaysSingleWithoutNewSla(String externalId) {
+        assertThat(jdbc.queryForList("SELECT kind FROM messages WHERE external_message_id=?", String.class, externalId))
+                .containsExactly("SUPPORT");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM cases", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM case_sla", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM case_next_response_cycles", Integer.class)).isZero();
+    }
+
+    @ParameterizedTest @CsvSource({"SLACK", "TEAMS"})
+    void sentSupportReplyFoundByRestartedHistoryAfterResolutionStaysOneEntry(String provider) {
+        fixture(provider);
+        Instant sent = Instant.now().minusSeconds(7200);
+        String root = id(sent), replyId = id(sent.plusSeconds(60));
+        UUID caseId = answeredCustomerCase(root, sent);
+        supportAccountReply(caseId, root, "SENT", replyId);
+        jdbc.update("UPDATE cases SET status='RESOLVED',resolution_category='SOLVED',resolved_at=CURRENT_TIMESTAMP WHERE id=?", caseId);
+
+        store.start(integration, null, "automatic", Instant.now());
+        store.commit(store.claim().orElseThrow(), adapter(), new Page(List.of(), List.of(root), null));
+        store.claim().orElseThrow();
+        jdbc.update("UPDATE integration_resync_tasks SET lease_until=CURRENT_TIMESTAMP-INTERVAL '1 second' WHERE status='RUNNING'");
+        Task restarted = store.claim().orElseThrow();
+        store.commit(restarted, adapter(), new Page(List.of(payload(replyId, sent.plusSeconds(60), root)), List.of(), null));
+        processInbound();
+
+        assertReplyStaysSingleWithoutNewSla(replyId);
+    }
+
+    @Test
+    void slackWebhookBeforeSendResultMatchesClientMessageIdAndKeepsManualAccountMessage() {
+        fixture("SLACK");
+        Instant sent = Instant.now().minusSeconds(7200);
+        String root = id(sent), replyId = id(sent.plusSeconds(60)), manualId = id(sent.plusSeconds(120));
+        UUID caseId = answeredCustomerCase(root, sent);
+        UUID reply = supportAccountReply(caseId, root, "SENDING", null);
+        String echo = "{\"type\":\"message\",\"channel\":\"C-RECOVERY\",\"channel_type\":\"channel\",\"ts\":\"" + replyId
+                + "\",\"thread_ts\":\"" + root + "\",\"user\":\"U-SHARED\",\"text\":\"our reply\",\"client_msg_id\":\"" + reply + "\"}";
+        var webhook = events.persistAuthenticated("SLACK", integration, "early-echo",
+                "{\"type\":\"event_callback\",\"event_id\":\"early-echo\",\"event\":" + echo + "}", "early-echo");
+
+        ReflectionTestUtils.invokeMethod(context.getBean("slackInboundWorker"), "process", webhook.id());
+
+        assertThat(jdbc.queryForList("SELECT id FROM messages WHERE external_message_id=? AND kind='CUSTOMER'", UUID.class, replyId)).isEmpty();
+        // The HTTP send result arrives only now; history then returns the same provider message.
+        jdbc.update("UPDATE messages SET delivery_status='SENT',external_message_id=? WHERE id=?", replyId, reply);
+        store.start(integration, null, "automatic", Instant.now());
+        store.commit(store.claim().orElseThrow(), adapter(), new Page(List.of(), List.of(root), null));
+        store.commit(store.claim().orElseThrow(), adapter(), new Page(List.of(json.readTree(echo)), List.of(), "manual-page"));
+        processInbound();
+        assertReplyStaysSingleWithoutNewSla(replyId);
+
+        // Same account, but typed by hand: an unrelated client_msg_id must not be discarded by author.
+        var manual = json.readTree(echo.replace(replyId, manualId).replace(reply.toString(), UUID.randomUUID().toString()));
+        store.commit(store.claim().orElseThrow(), adapter(), new Page(List.of(manual), List.of(), null));
+        processInbound();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM messages WHERE external_message_id=?", Integer.class, manualId)).isEqualTo(1);
+    }
+
+    static final Duration WINDOW = Duration.ofHours(2);
+    static final Duration MAX_OVERLAP = Duration.ofHours(1);
+
+    static Instant hoursBefore(Instant now, int hours) {
+        return now.minus(Duration.ofHours(hours));
+    }
+
+    static Instant currentMicros() {
+        return Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+    }
+
+    void automaticFixture(String provider) {
+        fixture(provider);
+        store.save(integration, new HistoryRecoveryStore.Settings(true, true, 30, (int) WINDOW.toMinutes(), null, null));
+        monitoredSince(channel, hoursBefore(Instant.now(), 720));
+    }
+
+    void monitoredSince(UUID monitored, Instant since) {
+        jdbc.update("UPDATE channels SET monitoring_since=? WHERE id=?", since.atOffset(ZoneOffset.UTC), monitored);
+    }
+
+    void scheduleAutomaticRun(Instant at) {
+        jdbc.update("UPDATE integration_resync_settings SET next_run_at=?", at.minusSeconds(1).atOffset(ZoneOffset.UTC));
+        store.schedule(at);
+    }
+
+    void completeAutomaticRun(Instant at) {
+        scheduleAutomaticRun(at);
+        store.commit(store.claim().orElseThrow(), adapter(), new Page(List.of(), List.of(), null));
+    }
+
+    static void assertResumesFrom(Task task, Instant checkpoint) {
+        assertThat(task.from()).isBeforeOrEqualTo(checkpoint).isAfterOrEqualTo(checkpoint.minus(MAX_OVERLAP));
+    }
+
+    @ParameterizedTest @CsvSource({"SLACK", "TEAMS"})
+    void twelveHourOutageResumesEachChannelFromItsOwnCheckpoint(String provider) {
+        automaticFixture(provider);
+        Instant now = currentMicros(), checkpoint = hoursBefore(now, 12);
+        completeAutomaticRun(checkpoint);
+        UUID newChannel = jdbc.queryForObject("""
+                INSERT INTO channels(integration_id,external_channel_id,name,customer_id,grouping_strategy,active,metadata_json)
+                SELECT integration_id,'C-SECOND','second',customer_id,grouping_strategy,TRUE,metadata_json FROM channels WHERE id=?
+                RETURNING id
+                """, UUID.class, channel);
+        monitoredSince(newChannel, hoursBefore(now, 720));
+
+        scheduleAutomaticRun(now);
+        Map<UUID, Task> tasks = new HashMap<>();
+        for (int i = 0; i < 2; i++) {
+            Task task = store.claim().orElseThrow();
+            tasks.put(task.channelId(), task);
+        }
+
+        assertThat(tasks.get(newChannel).from()).isEqualTo(now.minus(WINDOW));
+        assertResumesFrom(tasks.get(channel), checkpoint);
+        assertThat(tasks.get(channel).until()).isEqualTo(now);
+    }
+
+    @ParameterizedTest @CsvSource({"SLACK", "TEAMS"})
+    void newReplyToOldThreadInsideOutageIsRecoveredOnceWithoutItsRoot(String provider) {
+        automaticFixture(provider);
+        Instant now = currentMicros(), rootSent = hoursBefore(now, 48), replySent = hoursBefore(now, 10);
+        String root = id(rootSent), reply = id(replySent);
+        UUID caseId = answeredCustomerCase(root, rootSent);
+        completeAutomaticRun(hoursBefore(now, 12));
+
+        scheduleAutomaticRun(now);
+        store.commit(store.claim().orElseThrow(), adapter(), new Page(List.of(), List.of(root), null));
+        Task replies = store.claim().orElseThrow();
+
+        assertThat(replies.includes(replySent)).as("reply sent during the outage is in range").isTrue();
+        assertThat(replies.includes(rootSent)).as("old root stays out of range").isFalse();
+        Page page = new Page(List.of(payload(reply, replySent, root)), List.of(), null);
+        store.commit(replies, adapter(), page);
+        store.commit(replies, adapter(), page);
+        processInbound();
+        processInbound();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM messages WHERE external_message_id=?", Integer.class, reply)).isEqualTo(1);
+        assertThat(jdbc.queryForList("SELECT DISTINCT case_id FROM messages", UUID.class)).containsExactly(caseId);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM case_next_response_cycles", Integer.class)).isEqualTo(1);
+    }
+
+    @ParameterizedTest @CsvSource({"SLACK", "TEAMS"})
+    void failedAutomaticAndManualScansDoNotAdvanceCheckpoint(String provider) {
+        automaticFixture(provider);
+        Instant now = currentMicros(), checkpoint = hoursBefore(now, 12);
+        completeAutomaticRun(checkpoint);
+        scheduleAutomaticRun(hoursBefore(now, 8));
+        store.commit(store.claim().orElseThrow(), adapter(), new Page(List.of(), List.of(), "second-page"));
+        store.fail(store.claim().orElseThrow(), provider + "_HISTORY_HTTP_403", null);
+        store.start(integration, hoursBefore(now, 7), "manual", hoursBefore(now, 6));
+        store.commit(store.claim().orElseThrow(), adapter(), new Page(List.of(), List.of(), null));
+
+        scheduleAutomaticRun(now);
+
+        assertResumesFrom(store.claim().orElseThrow(), checkpoint);
+    }
+
+    @ParameterizedTest @CsvSource({"SLACK", "TEAMS"})
+    void unprocessedRecoveredEventDoesNotAdvanceCheckpoint(String provider) {
+        automaticFixture(provider);
+        Instant now = currentMicros(), checkpoint = hoursBefore(now, 12), sent = hoursBefore(now, 9);
+        completeAutomaticRun(checkpoint);
+        scheduleAutomaticRun(hoursBefore(now, 8));
+        store.commit(store.claim().orElseThrow(), adapter(), new Page(List.of(payload(id(sent), sent, id(sent))), List.of(), null));
+
+        scheduleAutomaticRun(now);
+
+        assertResumesFrom(store.claim().orElseThrow(), checkpoint);
+    }
+
+    @ParameterizedTest @CsvSource({"SLACK", "TEAMS"})
+    void restartedRangeResumesThenBacklogStartsAtItsPersistedUntil(String provider) {
+        automaticFixture(provider);
+        Instant now = currentMicros(), interrupted = hoursBefore(now, 6);
+        completeAutomaticRun(hoursBefore(now, 12));
+        scheduleAutomaticRun(interrupted);
+        store.commit(store.claim().orElseThrow(), adapter(), new Page(List.of(), List.of(), "second-page"));
+        Task beforeRestart = store.claim().orElseThrow();
+        jdbc.update("UPDATE integration_resync_tasks SET lease_until=CURRENT_TIMESTAMP-INTERVAL '1 second' WHERE status='RUNNING'");
+
+        scheduleAutomaticRun(now);
+        Task resumed = store.claim().orElseThrow();
+        assertThat(resumed.runId()).isEqualTo(beforeRestart.runId());
+        assertThat(resumed.cursor()).isEqualTo("second-page");
+        assertThat(resumed.until()).isEqualTo(interrupted);
+        store.commit(resumed, adapter(), new Page(List.of(), List.of(), null));
+        scheduleAutomaticRun(now);
+
+        assertResumesFrom(store.claim().orElseThrow(), interrupted);
+    }
+
+    @ParameterizedTest @CsvSource({"SLACK", "TEAMS"})
+    void recentCheckpointKeepsTheWiderConfiguredWindow(String provider) {
+        automaticFixture(provider);
+        Instant now = currentMicros();
+        completeAutomaticRun(now.minusSeconds(600));
+
+        scheduleAutomaticRun(now);
+
+        assertThat(store.claim().orElseThrow().from()).isEqualTo(now.minus(WINDOW));
+    }
+
+    @ParameterizedTest @CsvSource({"SLACK", "TEAMS"})
+    void deliberatelyDisabledRecoveryIsNotBackfilledFromOldCheckpoint(String provider) {
+        automaticFixture(provider);
+        Instant now = currentMicros();
+        completeAutomaticRun(hoursBefore(now, 12));
+        store.save(integration, new HistoryRecoveryStore.Settings(false, false, 30, (int) WINDOW.toMinutes(), null, null));
+        store.save(integration, new HistoryRecoveryStore.Settings(true, true, 30, (int) WINDOW.toMinutes(), null, null));
+
+        scheduleAutomaticRun(now);
+
+        assertThat(store.claim().orElseThrow().from()).isAfterOrEqualTo(now.minus(WINDOW));
+    }
+
+    @ParameterizedTest @CsvSource({"SLACK", "TEAMS"})
+    void automaticRecoveryNeverReachesBeforeMonitoringStart(String provider) {
+        automaticFixture(provider);
+        Instant now = currentMicros(), monitoringStart = hoursBefore(now, 1);
+        completeAutomaticRun(hoursBefore(now, 12));
+        monitoredSince(channel, monitoringStart);
+
+        scheduleAutomaticRun(now);
+
+        assertThat(store.claim().orElseThrow().from()).isEqualTo(monitoringStart);
+    }
+
+    @Test
+    void automaticRecoveryResumesTwelveHourGapFromLastSuccessfulUntil() throws Exception {
+        for (String provider : List.of("SLACK", "TEAMS")) {
+            reset();
+            fixture(provider);
+            store.save(integration, new HistoryRecoveryStore.Settings(true, true, 30, 120, null, null));
+
+            Instant checkpoint = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS)
+                    .plus(Duration.ofDays(1));
+            Instant afterOutage = checkpoint.plus(Duration.ofHours(12));
+
+            var transactions = new org.springframework.transaction.support.TransactionTemplate(
+                    context.getBean(org.springframework.transaction.PlatformTransactionManager.class));
+
+            transactions.executeWithoutResult(status -> store.schedule(checkpoint));
+            Task initial = store.claim().orElseThrow();
+            assertThat(initial.from()).isEqualTo(checkpoint.minus(Duration.ofHours(2)));
+            store.commit(initial, adapter(), new Page(List.of(), List.of(), null));
+
+            store.start(integration, null, "manual", checkpoint.plus(Duration.ofHours(11)));
+            store.commit(store.claim().orElseThrow(), adapter(), new Page(List.of(), List.of(), null));
+
+            var restarted = new HistoryRecoveryStore(jdbc, json);
+            transactions.executeWithoutResult(status -> restarted.schedule(afterOutage));
+
+            Task roots = store.claim().orElseThrow();
+            assertThat(roots.source()).isEqualTo("automatic");
+            assertThat(roots.from()).isBefore(checkpoint)
+                    .isAfter(checkpoint.minus(Duration.ofHours(2)));
+
+            Instant sent = checkpoint.plus(Duration.ofHours(1));
+            String root = id(checkpoint.minus(Duration.ofHours(6)));
+            String reply = id(sent);
+
+            store.commit(roots, adapter(), new Page(List.of(), List.of(root), "second-page"));
+            Task interrupted = store.claim().orElseThrow();
+            jdbc.update("UPDATE integration_resync_tasks SET lease_until=CURRENT_TIMESTAMP-INTERVAL '1 second'");
+
+            Task resumed = store.claim().orElseThrow();
+            assertThat(resumed.cursor()).isEqualTo("second-page");
+            assertThat(resumed.from()).isEqualTo(roots.from());
+            assertThat(resumed.lease()).isNotEqualTo(interrupted.lease());
+
+            Page lastPage = new Page(List.of(), List.of(), null);
+            store.commit(interrupted, adapter(), lastPage);
+            store.commit(resumed, adapter(), lastPage);
+
+            Task replies = store.claim().orElseThrow();
+            Page replyPage = new Page(List.of(payload(reply, sent, root)), List.of(), null);
+            store.commit(replies, adapter(), replyPage);
+            store.commit(replies, adapter(), replyPage);
+
+            var event = events.persistAuthenticated(provider, integration, "outage-webhook", "{}", "webhook");
+            var webhook = new InboundMessageCommandHandler.Command(
+                    event.id(), integration, channel, IntegrationProvider.valueOf(provider),
+                    "outage-webhook", "C-RECOVERY", reply, root, "human", "recovered",
+                    InboundMessageCommandHandler.Mutation.CREATE, sent, "webhook");
+
+            var start = new CountDownLatch(1);
+            try (var executor = Executors.newFixedThreadPool(2)) {
+                var history = executor.submit(() -> {
+                    start.await();
+                    processInbound();
+                    return null;
+                });
+                var live = executor.submit(() -> {
+                    start.await();
+                    return messages.handle(webhook);
+                });
+                start.countDown();
+                history.get();
+                assertThat(live.get().caseId())
+                        .isEqualTo(jdbc.queryForObject("SELECT case_id FROM messages", UUID.class));
+            }
+
+            for (String table : List.of("messages", "cases", "case_sla")) {
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM " + table, Integer.class))
+                        .isEqualTo(1);
+            }
+
+            assertThat(store.view(integration).runs().getFirst().channels().getFirst().status())
+                    .isEqualTo("SUCCEEDED");
+
+            transactions.executeWithoutResult(status ->
+                    restarted.schedule(afterOutage.plus(Duration.ofHours(12))));
+
+            assertThat(store.claim().orElseThrow().from())
+                    .isBefore(afterOutage)
+                    .isAfter(afterOutage.minus(Duration.ofHours(2)));
+        }
+    }
 }

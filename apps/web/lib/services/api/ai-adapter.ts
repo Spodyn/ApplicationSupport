@@ -14,6 +14,7 @@ export function mapAiStatus(view: ApiAiSettingsServiceStatus): AiStatus {
     translationLimitReached: view.translationLimitReached,
     targetLanguage: view.targetLanguage ?? "pl",
     topics: view.topics ?? [],
+    caseTagsAvailable: view.caseTagsAvailable ?? false,
   }
 }
 
@@ -30,6 +31,7 @@ export function mapAiAdminSettings(view: ApiAiSettingsServiceAdminView): AiAdmin
     translationConfigured: view.translationConfigured,
     translationUsedThisMonth: view.translationUsedThisMonth,
     translationWarning: view.translationWarning,
+    tagOnClose: view.tagOnClose ?? false,
   }
 }
 

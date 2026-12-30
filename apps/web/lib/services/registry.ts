@@ -14,6 +14,9 @@ import { apiRoutingRepository } from "./api/routing-adapter"
 import { apiPushRepository } from "./api/push-adapter"
 import { apiAiRepository } from "./api/ai-adapter"
 import { apiMessagingChannelRepository } from "./api/messaging-channels-adapter"
+import { apiSenderModeRepository } from "./api/sender-mode-adapter"
+import { apiPlatformRepository } from "./api/platform-adapter"
+import { apiTwoFactorRepository } from "./api/two-factor-adapter"
 
 /**
  * Jedyny punkt wiążący interfejsy usług z implementacją danych.
@@ -37,4 +40,7 @@ export const serviceRegistry = {
   push: apiPushRepository,
   ai: apiAiRepository,
   messagingChannels: apiMessagingChannelRepository,
+  senderModes: apiSenderModeRepository,
+  platform: apiPlatformRepository,
+  twoFactor: apiTwoFactorRepository,
 }

@@ -41,11 +41,11 @@ class SlackOutboundAttachmentServiceTests {
         when(metadata.findByMessageId(command.messageId())).thenReturn(List.of(attachment));
         when(security.requireClean(attachment.id())).thenReturn(attachment);
         when(objects.open(attachment.storageKey())).thenReturn(new ByteArrayInputStream(new byte[] {1, 2, 3}));
-        when(gateway.upload(any(), isNull(), any())).thenReturn(new ProviderAttachmentGateway.UploadedAttachment("F123", null));
+        when(gateway.upload(any(), isNull(), any(), isNull())).thenReturn(new ProviderAttachmentGateway.UploadedAttachment("F123", null));
 
-        service.uploadAll(command);
+        service.uploadAll(command, null);
 
-        verify(gateway).upload(any(), isNull(), any());
+        verify(gateway).upload(any(), isNull(), any(), isNull());
         verify(metadata).recordProviderFileId(attachment.id(), "F123");
     }
 
@@ -62,9 +62,9 @@ class SlackOutboundAttachmentServiceTests {
         AttachmentMetadata attachment = attachment(command.messageId(), "F-already-sent");
         when(metadata.findByMessageId(command.messageId())).thenReturn(List.of(attachment));
 
-        service.uploadAll(command);
+        service.uploadAll(command, null);
 
-        verify(gateway, never()).upload(any(), isNull(), any());
+        verify(gateway, never()).upload(any(), isNull(), any(), isNull());
         verify(security, never()).requireClean(any());
     }
 

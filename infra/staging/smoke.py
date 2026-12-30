@@ -51,6 +51,8 @@ def check(origin: str, email: str | None = None, password_file: Path | None = No
         if asset is None or not request(asset):
             raise AssertionError("Standalone static application assets are missing")
     request("/actuator/health", expected=404)
+    request("/api/v1/platform-agent/work", expected=404)
+    request("/api/v1/provisioning/state", expected=404)
     request("/api/v1/auth/me", expected=401)
     request("/api/v1/cases", expected=401)
     request("/api/v1/statistics/records", expected=401)
@@ -107,7 +109,7 @@ def check(origin: str, email: str | None = None, password_file: Path | None = No
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--origin", default="https://application-support.duckdns.org")
+    parser.add_argument("--origin", required=True)
     parser.add_argument("--email")
     parser.add_argument("--password-file", type=Path)
     parser.add_argument("--public-only", action="store_true")

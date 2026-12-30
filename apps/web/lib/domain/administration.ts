@@ -1,3 +1,4 @@
+import type { TwoFactorPolicy } from "./two-factor"
 import type { Channel, UserPresence } from "./shared"
 
 export const administrationRoles = ["USER", "ADMIN"] as const
@@ -105,6 +106,7 @@ export interface TelegramAccountState {
   discoveredAt: string | null
   authorizing?: boolean
   authorizationIssue?: string | null
+  accountName?: string | null
   codeDelivery?: string | null
   resendInSeconds?: number | null
 }
@@ -133,6 +135,9 @@ export interface ManagedIntegration {
   lastErrorCode?: string
   health: IntegrationHealth
 }
+
+/** One Telegram account per connection; the first one keeps the original identifier. */
+export const isTelegramAccount = (integration: Pick<ManagedIntegration, "workspaceId">) => /^tdlib-account(:|$)/.test(integration.workspaceId)
 
 export type ChannelGroupingStrategy =
   | "SLACK_ROOT_THREAD"
@@ -171,6 +176,8 @@ export interface ManagedCustomer {
 }
 
 export interface IntegrationConfigurationInput {
+  /** Own Microsoft application of this Teams connection; the secret never returns. */
+  application?: { clientId: string; tenantId: string; clientSecret: string }
   team?: string
   defaultCustomerId?: string
   automaticDiscovery?: boolean
@@ -219,15 +226,17 @@ export interface RolePermissions {
 
 export interface AdministrationSettings {
   general: GeneralSettings
-  sla: SlaSettings
-  schedule: WorkScheduleSettings
-  outOfOffice: OutOfOfficeSettings
+  /** Absent when the account may not manage this section. */
+  sla?: SlaSettings
+  schedule?: WorkScheduleSettings
+  outOfOffice?: OutOfOfficeSettings
   integrations: ManagedIntegration[]
   customers: ManagedCustomer[]
   channels: ManagedChannel[]
   notifications: NotificationDestination[]
   notificationDeliveries?: NotificationDelivery[]
   rolePermissions: RolePermissions[]
+  twoFactorPolicy: TwoFactorPolicy
 }
 
 export const administrationPermissionLabels: Record<AdministrationPermission, string> = {

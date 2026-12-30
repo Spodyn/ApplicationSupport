@@ -1,7 +1,7 @@
 # ApplicationSupport - Repository Instructions for Codex
 
 ## Mission
-This repository contains Unified Support Inbox (USI). Preserve the accepted frontend visual language and UX while implementing the frozen v1 product contract and production architecture through small, reviewable Jira-scoped changes.
+This repository contains HDInbox (formerly Unified Support Inbox, USI). Preserve the accepted frontend visual language and UX while implementing the frozen v1 product contract and production architecture through small, reviewable Jira-scoped changes.
 
 The product/architecture decision pre-flight for E00-E25 is complete. Do not reopen already frozen decisions merely because an older mock, document, ticket description or historical Jira comment says something different.
 

@@ -55,8 +55,11 @@ class IntegrationService implements ProviderIntegrationProvisioning {
     @Transactional
     public IntegrationView updateIntegration(Authentication actor, UUID integrationId, IntegrationProvider provider,
             String displayName, String workspaceExternalId, String workspaceName, String secretRef) {
-        return update(actor, integrationId,
+        boolean enabled = integrations.findById(integrationId).map(current -> current.status() == IntegrationStatus.ENABLED).orElse(false);
+        IntegrationView updated = update(actor, integrationId,
                 new IntegrationConfigurationInput(provider, displayName, workspaceExternalId, workspaceName, secretRef));
+        // The channel form has already checked its credentials; saving a name or a customer must not stop receiving.
+        return enabled ? setStatus(actor, integrationId, IntegrationStatus.ENABLED) : updated;
     }
 
     @Override
@@ -77,6 +80,12 @@ class IntegrationService implements ProviderIntegrationProvisioning {
         return integrations.findById(integrationId)
                 .map(IntegrationRecord::toView)
                 .orElseThrow(() -> ApiProblemException.notFound("Integration was not found."));
+    }
+
+    static IntegrationProvider senderModeProvider(String value) {
+        if ("SLACK".equals(value)) return IntegrationProvider.SLACK;
+        if ("TEAMS".equals(value)) return IntegrationProvider.TEAMS;
+        throw ApiProblemException.validationFailed("Sender mode is available only for SLACK and TEAMS.");
     }
 
     @Transactional
@@ -138,6 +147,10 @@ class IntegrationService implements ProviderIntegrationProvisioning {
         if (status == IntegrationStatus.ENABLED && current.secretRef() == null) {
             throw ApiProblemException.validationFailed("Integration credentials must be configured before enabling it.");
         }
+        if (status == IntegrationStatus.ENABLED && current.provider() == IntegrationProvider.TEAMS
+                && integrations.teamConnectedElsewhere(integrationId)) {
+            throw ApiProblemException.conflict("Another connection already receives this team.");
+        }
         IntegrationRecord updated;
         try {
             updated = integrations.updateStatus(integrationId, status);
@@ -174,7 +187,7 @@ class IntegrationService implements ProviderIntegrationProvisioning {
         return new IntegrationConnectionTestView(updated.toView(), result.outcome(), errorCode);
     }
 
-    private static void requireManageIntegrations(Authentication actor) {
+    static void requireManageIntegrations(Authentication actor) {
         if (!hasAuthority(actor, "ROLE_ADMIN") || !hasAuthority(actor, MANAGE_INTEGRATIONS)) throw ApiProblemException.accessDenied();
     }
 

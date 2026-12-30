@@ -4,10 +4,13 @@ import { useRef, useState, type MouseEvent, type ReactNode } from "react"
 import { ContextMenu } from "@base-ui/react/context-menu"
 import { Check, Copy, MoreHorizontal, Pencil, Reply, Trash2 } from "lucide-react"
 import type { InboxMessage } from "@/lib/domain/inbox"
+import { hasRichFormatting, richWords } from "@/lib/domain/rich-text"
 import { useInboxMessageMutations } from "@/lib/services/queries"
 import { useT } from "@/lib/i18n/provider"
 import { userError } from "@/lib/i18n/errors"
 import { Button } from "@/components/ui/button"
+import { RichToolbar, useRichTool } from "./rich-toolbar"
+import { ReactionPicker } from "./message-reactions"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 
@@ -27,6 +30,10 @@ export function MessageMutationControls({ message, caseId, children, footer, onR
   const submission = useRef<{ key: string; body?: string; action: "edit" | "delete" } | null>(null)
   const locked = useRef(false)
   const replying = useRef(false)
+  const editing = useRef(false)
+  const editField = useRef<HTMLTextAreaElement>(null)
+  const setBody = (body: string) => { setEditor((current) => current ? { ...current, body } : current); submission.current = null }
+  const richTool = useRichTool(() => editField.current, setBody)
   const view = message.mutation
   const active = Boolean(view?.state && ["queued", "running", "retry", "uncertain"].includes(view.state))
   const pending = actions.mutate.isPending || actions.retry.isPending
@@ -36,6 +43,9 @@ export function MessageMutationControls({ message, caseId, children, footer, onR
   const reason = (code?: string) => {
     switch (code) {
       case "MULTIPLE_PROVIDER_RESOURCES": return t("Wiadomość zawiera osobne zasoby dostawcy. Pełne usunięcie jest niedostępne.")
+      case "IMAGE_REPLY_NOT_EDITABLE": return t("Odpowiedzi ze zdjęciem nie można edytować. Możesz ją usunąć.")
+      case "SENDER_ACCOUNT_EDIT_UNSUPPORTED": return t("Wiadomości wspólnego konta Teams nie można edytować. Możesz ją usunąć i wysłać nową.")
+      case "SENDER_ACCOUNT_DELETE_NOT_AUTHORIZED": return t("Wspólne konto Teams nie ma zgody na usuwanie. Administrator musi połączyć je ponownie w ustawieniach.")
       case "NO_TEXT_RESOURCE": return t("Ta wiadomość nie ma edytowalnego zasobu tekstowego.")
       case "PROVIDER_TARGET_UNAVAILABLE": return t("Dostawca nie udostępnił bezpiecznego identyfikatora tej wiadomości.")
       case "PROVIDER_UNSUPPORTED": return t("Ta platforma nie obsługuje zmiany wiadomości.")
@@ -62,7 +72,7 @@ export function MessageMutationControls({ message, caseId, children, footer, onR
     setError(null)
     try {
       const result = await actions.mutate.mutateAsync({ messageId: message.id, input: {
-        action, body, expectedRevision: action === "edit" ? editor!.revision : view.revision, idempotencyKey: submission.current.key,
+        action, body, bodyFormat: body === undefined ? undefined : message.format === "markdown" || hasRichFormatting(body) ? "markdown" : "plain", expectedRevision: action === "edit" ? editor!.revision : view.revision, idempotencyKey: submission.current.key,
       } })
       if (action === "edit") setEditor((current) => current ? { ...current, operation: result.operationId } : current)
       setConfirmDelete(false)
@@ -71,10 +81,16 @@ export function MessageMutationControls({ message, caseId, children, footer, onR
     finally { locked.current = false }
   }
   const copy = async () => {
-    try { await navigator.clipboard.writeText(message.body); setCopied(true); setError(null) }
+    try { await navigator.clipboard.writeText(message.format === "markdown" ? richWords(message.body) : message.body); setCopied(true); setError(null) }
     catch { setError(new Error(t("Nie udało się skopiować tekstu. Zaznacz go i skopiuj ręcznie."))) }
   }
   const restoreFocus = () => {
+    if (editing.current) {
+      editing.current = false
+      // The menu closes before the editor is mounted, so focus it in the next frame.
+      requestAnimationFrame(() => editField.current?.focus())
+      return false
+    }
     if (!replying.current) return true
     replying.current = false
     onReply?.()
@@ -83,7 +99,8 @@ export function MessageMutationControls({ message, caseId, children, footer, onR
   // Only working actions are offered; a restricted provider operation is explained instead.
   const own = Boolean(view?.isAuthor) && !message.deleted
   const explain = own && !active && Boolean(view && (!view.canEdit || !view.canDelete))
-  const hasActions = Boolean(onReply || message.body || explain || (own && (view?.canEdit || view?.canDelete)))
+  const canReact = Boolean(message.canReact) && !message.deleted
+  const hasActions = Boolean(canReact || onReply || message.body || explain || (own && (view?.canEdit || view?.canDelete)))
   /** Links, images and editors keep the browser's own context menu. */
   const keepBrowserMenu = (event: MouseEvent) => {
     if (event.target instanceof Element && event.target.closest("a, img, textarea, input")) event.stopPropagation()
@@ -92,6 +109,7 @@ export function MessageMutationControls({ message, caseId, children, footer, onR
     {onReply && <Item onClick={() => { replying.current = true }}><Reply />{t("Odpowiedz na wiadomość")}</Item>}
     {message.body && <Item onClick={() => void copy()}><Copy />{t("Kopiuj tekst")}</Item>}
     {own && view?.canEdit && <Item disabled={pending} onClick={() => {
+      editing.current = true
       setEditor({ body: message.body, revision: view.revision }); setError(null); submission.current = null
     }}><Pencil />{t("Edytuj wiadomość")}</Item>}
     {own && view?.canDelete && <Item disabled={pending} onClick={() => {
@@ -118,6 +136,7 @@ export function MessageMutationControls({ message, caseId, children, footer, onR
         <div className="contents" onContextMenu={keepBrowserMenu}>
         {children}
     {hasActions && <div className="usi-mact">
+      {canReact && <ReactionPicker message={message} caseId={caseId} />}
       {message.body && <button type="button" onClick={() => void copy()} aria-label={t("Skopiuj tekst wiadomości")} title={t("Kopiuj tekst")}>
         {copied ? <Check aria-hidden="true" className="size-3.5" /> : <Copy aria-hidden="true" className="size-3.5" />}
       </button>}
@@ -129,8 +148,9 @@ export function MessageMutationControls({ message, caseId, children, footer, onR
       </DropdownMenu>
     </div>}
     {editor && !message.deleted && <div className="mt-2 space-y-2 rounded-md border border-softbd p-2" data-message-editor>
-      <textarea aria-label={t("Nowa treść wiadomości")} value={editor.body} maxLength={40000} disabled={active || pending}
-        onChange={(event) => { setEditor({ ...editor, body: event.target.value }); submission.current = null }}
+      <RichToolbar onTool={richTool.apply} disabled={active || pending} />
+      <textarea ref={editField} aria-label={t("Nowa treść wiadomości")} value={editor.body} maxLength={40000} disabled={active || pending}
+        onKeyDown={(event) => { richTool.onKey(event) }} onChange={(event) => setBody(event.target.value)}
         className="usi-textarea min-h-24 min-w-[min(28rem,60vw)] resize-y" />
       <div className="flex gap-2">
         <Button size="sm" disabled={!editor.body.trim() || active || pending || !view?.canEdit} onClick={() => void send("edit")}>{t("Zapisz zmiany")}</Button>

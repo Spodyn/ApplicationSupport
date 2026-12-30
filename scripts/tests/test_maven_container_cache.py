@@ -68,19 +68,15 @@ class MavenContainerCacheContractTests(unittest.TestCase):
             self.assertFalse((root / "context").exists())
             self.assertEqual(artifact.read_text(), "synthetic link target")
 
-    def test_ci_and_deployment_warm_before_offline_container_build_without_new_credentials(self):
-        for name in [".github/workflows/ci.yml", ".github/workflows/deploy-staging.yml"]:
+    def test_ci_warms_before_offline_container_build_without_new_credentials(self):
+        for name in [".github/workflows/ci.yml"]:
             workflow = (ROOT / name).read_text(encoding="utf-8")
             self.assertIn("Restore trusted Maven dependency cache", workflow)
             self.assertIn("Warm exact container packaging dependencies", workflow)
             self.assertIn("prepare_maven_context.py", workflow)
             self.assertLess(workflow.index("Warm exact container packaging dependencies"), workflow.index("Prepare dependency-only Docker context"))
-        script = (ROOT / "infra/staging/build-images.sh").read_text()
-        self.assertIn("USI_MAVEN_OFFLINE=true", script)
         ci = (ROOT / ".github/workflows/ci.yml").read_text()
         self.assertIn('--build-context "maven-cache=$RUNNER_TEMP/usi-maven-context" --build-arg USI_MAVEN_OFFLINE=true', ci)
-        deploy = (ROOT / ".github/workflows/deploy-staging.yml").read_text()
-        self.assertIn("USI_MAVEN_BUILD_CONTEXT: ${{ runner.temp }}/usi-maven-context", deploy)
         runtime = (ROOT / "apps/api/Dockerfile").read_text().split("FROM eclipse-temurin:25-jre", 1)[1]
         self.assertNotIn("maven-cache", runtime)
         self.assertNotIn(".m2", runtime)

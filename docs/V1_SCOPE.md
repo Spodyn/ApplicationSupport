@@ -6,7 +6,7 @@
 
 | Obszar | GA / v1 | Poza v1 |
 |---|---|---|
-| Kanały wsparcia | Slack, Microsoft Teams, Telegram, e-mail (DEC-EMAIL-CHANNEL-001), WhatsApp (DEC-WHATSAPP-CHANNEL-001), Discord (DEC-DISCORD-CHANNEL-001) | — |
+| Kanały wsparcia | Slack, Microsoft Teams, Telegram, e-mail (DEC-EMAIL-CHANNEL-001), WhatsApp (DEC-WHATSAPP-CHANNEL-001), Discord (DEC-DISCORD-CHANNEL-001), prywatne konto Teams do testów lokalnych (DEC-TEAMS-PERSONAL-001) | — |
 | AI | Opcjonalne, domyślnie wyłączone: podsumowanie, sugestia odpowiedzi, temat i „Pilne”, tłumaczenie na kliknięcie (DEC-AI-GEMINI-001, DEC-TRANSLATION-001) | Inne funkcje AI |
 | Tenancy | Jeden klient = osobny deployment/DB/storage/secrets/config | Runtime multi-tenant i cross-tenant API |
 

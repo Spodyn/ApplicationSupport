@@ -77,6 +77,7 @@ import {
   useAdministrationUsers,
   useCurrentAdministrationUser,
   useCurrentUser,
+  useTwoFactorActions,
 } from "@/lib/services/queries"
 
 const roleLabels: Record<AdministrationRole, string> = {
@@ -102,6 +103,8 @@ export default function UsersRoute() {
   const [editedUser, setEditedUser] = useState<AdministrationUser | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [deactivatedUser, setDeactivatedUser] = useState<AdministrationUser | null>(null)
+  const [twoFactorUser, setTwoFactorUser] = useState<AdministrationUser | null>(null)
+  const twoFactor = useTwoFactorActions()
   const [deletedUser, setDeletedUser] = useState<AdministrationUser | null>(null)
   const [credentialResult, setCredentialResult] = useState<{
     kind: "invitation" | "reset"
@@ -262,6 +265,11 @@ export default function UsersRoute() {
                 onClick={() => void issueCredential(user, "reset")}
               >
                 <KeyRound /> {t("Resetuj hasło")} </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={!canManageUsers}
+                onClick={() => setTwoFactorUser(user)}
+              >
+                <ShieldCheck /> {t("Wyłącz drugi krok logowania")} </DropdownMenuItem>
               <DropdownMenuSeparator />
               {user.active ? <DropdownMenuItem
                 disabled={!canManageUsers}
@@ -305,6 +313,17 @@ export default function UsersRoute() {
       setDeactivatedUser(null)
     } catch (error) {
       notify.error(t("Nie udało się dezaktywować użytkownika"), getErrorMessage(error))
+    }
+  }
+
+  const resetTwoFactor = async () => {
+    if (!twoFactorUser) return
+    try {
+      await twoFactor.reset.mutateAsync(twoFactorUser.id)
+      notify.success(t("Logowanie dwuetapowe jest wyłączone."), twoFactorUser.fullName)
+      setTwoFactorUser(null)
+    } catch (error) {
+      notify.error(t("Nie udało się wyłączyć drugiego kroku logowania"), getErrorMessage(error))
     }
   }
 
@@ -428,6 +447,16 @@ export default function UsersRoute() {
         confirmLabel={t("Dezaktywuj")}
         destructive
         onConfirm={() => void deactivate()}
+      />
+
+      <ConfirmDialog
+        open={Boolean(twoFactorUser)}
+        onOpenChange={(open) => !open && setTwoFactorUser(null)}
+        title={t("Wyłączyć drugi krok logowania?")}
+        description={twoFactorUser ? t("Użyj tego, gdy {{value0}} nie ma już telefonu. Do zalogowania wystarczy wtedy samo hasło, a jeśli drugi krok jest obowiązkowy, ustawi go od nowa.", { value0: twoFactorUser.fullName }) : undefined}
+        confirmLabel={t("Wyłącz")}
+        destructive
+        onConfirm={() => void resetTwoFactor()}
       />
 
       <ConfirmDialog

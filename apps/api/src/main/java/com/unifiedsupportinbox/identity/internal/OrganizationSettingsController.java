@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 class OrganizationSettingsController {
 
     private static final UUID SETTINGS_AUDIT_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
+    private static final java.util.Set<String> TWO_FACTOR_POLICIES = java.util.Set.of("OFF", "ADMINS", "EVERYONE");
     private final JdbcTemplate jdbc;
     private final PermissionService permissions;
     private final AuditEventStore audit;
@@ -89,16 +90,33 @@ class OrganizationSettingsController {
         return read();
     }
 
+    /** DEC-MANDATORY-TWO-FACTOR-001: takes effect the next time each person signs in. */
+    @PutMapping("/two-factor-policy")
+    @Transactional
+    SettingsView saveTwoFactorPolicy(@RequestBody TwoFactorPolicyInput input, Authentication authentication) {
+        UsiSessionPrincipal actor = administrator(authentication);
+        permissions.requirePermission(actor, PermissionCatalog.MANAGE_USERS);
+        if (input == null || input.policy() == null || !TWO_FACTOR_POLICIES.contains(input.policy())) {
+            throw ApiProblemException.validationFailed("The two-factor policy is invalid.");
+        }
+        jdbc.update("UPDATE organization_settings SET two_factor_policy = ?, updated_by = ?, updated_at = now() WHERE singleton = TRUE",
+                input.policy(), actor.userId());
+        audit.append(AuditActorType.ADMIN, actor.userId(), "TWO_FACTOR_POLICY_UPDATED", "SETTINGS", SETTINGS_AUDIT_ID, null,
+                Map.of("policy", input.policy()));
+        return read();
+    }
+
     private SettingsView read() {
         return jdbc.queryForObject("""
                 SELECT organization_name, interface_language, compact_mode, admin_default_permissions,
-                       sla_warning_before_minutes, sla_business_hours_only
+                       sla_warning_before_minutes, sla_business_hours_only, two_factor_policy
                 FROM organization_settings WHERE singleton = TRUE
                 """, (rs, row) -> new SettingsView(
                 new GeneralView(rs.getString("organization_name"), rs.getString("interface_language"), rs.getBoolean("compact_mode")),
                 List.of(new RolePermissionsView("USER", List.of()),
                         new RolePermissionsView("ADMIN", List.of((String[]) rs.getArray("admin_default_permissions").getArray()))),
-                rs.getInt("sla_warning_before_minutes"), rs.getBoolean("sla_business_hours_only")));
+                rs.getInt("sla_warning_before_minutes"), rs.getBoolean("sla_business_hours_only"),
+                rs.getString("two_factor_policy")));
     }
 
     private UsiSessionPrincipal administrator(Authentication authentication) {
@@ -119,5 +137,6 @@ class OrganizationSettingsController {
     record GeneralView(String organizationName, String interfaceLanguage, boolean compactMode) { }
     record RolePermissionsView(String role, List<String> permissions) { }
     record SettingsView(GeneralView general, List<RolePermissionsView> rolePermissions,
-                        int warningBeforeDeadlineMinutes, boolean businessHoursOnly) { }
+                        int warningBeforeDeadlineMinutes, boolean businessHoursOnly, String twoFactorPolicy) { }
+    record TwoFactorPolicyInput(String policy) { }
 }

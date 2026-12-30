@@ -45,7 +45,7 @@ class PostgresFlywayLifecycleIntegrationTests {
             statement.executeUpdate("INSERT INTO integrations(provider,display_name,status,health) VALUES ('SLACK','Existing integration','ENABLED','HEALTHY')");
         }
         Flyway current=Flyway.configure().dataSource(POSTGRES.getJdbcUrl(),POSTGRES.getUsername(),POSTGRES.getPassword()).load();
-        assertThat(current.migrate().migrationsExecuted).isEqualTo(23);current.validate();
+        assertThat(current.migrate().migrationsExecuted).isEqualTo(36);current.validate();
         assertThat(current.info().pending()).isEmpty();
         assertThat(queryInt("SELECT count(*) FROM integrations")).isEqualTo(1);
         assertThat(queryInt("SELECT count(*) FROM integration_resync_settings WHERE enabled OR automatic")).isZero();
@@ -64,7 +64,7 @@ class PostgresFlywayLifecycleIntegrationTests {
         }
         String before=queryString("SELECT jsonb_agg(to_jsonb(c) ORDER BY id)::text FROM cases c");
         var current=Flyway.configure().dataSource(POSTGRES.getJdbcUrl(),POSTGRES.getUsername(),POSTGRES.getPassword()).load();
-        assertThat(current.migrate().migrationsExecuted).isEqualTo(17);current.validate();
+        assertThat(current.migrate().migrationsExecuted).isEqualTo(30);current.validate();
         assertThat(queryString("SELECT jsonb_agg(to_jsonb(c)-'teams_conversation_mode' ORDER BY id)::text FROM cases c")).isEqualTo(before);
         assertThat(queryInt("SELECT count(*) FROM cases WHERE teams_conversation_mode IS NULL")).isEqualTo(2);
         assertThat(queryInt("SELECT count(*) FROM integrations WHERE config_json ? 'teamsConversationMode'")).isZero();
@@ -81,11 +81,32 @@ class PostgresFlywayLifecycleIntegrationTests {
             statement.executeUpdate("INSERT INTO channels(integration_id,external_channel_id,name,customer_id,ignored,active,grouping_strategy,metadata_json) SELECT i.id,'legacy','Legacy',c.id,TRUE,TRUE,'TEAMS_ROOT_REPLIES','{\"teamsTeamId\":\"11111111-1111-4111-8111-111111111111\"}'::jsonb FROM integrations i CROSS JOIN customers c WHERE i.provider='TEAMS'");
         }
         var current=Flyway.configure().dataSource(POSTGRES.getJdbcUrl(),POSTGRES.getUsername(),POSTGRES.getPassword()).load();
-        assertThat(current.migrate().migrationsExecuted).isEqualTo(22);current.validate();
+        assertThat(current.migrate().migrationsExecuted).isEqualTo(35);current.validate();
         assertThat(queryString("SELECT secret_ref FROM integrations WHERE provider='TEAMS'")).isEqualTo("legacy/retained");
         assertThat(queryInt("SELECT count(*) FROM channels WHERE ignored AND active AND customer_id IS NOT NULL")).isEqualTo(1);
         assertThat(queryInt("SELECT count(*) FROM integration_connection_settings WHERE automatic_discovery IS NULL")).isEqualTo(2);
         assertThat(queryString("SELECT team_id::text FROM teams_instance_binding")).isEqualTo("11111111-1111-4111-8111-111111111111");
+    }
+
+    @Test void upgradesV88GivingEveryConnectionTheSenderAndAccountItsProviderHad() throws SQLException {
+        cleanDatabase();
+        Flyway.configure().dataSource(POSTGRES.getJdbcUrl(),POSTGRES.getUsername(),POSTGRES.getPassword()).target("88").load().migrate();
+        try(var connection=connection();var statement=connection.createStatement()) {
+            statement.executeUpdate("INSERT INTO integrations(provider,display_name,status,health,workspace_external_id) VALUES ('SLACK','Slack','ENABLED','HEALTHY','T1'),('TEAMS','Teams','ENABLED','HEALTHY','tenant'),('TEAMS','Old Teams','DISABLED','HEALTHY','tenant')");
+            statement.executeUpdate("INSERT INTO teams_instance_binding(integration_id,team_id) SELECT id,'11111111-1111-4111-8111-111111111111' FROM integrations WHERE display_name='Teams'");
+            statement.executeUpdate("UPDATE integration_sender_modes SET mode='SUPPORT_ACCOUNT',version=7 WHERE provider='TEAMS'");
+            statement.executeUpdate("INSERT INTO provider_installed_secrets(secret_ref,credential_key,ciphertext) VALUES ('installed/support-account/teams','support-account','\\x01')");
+        }
+        var current=Flyway.configure().dataSource(POSTGRES.getJdbcUrl(),POSTGRES.getUsername(),POSTGRES.getPassword()).load();
+        assertThat(current.migrate().migrationsExecuted).isEqualTo(3);current.validate();
+        assertThat(queryString("SELECT string_agg(i.display_name||'='||s.mode||':'||s.version,',' ORDER BY i.display_name) FROM integration_senders s JOIN integrations i ON i.id=s.integration_id"))
+                .isEqualTo("Old Teams=SUPPORT_ACCOUNT:7,Slack=BOT:1,Teams=SUPPORT_ACCOUNT:7");
+        assertThat(queryString("SELECT i.display_name FROM provider_installed_secrets p JOIN integrations i ON p.secret_ref='installed/support-account/'||i.id")).isEqualTo("Teams");
+        try(var connection=connection();var statement=connection.createStatement()) {
+            statement.executeUpdate("INSERT INTO integrations(provider,display_name,status,health,workspace_external_id) VALUES ('TEAMS','Second Teams','ENABLED','HEALTHY','tenant'),('TELEGRAM','Bot','ENABLED','HEALTHY','1')");
+        }
+        assertThat(queryString("SELECT s.mode||':'||s.planned_mode FROM integration_senders s JOIN integrations i ON i.id=s.integration_id WHERE i.display_name='Second Teams'")).isEqualTo("BOT:SUPPORT_ACCOUNT");
+        assertThat(queryInt("SELECT count(*) FROM integration_senders")).isEqualTo(4);
     }
 
     @Test void upgradesV58WithoutInventingTargetsOrChangingMessagesCasesAndPreferences() throws SQLException {
@@ -102,8 +123,8 @@ class PostgresFlywayLifecycleIntegrationTests {
         }
         String before=queryString("SELECT jsonb_build_object('message',to_jsonb(m),'case',to_jsonb(c))::text FROM messages m JOIN cases c ON c.id=m.case_id");
         var current=Flyway.configure().dataSource(POSTGRES.getJdbcUrl(),POSTGRES.getUsername(),POSTGRES.getPassword()).load();
-        assertThat(current.migrate().migrationsExecuted).isEqualTo(18);current.validate();
-        assertThat(queryString("SELECT jsonb_build_object('message',to_jsonb(m)-'mutation_revision'-'provider_mutated_at','case',to_jsonb(c)-'teams_conversation_mode')::text FROM messages m JOIN cases c ON c.id=m.case_id")).isEqualTo(before);
+        assertThat(current.migrate().migrationsExecuted).isEqualTo(31);current.validate();
+        assertThat(queryString("SELECT jsonb_build_object('message',to_jsonb(m)-'words'-'mutation_revision'-'provider_mutated_at'-'sender_mode'-'sender_version'-'sender_identity_ref','case',to_jsonb(c)-'teams_conversation_mode')::text FROM messages m JOIN cases c ON c.id=m.case_id")).isEqualTo(before);
         assertThat(queryString("SELECT mode FROM user_inbox_preferences")).isEqualTo("SEPARATE_BY_PLATFORM");
         assertThat(queryInt("SELECT count(*) FROM message_mutation_targets")).isZero();
         assertThat(queryInt("SELECT count(*) FROM message_mutations")).isZero();
@@ -121,7 +142,7 @@ class PostgresFlywayLifecycleIntegrationTests {
             statement.executeUpdate("INSERT INTO user_inbox_preferences(user_id, mode) SELECT id, 'SEPARATE_BY_PLATFORM' FROM users");
         }
         var current = Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()).load();
-        assertThat(current.migrate().migrationsExecuted).isEqualTo(15);
+        assertThat(current.migrate().migrationsExecuted).isEqualTo(28);
         current.validate();
         assertThat(queryInt("SELECT count(*) FROM user_appearance_preferences")).isZero();
         assertThat(queryString("SELECT mode FROM user_inbox_preferences")).isEqualTo("SEPARATE_BY_PLATFORM");
@@ -142,7 +163,7 @@ class PostgresFlywayLifecycleIntegrationTests {
             statement.executeUpdate("INSERT INTO users(email, display_name, role, active) VALUES ('existing@example.test', 'Existing account', 'USER', TRUE)");
         }
         var current = Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()).load();
-        assertThat(current.migrate().migrationsExecuted).isEqualTo(19);
+        assertThat(current.migrate().migrationsExecuted).isEqualTo(32);
         current.validate();
         assertThat(queryString("SELECT display_name FROM users WHERE email='existing@example.test'")).isEqualTo("Existing account");
         assertThat(queryInt("SELECT count(*) FROM user_inbox_preferences")).isZero();
@@ -187,7 +208,7 @@ class PostgresFlywayLifecycleIntegrationTests {
         }
         var current = Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .load();
-        assertThat(current.migrate().migrationsExecuted).isEqualTo(21);
+        assertThat(current.migrate().migrationsExecuted).isEqualTo(34);
         current.validate();
         assertThat(queryInt("SELECT count(*) FROM case_operational_deadlines")).isEqualTo(2);
         assertThat(queryInt("SELECT count(*) FROM case_operational_deadlines WHERE kind = 'FRT' AND due_at = '2026-11-26T09:15:00Z'")).isOne();

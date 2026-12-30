@@ -13,6 +13,8 @@ ENV NEXT_PUBLIC_API_BASE_URL=/api/v1 NEXT_PUBLIC_WS_BASE_URL=/ws NEXT_TELEMETRY_
 RUN pnpm --filter @usi/web build
 
 FROM ubuntu:24.04@sha256:73b999393d07f2bf65a40373778a44dc9a6d54ad7718d29247d8ff9413c4d6a8
+# A new value fetches the current security fixes instead of the cached layer.
+ARG USI_PACKAGES_AS_OF=base
 # The minimal Ubuntu image has no CA bundle until this signed install completes.
 RUN --mount=type=bind,from=ubuntu-ca,source=/etc/ssl/certs/ca-certificates.crt,target=/tmp/ubuntu-archive-ca.crt \
     sed -E -i \
@@ -20,6 +22,8 @@ RUN --mount=type=bind,from=ubuntu-ca,source=/etc/ssl/certs/ca-certificates.crt,t
     -e 's#^URIs: http://ports\.ubuntu\.com/#URIs: https://ports.ubuntu.com/#' \
     /etc/apt/sources.list.d/ubuntu.sources \
     && apt-get -o Acquire::https::CaInfo=/tmp/ubuntu-archive-ca.crt -o APT::Update::Error-Mode=any update \
+    && echo "System packages as of ${USI_PACKAGES_AS_OF}" \
+    && apt-get -o Acquire::https::CaInfo=/tmp/ubuntu-archive-ca.crt upgrade -y --no-install-recommends \
     && apt-get install -o Acquire::https::CaInfo=/tmp/ubuntu-archive-ca.crt -y --no-install-recommends ca-certificates libstdc++6 \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 node && useradd --uid 10001 --gid 10001 --no-create-home node

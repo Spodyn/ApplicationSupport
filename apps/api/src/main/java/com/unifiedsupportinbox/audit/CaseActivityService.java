@@ -85,9 +85,14 @@ class CaseActivityService {
             case "MESSAGE_MUTATION_RETRY_SCHEDULED" -> "Message mutation retry scheduled";
             case "MESSAGE_MUTATION_FAILED" -> "Message mutation failed";
             case "MESSAGE_MUTATION_UNCERTAIN" -> "Message mutation awaiting confirmation";
+            case "CUSTOMER_MESSAGE_EDITED" -> "Customer message edited";
+            case "MESSAGE_REACTION_ADDED" -> "Reaction added";
+            case "MESSAGE_REACTION_REMOVED" -> "Reaction removed";
+            case "CUSTOMER_MESSAGE_DELETED" -> "Customer message deleted";
             case "CASE_CLAIM" -> "Case claimed";
             case "CASE_IGNORE" -> "Case ignore vote recorded";
             case "CASE_REPLY" -> "Support reply sent";
+            case "CASE_REPLY_SENDER" -> "Reply sender recorded";
             case "CASE_ASK_CUSTOMER" -> "Customer response requested";
             case "CASE_RESOLVE", "CASE_FORCE_RESOLVE" -> "Case resolved";
             case "CASE_ASSIGN", "CASE_REASSIGN" -> "Case assigned";

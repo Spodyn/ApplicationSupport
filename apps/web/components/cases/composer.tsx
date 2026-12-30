@@ -7,19 +7,30 @@ import {
   fillVariables, formatBusinessHours, formatForPlatform, replyVariableLabels, searchReplies, unresolvedVariables,
   type ReplyContext, type SavedReply,
 } from "@/lib/domain/saved-replies"
-import { useRecordSavedReplyUse, useSavedReplies } from "@/lib/services/queries"
+import { applyMentions, hasRichFormatting, type MentionTarget } from "@/lib/domain/rich-text"
+import { useMentionTargets, useRecordSavedReplyUse, useSavedReplies } from "@/lib/services/queries"
 import type { SendShortcut } from "@/lib/services/send-shortcut"
 import { useT } from "@/lib/i18n/provider"
 import { userError } from "@/lib/i18n/errors"
 import { cn } from "@/lib/utils"
+import { MentionPicker, mentionQuery, searchMentions } from "./mention-picker"
+import { RichMessage } from "./rich-message"
+import { replaceText, RichToolbar, useRichTool } from "./rich-toolbar"
 import { SavedReplyPicker } from "./saved-reply-picker"
 
 export interface ComposerSavedReplies {
   platform: Channel
   /** Values for {{variables}} known from the Case; anything missing stays highlighted in the draft. */
   context: ReplyContext
-  /** Replaces the reply draft; markdown is true when the inserted text uses the platform's formatting. */
-  onInsert: (body: string, markdown: boolean) => void
+  onInsert: (body: string) => void
+}
+
+export interface ComposerFormatting {
+  slack: boolean
+  /** Case whose people can be mentioned; absent where the channel has no mentions. */
+  mentionCaseId?: string
+  mentions?: Record<string, string>
+  onMention: (target: MentionTarget) => void
 }
 
 const slashCommand = /^\/[^\s]*$/
@@ -32,7 +43,7 @@ function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
 export function Composer({
   noteMode, draft, noteDraft, files, canReply, canNote, submitting, hasContent, error, replyTarget,
   onModeChange, onDraftChange, onNoteChange, onAddFiles, onRemoveFile, onSend, inputRef, savedReplies, sendShortcut = "enter", assist, assistError,
-  attachmentsAllowed = true, replyLimit, replyUnavailable,
+  attachmentsAllowed = true, replyLimit, replyUnavailable, formatting,
 }: {
   noteMode: boolean
   draft: string
@@ -62,10 +73,13 @@ export function Composer({
   assistError?: string
   /** False where the provider carries text only (WhatsApp, Discord). */
   attachmentsAllowed?: boolean
+  /** Accepted file types where the provider takes only some (personal Teams: images). */
   /** The provider's maximum reply length; the server enforces it again. */
   replyLimit?: number
   /** Why a public reply cannot be sent right now (the WhatsApp 24-hour window); notes stay available. */
   replyUnavailable?: string
+  /** Formatting and mentions of public replies; omitted where the channel carries plain text only. */
+  formatting?: ComposerFormatting
 }) {
   const t = useT()
   const composing = useRef(false)
@@ -98,6 +112,46 @@ export function Composer({
     })
     return formatForPlatform(filled.text, savedReplies?.platform ?? "telegram")
   }
+  const richTool = useRichTool(() => textarea.current, onDraftChange)
+  const formattable = Boolean(formatting) && !noteMode && canReply
+  const [caret, setCaret] = useState(0)
+  const [mentionIndex, setMentionIndex] = useState(0)
+  const [dismissedMention, setDismissedMention] = useState<number | null>(null)
+  const mention = formattable && formatting?.mentionCaseId && !submitting ? mentionQuery(draft, caret) : undefined
+  const mentionTargets = useMentionTargets(formatting?.mentionCaseId, Boolean(mention))
+  const mentionResults = mention && dismissedMention !== mention.start ? searchMentions(mentionTargets.data ?? [], mention.query) : []
+  const mentionOpen = mentionResults.length > 0 && !(mentionResults.length === 1 && mentionResults[0].name === mention?.query)
+  const activeMention = Math.min(mentionIndex, Math.max(mentionResults.length - 1, 0))
+  const pickMention = (target: MentionTarget) => {
+    const element = textarea.current
+    if (!element || !mention) return
+    formatting?.onMention(target)
+    const before = `${draft.slice(0, mention.start)}@${target.name} `
+    replaceText(element, before + draft.slice(caret).replace(/^ /, ""), before.length, before.length, onDraftChange)
+    setCaret(before.length)
+    setMentionIndex(0)
+  }
+  const mentionKeys = (event: KeyboardEvent<HTMLElement>) => {
+    if (!mentionOpen || !mention) return false
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault()
+      setMentionIndex((activeMention + (event.key === "ArrowDown" ? 1 : mentionResults.length - 1)) % mentionResults.length)
+      return true
+    }
+    if (event.key === "Escape") { event.preventDefault(); setDismissedMention(mention.start); return true }
+    if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") { event.preventDefault(); pickMention(mentionResults[activeMention]); return true }
+    return false
+  }
+  const insertMention = () => {
+    const element = textarea.current
+    if (!element) return
+    const at = element.selectionStart
+    const typed = at === 0 || /\s/.test(draft[at - 1]) ? "@" : " @"
+    setDismissedMention(null)
+    replaceText(element, draft.slice(0, at) + typed + draft.slice(element.selectionEnd), at + typed.length, at + typed.length, onDraftChange)
+    setCaret(at + typed.length)
+  }
+  const shown = formattable ? applyMentions(draft, formatting?.mentions) : ""
   const missing = noteMode || !savedReplies ? [] : unresolvedVariables(draft)
   const tooLong = !noteMode && replyLimit !== undefined && draft.length > replyLimit
   const showLength = !noteMode && replyLimit !== undefined && draft.length > replyLimit * 0.8
@@ -121,8 +175,8 @@ export function Composer({
     if (!savedReplies) return
     const formatted = render(reply)
     const base = slashOpen ? "" : draft.replace(/\s+$/, "")
-    const body = base ? `${base}\n\n${formatted.text}` : formatted.text
-    savedReplies.onInsert(body, formatted.markdown)
+    const body = base ? `${base}\n\n${formatted}` : formatted
+    savedReplies.onInsert(body)
     recordUse.mutate(reply.id)
     setBrowsing(false)
     setBrowseQuery("")
@@ -155,10 +209,11 @@ export function Composer({
       <div className="relative">
       {pickerOpen && (
         <SavedReplyPicker results={results} activeIndex={active ? results.indexOf(active) : 0} loading={catalog.isPending} failed={catalog.isError}
-          searchable={browsing} query={query} preview={active ? render(active).text : undefined}
+          searchable={browsing} query={query} preview={active ? render(active) : undefined} formatted={formattable}
           onQueryChange={(value) => { setBrowseQuery(value); setActiveIndex(0) }} onActiveChange={setActiveIndex}
           onPick={pick} onClose={closePicker} onKeyDown={(event) => { pickerKeys(event) }} />
       )}
+      {mentionOpen && <MentionPicker results={mentionResults} activeIndex={activeMention} onActiveChange={setMentionIndex} onPick={pickMention} />}
       <div className={cn("overflow-hidden rounded-[calc(var(--usi-r)+2px)] border bg-[var(--usi-inp)] focus-within:border-primary",
         noteMode ? "border-[var(--usi-nbd)]" : "border-line2")}>
         <div role="group" aria-label={t("Tryb edytora")} className="flex flex-wrap items-center gap-1 border-b border-border px-2 py-1.5">
@@ -167,7 +222,7 @@ export function Composer({
           <button type="button" className="usi-seg usi-seg-note" aria-pressed={noteMode} disabled={submitting || !canNote}
             onClick={() => onModeChange(true)}>{t("Notatka wewnętrzna")}</button>
           <span className="ml-auto min-w-0 truncate pl-2 text-xs text-muted-foreground">
-            {noteMode ? <span className="text-[var(--usi-nlb)]">{t("Widoczna tylko w USI")}</span> : replyTarget}
+            {noteMode ? <span className="text-[var(--usi-nlb)]">{t("Widoczna tylko w HDInbox")}</span> : replyTarget}
           </span>
         </div>
         {!noteMode && replyUnavailable && (
@@ -176,15 +231,22 @@ export function Composer({
             <span>{replyUnavailable}</span>
           </div>
         )}
+        {formattable && <RichToolbar onTool={richTool.apply} disabled={submitting} onMention={formatting?.mentionCaseId ? insertMention : undefined} />}
         <textarea ref={(element) => { textarea.current = element; assignRef(inputRef, element) }} aria-describedby="composer-help"
-          aria-expanded={savedReplies && !noteMode ? pickerOpen : undefined} aria-controls={pickerOpen ? "saved-reply-options" : undefined}
-          aria-activedescendant={pickerOpen && !browsing && active ? `saved-reply-${active.id}` : undefined}
+          aria-expanded={savedReplies && !noteMode ? pickerOpen || mentionOpen : undefined} aria-controls={pickerOpen ? "saved-reply-options" : mentionOpen ? "mention-options" : undefined}
+          aria-activedescendant={pickerOpen && !browsing && active ? `saved-reply-${active.id}` : mentionOpen ? `mention-${activeMention}` : undefined}
+          onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
           onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }} onKeyDown={(event) => {
           if (event.nativeEvent.isComposing || composing.current || event.nativeEvent.keyCode === 229) return
           if (!browsing && pickerKeys(event)) return
+          if (mentionKeys(event)) return
+          if (formattable && richTool.onKey(event)) return
           if (event.key === "Enter" && !event.shiftKey) {
             const modified = event.ctrlKey || event.metaKey
             if (sendShortcut === "ctrl_enter" && !modified) return
+            // Inside a code block Enter starts the next line of code.
+            const before = event.currentTarget.value.slice(0, event.currentTarget.selectionStart)
+            if (formattable && !modified && (before.match(/^```/gm)?.length ?? 0) % 2 === 1) return
             event.preventDefault()
             if (!event.repeat) send()
           }
@@ -206,8 +268,14 @@ export function Composer({
           onAddFiles(images)
         }} value={noteMode ? noteDraft : draft} maxLength={noteMode ? 10000 : undefined} onChange={(event) => {
           if (noteMode) onNoteChange(event.target.value)
-          else { onDraftChange(event.target.value); setActiveIndex(0) }
+          else { onDraftChange(event.target.value); setCaret(event.target.selectionStart); setActiveIndex(0); setMentionIndex(0); setDismissedMention(null) }
         }} disabled={!canWrite || submitting} placeholder={canWrite ? t(noteMode ? "Napisz notatkę..." : "Napisz odpowiedź...") : !noteMode && replyUnavailable ? t("Odpowiedź niedostępna") : t("Przejmij case, aby odpowiedzieć")} aria-label={t(noteMode ? "Treść notatki" : "Treść odpowiedzi")} className="block h-[66px] max-h-[40vh] w-full resize-none overflow-y-auto bg-transparent px-3.5 py-[11px] text-sm leading-normal text-foreground !outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed" />
+        {formattable && hasRichFormatting(shown) && (
+          <div data-reply-preview aria-label={t("Podgląd odpowiedzi")} role="group" className="mx-3 mb-2 max-h-48 overflow-y-auto rounded-[var(--usi-rs)] border border-dashed border-line2 px-3 py-2">
+            <p className="text-[11.5px] text-muted-foreground">{t("Tak zobaczy to klient")}</p>
+            <div className="usi-body [overflow-wrap:anywhere]"><RichMessage content={shown} slack={formatting?.slack} /></div>
+          </div>
+        )}
         {!noteMode && files.length > 0 && (
           <div className="flex flex-wrap gap-1.5 px-3 pb-1.5">
             {files.map((file, index) => (

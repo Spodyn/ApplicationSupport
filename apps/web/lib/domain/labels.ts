@@ -25,6 +25,7 @@ export const channelLabels: Record<Channel, string> = {
   email: "E-mail",
   whatsapp: "WhatsApp",
   discord: "Discord",
+  teams_personal: "Teams Free",
 }
 
 export const deliveryStatusLabels: Record<MessageDeliveryStatus, string> = {

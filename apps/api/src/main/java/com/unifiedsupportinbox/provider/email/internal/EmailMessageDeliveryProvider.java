@@ -109,7 +109,7 @@ class EmailMessageDeliveryProvider implements MessageDeliveryProvider {
         }
         try {
             String inReplyTo = chain.isEmpty() ? null : chain.getLast();
-            smtp.send(mailbox, password, new Outgoing(recipient, replySubject(subject), command.body() == null ? "" : command.body(),
+            smtp.send(mailbox, password, new Outgoing(recipient, replySubject(subject), command.body() == null ? "" : com.unifiedsupportinbox.messaging.RichText.words(command.body(), command.bodyFormat()),
                     messageKey, inReplyTo, chain, files));
             command.recordAcceptedBody().accept(messageKey);
             return DeliveryResult.sent(messageKey);

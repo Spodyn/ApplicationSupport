@@ -25,17 +25,19 @@ class AuthController {
 
     private final SessionAuthenticationService authentication;
     private final SecurityContextRepository securityContexts;
-    private final PermissionService permissions;
+    private final PlatformOperators permissions;
     private final AuthenticationAbuseGuard abuse;
+    private final TwoFactorService twoFactor;
 
     AuthController(
             SessionAuthenticationService authentication,
             SecurityContextRepository securityContexts,
-            PermissionService permissions, AuthenticationAbuseGuard abuse) {
+            PlatformOperators permissions, AuthenticationAbuseGuard abuse, TwoFactorService twoFactor) {
         this.authentication = authentication;
         this.securityContexts = securityContexts;
         this.permissions = permissions;
         this.abuse = abuse;
+        this.twoFactor = twoFactor;
     }
 
     @PostMapping("/login")
@@ -48,8 +50,9 @@ class AuthController {
             response.setHeader("Retry-After", Long.toString(retryAfter));
             throw ApiProblemException.rateLimited("Too many authentication attempts. Try again later.");
         }
-        UsiSessionPrincipal principal = authentication.authenticate(input.email(), input.password());
-        List<String> effectivePermissions = permissions.effectivePermissions(principal.userId());
+        UsiSessionPrincipal principal = authentication.authenticate(input.email(), input.password(), input.code());
+        boolean setupRequired = twoFactor.setupMissing(principal.userId(), principal.role());
+        List<String> effectivePermissions = setupRequired ? List.of() : permissions.sessionPermissions(principal.userId());
 
         HttpSession existingSession = request.getSession(false);
         if (existingSession == null) {
@@ -57,6 +60,7 @@ class AuthController {
         } else {
             request.changeSessionId();
         }
+        TwoFactorSetupLock.set(request.getSession(), setupRequired);
 
         UsernamePasswordAuthenticationToken authenticated =
                 new UsernamePasswordAuthenticationToken(
@@ -68,21 +72,24 @@ class AuthController {
         SecurityContextHolder.setContext(context);
         securityContexts.saveContext(context, request, response);
 
-        return ResponseEntity.ok(CurrentSessionResponse.from(principal, effectivePermissions));
+        return ResponseEntity.ok(CurrentSessionResponse.from(principal, effectivePermissions, setupRequired));
     }
 
     @GetMapping("/me")
-    CurrentSessionResponse current(Authentication currentAuthentication) {
+    CurrentSessionResponse current(Authentication currentAuthentication, HttpServletRequest request) {
         if (currentAuthentication == null
                 || !currentAuthentication.isAuthenticated()
                 || !(currentAuthentication.getPrincipal() instanceof UsiSessionPrincipal principal)) {
             throw ApiProblemException.authenticationRequired();
         }
+        boolean locked = TwoFactorSetupLock.held(request);
         return CurrentSessionResponse.from(
                 principal,
-                permissions.effectivePermissions(principal.userId()));
+                locked ? List.of() : permissions.sessionPermissions(principal.userId()),
+                locked);
     }
 
-    record LoginRequest(@NotNull String email, @NotNull String password) {
+    record LoginRequest(@NotNull String email, @NotNull String password,
+            @jakarta.validation.constraints.Size(max = 64) String code) {
     }
 }

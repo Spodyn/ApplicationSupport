@@ -52,14 +52,17 @@ class AiController {
         return new TextResult(assist.replySuggestion(caseId, input == null ? null : input.draft()));
     }
 
-    /** Urgency flags and topics of the listed Cases; Cases not classified yet are left out. */
+    /** Urgency flags and topics of the listed Cases, the closing tag first; Cases without either are left out. */
     @GetMapping("/api/v1/cases/ai-insights")
     List<Insight> insights(@RequestParam(name = "caseId", required = false) List<UUID> caseIds) {
         if (caseIds == null) return List.of();
         if (caseIds.size() > 200) throw ApiProblemException.validationFailed("At most 200 Cases at once.");
         if (caseIds.isEmpty()) return List.of();
         return jdbc.query("""
-                SELECT case_id, topic, urgent FROM case_ai_insights WHERE case_id = ANY (?) AND status = 'DONE'
+                SELECT c.id, coalesce(t.tag, i.topic), coalesce(i.urgent, FALSE) FROM cases c
+                LEFT JOIN case_ai_insights i ON i.case_id = c.id AND i.status = 'DONE'
+                LEFT JOIN case_ai_tags t ON t.case_id = c.id AND t.status = 'DONE' AND t.resolved_at = c.resolved_at
+                WHERE c.id = ANY (?) AND (i.case_id IS NOT NULL OR t.tag IS NOT NULL)
                 """, (rs, row) -> new Insight(rs.getObject(1, UUID.class), rs.getString(2), rs.getBoolean(3)),
                 (Object) caseIds.toArray(UUID[]::new));
     }

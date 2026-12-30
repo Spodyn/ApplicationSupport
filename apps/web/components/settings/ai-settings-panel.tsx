@@ -29,17 +29,18 @@ function AiSettingsForm({ settings }: { settings: AiAdminSettings }) {
   const save = useSaveAiSettings()
   const [aiEnabled, setAiEnabled] = useState(settings.aiEnabled)
   const [translationEnabled, setTranslationEnabled] = useState(settings.translationEnabled)
+  const [tagOnClose, setTagOnClose] = useState(settings.tagOnClose)
   const [limit, setLimit] = useState(String(settings.translationMonthlyLimit))
   const [topicsText, setTopicsText] = useState(settings.topics.join("\n"))
   const topics = parseTopics(topicsText)
   const limitValue = Number(limit)
   const limitValid = Number.isInteger(limitValue) && limitValue >= translationLimitRange.min && limitValue <= translationLimitRange.max
-  const problem = topicsProblem(topics)
+  const problem = topicsProblem(topics) ?? (tagOnClose && topics.length === 0 ? "Dodaj co najmniej jeden tag albo wyłącz tagowanie." : undefined)
   const used = settings.translationUsedThisMonth
   const percent = translationUsagePercent(used, settings.translationMonthlyLimit)
   const number = (value: number) => value.toLocaleString(locale(language))
 
-  const submit = () => save.mutate({ aiEnabled, translationEnabled, translationMonthlyLimit: limitValue, topics, version: settings.version }, {
+  const submit = () => save.mutate({ aiEnabled, translationEnabled, translationMonthlyLimit: limitValue, topics, tagOnClose, version: settings.version }, {
     onSuccess: () => notify.success(t("Zapisano ustawienia AI i tłumaczenia.")),
     onError: (error) => notify.error(t("Nie udało się zapisać ustawień AI."), userError(error)),
   })
@@ -56,8 +57,10 @@ function AiSettingsForm({ settings }: { settings: AiAdminSettings }) {
         </Notice>}
         <SettingSwitch label={t("Włącz asystenta AI")} checked={aiEnabled} onChange={setAiEnabled}
           description={settings.aiConfigured ? t("Dostawca: {{provider}}", { provider: settings.aiProvider ?? "Gemini" }) : t("Wymaga klucza na serwerze.")} />
+        <SettingSwitch label={t("Taguj sprawy po zamknięciu")} checked={tagOnClose} onChange={setTagOnClose}
+          description={t("Po rozwiązaniu sprawy AI czyta całą rozmowę i nadaje jeden tag z listy poniżej. Tagi są widoczne przy sprawie i w statystykach. Działa także przy wyłączonym asystencie i obejmuje sprawy zamknięte w ostatnich 7 dniach.")} />
         <p className="text-xs text-muted-foreground">{t("Do dostawcy trafia treść rozmowy z etykietami „Klient” i „Zespół” — bez imion, nazwisk i notatek wewnętrznych.")}</p>
-        <Field label={t("Tematy spraw")} hint={t("Jeden temat w wierszu, najwyżej {{max}} tematów po {{length}} znaków. AI wybiera jeden z nich; tematy można też użyć w regułach przydziału.", { max: maxTopics, length: maxTopicLength })}>
+        <Field label={t("Tagi spraw")} hint={t("Jeden tag w wierszu, najwyżej {{max}} tagów po {{length}} znaków. AI wybiera jeden z nich; tagu można też użyć jako tematu w regułach przydziału.", { max: maxTopics, length: maxTopicLength })}>
           <textarea data-ai-topics value={topicsText} onChange={(event) => setTopicsText(event.target.value)} className="usi-textarea h-36" />
         </Field>
         {problem && <p role="alert" className="text-[12.5px] text-destructive">{t(problem, { max: maxTopics, length: maxTopicLength })}</p>}

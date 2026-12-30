@@ -51,8 +51,8 @@ final class MailTemplates {
         boolean pl = locale == MailLocale.PL;
         String subject = pl ? "Zaproszenie do " + organization : "Invitation to " + organization;
         String intro = pl
-                ? "Masz konto w Unified Support Inbox. Ustaw hasło, aby się zalogować. Link jest jednorazowy i ważny do " + TIME.format(expiresAt) + "."
-                : "An account was created for you in Unified Support Inbox. Set a password to sign in. The link can be used once and is valid until " + TIME.format(expiresAt) + ".";
+                ? "Masz konto w HDInbox. Ustaw hasło, aby się zalogować. Link jest jednorazowy i ważny do " + TIME.format(expiresAt) + "."
+                : "An account was created for you in HDInbox. Set a password to sign in. The link can be used once and is valid until " + TIME.format(expiresAt) + ".";
         String ignore = pl
                 ? "Jeśli nie spodziewasz się tego zaproszenia, zignoruj tę wiadomość."
                 : "If you did not expect this invitation, ignore this message.";
@@ -137,6 +137,7 @@ final class MailTemplates {
             case "TELEGRAM" -> "Telegram";
             case "EMAIL" -> "E-mail";
             case "WHATSAPP" -> "WhatsApp";
+            case "TEAMS_PERSONAL" -> "Teams Free";
             case "DISCORD" -> "Discord";
             default -> code;
         };
@@ -146,8 +147,8 @@ final class MailTemplates {
         boolean pl = locale == MailLocale.PL;
         return build(recipient, pl ? "Test poczty — " + organization : "Mail test — " + organization, organization,
                 pl ? "Konfiguracja poczty działa" : "Mail configuration works",
-                pl ? "Ta wiadomość potwierdza, że Unified Support Inbox może wysyłać e-maile przez skonfigurowany serwer SMTP."
-                        : "This message confirms that Unified Support Inbox can send e-mail through the configured SMTP server.",
+                pl ? "Ta wiadomość potwierdza, że HDInbox może wysyłać e-maile przez skonfigurowany serwer SMTP."
+                        : "This message confirms that HDInbox can send e-mail through the configured SMTP server.",
                 null, null, pl ? "Wiadomość testowa wysłana przez administratora." : "Test message sent by an administrator.");
     }
 

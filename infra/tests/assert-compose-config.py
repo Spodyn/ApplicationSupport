@@ -32,10 +32,10 @@ def main() -> None:
     )
 
     expected_images = {
-        "postgres": "postgres:18.6",
-        "rabbitmq": "rabbitmq:4.3.5-management",
-        "minio": "usi/minio:RELEASE.2025-09-07T16-13-09Z",
-        "minio-init": "usi/minio-mc:RELEASE.2025-08-13T08-35-41Z",
+        "postgres": "postgres:18.7",
+        "rabbitmq": "rabbitmq:4.3.9-management",
+        "minio": "usi/minio:RELEASE.2025-10-15T17-29-55Z-usi1",
+        "minio-init": "usi/minio-mc:RELEASE.2025-08-13T08-35-41Z-usi1",
     }
     for service_name, image in expected_images.items():
         require(

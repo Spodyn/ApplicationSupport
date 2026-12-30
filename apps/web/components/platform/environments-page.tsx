@@ -1,0 +1,326 @@
+"use client"
+
+import { useState, type FormEvent } from "react"
+import Link from "next/link"
+import { ArrowUpCircle, Building2, Check, Copy, ExternalLink, Loader2, MoreHorizontal, Plus, RefreshCw, ShieldCheck, TriangleAlert } from "lucide-react"
+import { ConfirmDialog } from "@/components/design-system/confirm-dialog"
+import { EmptyState, ErrorState } from "@/components/design-system/data-states"
+import { notify } from "@/components/design-system/notify"
+import { PageHeader } from "@/components/layout/page-header"
+import { Button, buttonVariants } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { Input } from "@/components/ui/input"
+import {
+  jobActive, jobErrorText, jobLabels, PLATFORM_OPERATOR, PLATFORM_OPERATOR_SETUP, stepLabels, suggestSlug, updateAvailable,
+  type EnvironmentCommand, type EnvironmentInput, type PlatformEnvironment,
+} from "@/lib/domain/platform"
+import { formatDateTime } from "@/lib/format"
+import { userError } from "@/lib/i18n/errors"
+import { useT } from "@/lib/i18n/provider"
+import { useCurrentUser, usePlatform, usePlatformActions } from "@/lib/services/queries"
+
+type Action = EnvironmentCommand | "ARCHIVE"
+
+const confirmations: Record<Action, { title: string; description: string; confirm: string; destructive?: boolean }> = {
+  UPDATE: { title: "Zaktualizować {{name}}?", confirm: "Aktualizuj",
+    description: "Najpierw powstanie kopia zapasowa. Nowa wersja uruchomi się w tle, a ruch przełączy się dopiero, gdy przejdzie sprawdzenie. Użytkownicy mogą cały czas pracować." },
+  ROLLBACK: { title: "Wrócić do poprzedniej wersji w {{name}}?", confirm: "Wróć",
+    description: "Wrócą poprzednie pliki aplikacji. Rozmowy i ustawienia zostaną takie, jakie są teraz. Użytkownicy mogą cały czas pracować." },
+  STOP: { title: "Zatrzymać {{name}}?", confirm: "Zatrzymaj", destructive: true,
+    description: "Użytkownicy tej firmy stracą dostęp do czasu ponownego uruchomienia. Dane zostają." },
+  ARCHIVE: { title: "Ukryć {{name}}?", confirm: "Ukryj", destructive: true,
+    description: "Środowisko zniknie z listy. Dane i kopie zostają na serwerze, a adres pozostaje zajęty." },
+  START: { title: "Uruchomić {{name}}?", confirm: "Uruchom", description: "Środowisko będzie dostępne za chwilę." },
+  BACKUP: { title: "Zrobić kopię {{name}}?", confirm: "Zrób kopię", description: "Kopia zostanie zaszyfrowana i od razu próbnie odtworzona." },
+}
+const needsConfirmation = new Set<Action>(["UPDATE", "ROLLBACK", "STOP", "ARCHIVE"])
+
+/** DEC-PLATFORM-001: only the platform operator opens this page; the API enforces the same rule. */
+export function EnvironmentsPage() {
+  const t = useT()
+  const permissions = useCurrentUser().data?.effectivePermissions ?? []
+  if (permissions.includes(PLATFORM_OPERATOR)) return <Console />
+  const setup = permissions.includes(PLATFORM_OPERATOR_SETUP)
+  return (
+    <>
+      <PageHeader title={t("Środowiska")} />
+      <main className="min-h-0 flex-1 overflow-y-auto bg-background p-3 md:p-7">
+        <EmptyState icon={ShieldCheck}
+          title={setup ? "Najpierw włącz logowanie dwuetapowe" : "Brak dostępu"}
+          description={setup
+            ? "To konto zarządza wszystkimi firmami, dlatego samo hasło nie wystarczy. Po włączeniu wróć tutaj."
+            : "Tę stronę otwiera tylko właściciel usługi."}
+          action={setup ? <Link href="/settings?tab=security" className={buttonVariants()}>{t("Włącz logowanie dwuetapowe")}</Link> : undefined} />
+      </main>
+    </>
+  )
+}
+
+function Console() {
+  const t = useT()
+  const platform = usePlatform()
+  const actions = usePlatformActions()
+  const [creating, setCreating] = useState(false)
+  const [asked, setAsked] = useState<{ action: Action; environment: PlatformEnvironment }>()
+  const [inviting, setInviting] = useState<PlatformEnvironment>()
+  const [link, setLink] = useState<{ email: string; url: string }>()
+  const [copied, setCopied] = useState(false)
+  const overview = platform.data
+
+  const run = async (action: Action, environment: PlatformEnvironment) => {
+    try {
+      if (action === "ARCHIVE") await actions.archive.mutateAsync(environment.id)
+      else await actions.command.mutateAsync({ id: environment.id, command: action })
+      setAsked(undefined)
+    } catch (error) {
+      notify.error(t("Nie udało się zlecić operacji"), userError(error))
+    }
+  }
+  const request = (action: Action, environment: PlatformEnvironment) => {
+    if (needsConfirmation.has(action)) setAsked({ action, environment })
+    else void run(action, environment)
+  }
+  const showLink = async (environment: PlatformEnvironment, email: string) => {
+    try {
+      const url = await actions.takeLink.mutateAsync({ id: environment.id, email })
+      setCopied(false)
+      setLink({ email, url })
+    } catch (error) {
+      notify.error(t("Nie udało się pokazać linku"), userError(error))
+    }
+  }
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(link?.url ?? "")
+      setCopied(true)
+    } catch {
+      notify.error(t("Nie udało się skopiować. Zaznacz link i skopiuj go ręcznie."))
+    }
+  }
+
+  return (
+    <>
+      <PageHeader title={t("Środowiska")} description={t("Osobny HDInbox dla każdej firmy: własna baza, własne konta, własna wersja")}
+        actions={<div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => void platform.refetch()} disabled={platform.isFetching}>
+            <RefreshCw className={platform.isFetching ? "animate-spin" : undefined} /><span className="hidden sm:inline">{t("Odśwież")}</span>
+          </Button>
+          <Button size="sm" onClick={() => setCreating(true)} disabled={!overview?.releases.length}><Plus /> {t("Dodaj środowisko")}</Button>
+        </div>} />
+      <main className="usi-scroll min-h-0 flex-1 overflow-y-auto bg-background">
+        <div className="flex w-full flex-col gap-4 p-3 md:px-7 md:py-5">
+          {platform.isPending ? <p role="status" className="text-[13px]">{t("Wczytywanie…")}</p>
+            : platform.isError || !overview ? <ErrorState onRetry={() => void platform.refetch()} /> : (
+              <>
+                {!overview.agentOnline && (
+                  <div role="alert" className="usi-alert usi-a-warn"><TriangleAlert aria-hidden="true" className="size-4" />
+                    <div><b>{t("Program na serwerze nie odpowiada")}</b> {t("Środowiska działają dalej, ale zlecone operacje ruszą dopiero, gdy program wróci.")}</div></div>
+                )}
+                {overview.environments.length === 0
+                  ? <EmptyState icon={Building2} title="Nie ma jeszcze żadnego środowiska" description="Dodaj pierwszą firmę. Instalacja trwa kilka minut." />
+                  : <ul className="grid gap-3 xl:grid-cols-2">{overview.environments.map((environment) => (
+                    <EnvironmentCard key={environment.id} environment={environment} releases={overview.releases} busy={actions.pending}
+                      onAction={(action) => request(action, environment)} onInvite={() => setInviting(environment)}
+                      onLink={(email) => void showLink(environment, email)} />
+                  ))}</ul>}
+              </>
+            )}
+        </div>
+      </main>
+
+      {creating && <CreateDialog pending={actions.create.isPending} onClose={() => setCreating(false)} onSubmit={async (input) => {
+        try {
+          await actions.create.mutateAsync(input)
+          setCreating(false)
+        } catch (error) {
+          notify.error(t("Nie udało się dodać środowiska"), userError(error))
+        }
+      }} />}
+      {inviting && <InviteDialog environment={inviting} pending={actions.inviteAdmin.isPending} onClose={() => setInviting(undefined)} onSubmit={async (admin) => {
+        try {
+          await actions.inviteAdmin.mutateAsync({ id: inviting.id, admin })
+          setInviting(undefined)
+        } catch (error) {
+          notify.error(t("Nie udało się zaprosić administratora"), userError(error))
+        }
+      }} />}
+      {asked && <ConfirmDialog open onOpenChange={(open) => !open && setAsked(undefined)}
+        title={t(confirmations[asked.action].title, { name: asked.environment.name })} description={t(confirmations[asked.action].description)}
+        confirmLabel={confirmations[asked.action].confirm} destructive={confirmations[asked.action].destructive}
+        onConfirm={() => void run(asked.action, asked.environment)} />}
+      <Dialog open={Boolean(link)} onOpenChange={(open) => !open && setLink(undefined)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("Link aktywacyjny")}</DialogTitle>
+            <DialogDescription>{t("Widać go tylko teraz. Przekaż go bezpiecznie: kto go otworzy, ustawi hasło administratora {{email}}.", { email: link?.email ?? "" })}</DialogDescription>
+          </DialogHeader>
+          <div className="flex gap-2">
+            <Input readOnly aria-label={t("Link aktywacyjny")} value={link?.url ?? ""} onFocus={(event) => event.currentTarget.select()} />
+            <Button variant="outline" onClick={() => void copyLink()} aria-live="polite">{copied ? <><Check /> {t("Skopiowano")}</> : <><Copy /> {t("Kopiuj")}</>}</Button>
+          </div>
+          <DialogFooter><Button onClick={() => setLink(undefined)}>{t("Gotowe")}</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+}
+
+function stateChip(environment: PlatformEnvironment) {
+  if (environment.state === "RUNNING") {
+    return environment.healthy === false ? { label: "Nie odpowiada", tone: "usi-c-rk" } : { label: "Działa", tone: "usi-c-ok" }
+  }
+  if (environment.state === "CREATING") return { label: "Zakładane", tone: "usi-c-vi" }
+  if (environment.state === "FAILED") return { label: "Instalacja przerwana", tone: "usi-c-rk" }
+  return { label: "Zatrzymane", tone: "usi-c-pa" }
+}
+
+function EnvironmentCard({ environment, releases, busy, onAction, onInvite, onLink }: {
+  environment: PlatformEnvironment
+  releases: string[]
+  busy: boolean
+  onAction: (action: Action) => void
+  onInvite: () => void
+  onLink: (email: string) => void
+}) {
+  const t = useT()
+  const { job, state } = environment
+  const running = state === "RUNNING"
+  const working = jobActive(job)
+  const blocked = busy || working
+  const chip = stateChip(environment)
+  const canUpdate = updateAvailable(environment, releases)
+  return (
+    <li className="usi-card grid min-w-0 content-start gap-3 p-4" data-environment={environment.slug}>
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-[15px] font-semibold">{environment.name}</h2>
+          {running
+            ? <a className="inline-flex max-w-full items-center gap-1 text-[12.5px] text-muted-foreground underline-offset-2 hover:underline" href={environment.url} target="_blank" rel="noreferrer"><span className="truncate">{environment.url}</span><ExternalLink aria-hidden="true" className="size-3 shrink-0" /></a>
+            : <p className="truncate text-[12.5px] text-muted-foreground">{environment.url}</p>}
+        </div>
+        <span className={`usi-chip ${chip.tone}`}>{t(chip.label)}</span>
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={t("Akcje dla {{value0}}", { value0: environment.name })} />}><MoreHorizontal /></DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-[250px] p-1.5">
+            {running
+              ? <>
+                <DropdownMenuItem disabled={blocked} onClick={() => onAction("BACKUP")}>{t("Zrób kopię teraz")}</DropdownMenuItem>
+                <DropdownMenuItem disabled={blocked || !environment.previousRelease} onClick={() => onAction("ROLLBACK")}>{t("Wróć do poprzedniej wersji")}</DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem variant="destructive" disabled={blocked} onClick={() => onAction("STOP")}>{t("Zatrzymaj")}</DropdownMenuItem>
+              </>
+              : <>
+                <DropdownMenuItem disabled={blocked || state === "CREATING"} onClick={() => onAction("START")}>{state === "FAILED" ? t("Ponów instalację") : t("Uruchom")}</DropdownMenuItem>
+                <DropdownMenuItem variant="destructive" disabled={blocked || state !== "STOPPED"} onClick={() => onAction("ARCHIVE")}>{t("Ukryj")}</DropdownMenuItem>
+              </>}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+
+      {job && working && (
+        <p role="status" className="usi-alert usi-a-info text-[13px]"><Loader2 aria-hidden="true" className="size-4 animate-spin" />
+          <span>{t(jobLabels[job.kind] ?? "Operacja w toku")}{job.status === "QUEUED" ? ` — ${t("czeka w kolejce")}` : job.step ? ` — ${t(stepLabels[job.step] ?? "w toku")}` : ""}</span></p>
+      )}
+      {job?.status === "FAILED" && (
+        <p role="alert" className="usi-alert usi-a-warn text-[13px]"><TriangleAlert aria-hidden="true" className="size-4" />
+          <span><b>{t(jobLabels[job.kind] ?? "Operacja w toku")}</b> {t(jobErrorText(job.errorCode))}</span></p>
+      )}
+
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[13px] sm:grid-cols-4">
+        <Fact label={t("Wersja")} value={environment.release ?? "—"} />
+        <Fact label={t("Aktywne konta")} value={environment.activeUsers ?? "—"} />
+        <Fact label={t("Połączone usługi")} value={environment.connectedProviders ?? "—"} />
+        <Fact label={t("Ostatnia kopia")} value={environment.lastBackupAt ? formatDateTime(environment.lastBackupAt) : t("brak")} />
+      </dl>
+
+      {canUpdate && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border p-2.5 text-[13px]">
+          <span className="min-w-0 flex-1">{t("Dostępna nowa wersja {{version}}", { version: releases[0] })}</span>
+          <Button size="sm" disabled={blocked} onClick={() => onAction("UPDATE")}><ArrowUpCircle /> {t("Aktualizuj")}</Button>
+        </div>
+      )}
+
+      <section aria-label={t("Administratorzy")} className="grid gap-1.5 border-t pt-3">
+        <div className="flex items-center gap-2"><h3 className="flex-1 text-[13px] font-medium">{t("Administratorzy")}</h3>
+          <Button variant="outline" size="sm" disabled={busy || !running} onClick={onInvite}><Plus /> {t("Dodaj")}</Button></div>
+        <ul className="grid gap-1.5">{environment.admins.map((admin) => (
+          <li key={admin.email} className="flex flex-wrap items-center gap-2 text-[13px]">
+            <span className="min-w-0 flex-1 truncate">{admin.fullName} <span className="text-muted-foreground">{admin.email}</span></span>
+            {admin.linkReady
+              ? <Button size="sm" variant="outline" disabled={busy} onClick={() => onLink(admin.email)}>{t("Pokaż link")}</Button>
+              : <span className="text-xs text-muted-foreground">{admin.invitedAt ? t("link już pokazany albo wygasł") : t("zaproszenie w przygotowaniu")}</span>}
+          </li>
+        ))}</ul>
+      </section>
+    </li>
+  )
+}
+
+function Fact({ label, value }: { label: string; value: string | number }) {
+  return <div className="min-w-0"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="truncate font-medium" title={String(value)}>{value}</dd></div>
+}
+
+function CreateDialog({ pending, onClose, onSubmit }: { pending: boolean; onClose: () => void; onSubmit: (input: EnvironmentInput) => Promise<void> }) {
+  const t = useT()
+  const [name, setName] = useState("")
+  const [slug, setSlug] = useState<string>()
+  const [adminName, setAdminName] = useState("")
+  const [adminEmail, setAdminEmail] = useState("")
+  const address = slug ?? suggestSlug(name)
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    void onSubmit({ name: name.trim(), slug: address, adminEmail: adminEmail.trim(), adminName: adminName.trim() })
+  }
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <form className="grid gap-4" onSubmit={submit}>
+          <DialogHeader>
+            <DialogTitle>{t("Nowe środowisko")}</DialogTitle>
+            <DialogDescription>{t("Powstanie osobny HDInbox z własną bazą i hasłami. Zajmie to kilka minut; możesz zamknąć tę stronę.")}</DialogDescription>
+          </DialogHeader>
+          <LabelledInput label={t("Nazwa firmy")} value={name} onChange={setName} maxLength={120} />
+          <LabelledInput label={t("Adres")} hint={t("3–31 znaków: małe litery, cyfry i myślniki. Później nie można go zmienić.")} value={address} onChange={setSlug} maxLength={31} pattern="[a-z][a-z0-9\-]{1,29}[a-z0-9]" />
+          <LabelledInput label={t("Imię i nazwisko administratora")} value={adminName} onChange={setAdminName} maxLength={200} />
+          <LabelledInput label={t("E-mail administratora")} type="email" value={adminEmail} onChange={setAdminEmail} maxLength={320} />
+          <DialogFooter><Button type="button" variant="outline" onClick={onClose}>{t("Anuluj")}</Button><Button type="submit" disabled={pending}>{t("Utwórz")}</Button></DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function InviteDialog({ environment, pending, onClose, onSubmit }: {
+  environment: PlatformEnvironment
+  pending: boolean
+  onClose: () => void
+  onSubmit: (admin: { email: string; fullName: string }) => Promise<void>
+}) {
+  const t = useT()
+  const [fullName, setFullName] = useState("")
+  const [email, setEmail] = useState("")
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); void onSubmit({ email: email.trim(), fullName: fullName.trim() }) }}>
+          <DialogHeader>
+            <DialogTitle>{t("Dodaj administratora")}</DialogTitle>
+            <DialogDescription>{t("Dostanie pełne uprawnienia tylko w środowisku {{name}}. Po chwili pojawi się link do ustawienia hasła.", { name: environment.name })}</DialogDescription>
+          </DialogHeader>
+          <LabelledInput label={t("Imię i nazwisko administratora")} value={fullName} onChange={setFullName} maxLength={200} />
+          <LabelledInput label={t("E-mail administratora")} type="email" value={email} onChange={setEmail} maxLength={320} />
+          <DialogFooter><Button type="button" variant="outline" onClick={onClose}>{t("Anuluj")}</Button><Button type="submit" disabled={pending}>{t("Zaproś")}</Button></DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function LabelledInput({ label, hint, value, onChange, ...input }: {
+  label: string; hint?: string; value: string; onChange: (value: string) => void; maxLength: number; type?: string; pattern?: string
+}) {
+  return <label className="grid gap-1.5 text-[13px]"><span className="font-medium">{label}</span>
+    <Input required value={value} onChange={(event) => onChange(event.target.value)} {...input} />
+    {hint && <span className="text-xs text-muted-foreground">{hint}</span>}</label>
+}

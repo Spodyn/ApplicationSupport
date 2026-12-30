@@ -78,8 +78,8 @@ class TdlibCacheWiringTests(unittest.TestCase):
         self.assertIn("FROM scratch AS tdlib\nCOPY --from=tdlib-build /out/ /out/", DOCKERFILE.replace("\r\n", "\n"))
         self.assertIn("COPY --from=tdlib /out/libtdjson.so /out/TDLib-LICENSE /opt/usi/", DOCKERFILE)
 
-    def test_ci_and_deployment_restore_the_exact_key_with_pinned_actions(self):
-        for name in [".github/workflows/ci.yml", ".github/workflows/deploy-staging.yml"]:
+    def test_ci_restores_the_exact_key_with_pinned_actions(self):
+        for name in [".github/workflows/ci.yml"]:
             with self.subTest(workflow=name):
                 workflow = (ROOT / name).read_text(encoding="utf-8")
                 self.assertIn('tdlib_cache.py key >> "$GITHUB_OUTPUT"', workflow)
@@ -90,9 +90,6 @@ class TdlibCacheWiringTests(unittest.TestCase):
                 self.assertNotIn("pull_request_target", workflow)
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         self.assertIn('--build-context "tdlib=$RUNNER_TEMP/usi-tdlib"', ci)
-        script = (ROOT / "infra/staging/build-images.sh").read_text(encoding="utf-8")
-        self.assertIn('tdlib_cache.py ensure "$USI_TDLIB_BUILD_CONTEXT"', script)
-        self.assertIn('--build-context "tdlib=$USI_TDLIB_BUILD_CONTEXT"', script)
 
 
 if __name__ == "__main__":

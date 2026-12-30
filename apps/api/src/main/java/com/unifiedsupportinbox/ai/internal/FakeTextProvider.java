@@ -27,14 +27,18 @@ final class FakeTextProvider implements AiTextProvider {
                     + " wiadomości.\n• Ostatnia: " + lastLine(request.input());
             case REPLY_SUGGESTION -> "Dzień dobry, dziękujemy za wiadomość — sprawdzamy to i wrócimy z odpowiedzią. (atrapa)";
             case CLASSIFICATION -> classification(request.input(), request.topics());
+            case TAGGING -> "{\"tag\":\"" + topic(request.input(), request.topics()) + "\"}";
         };
     }
 
     private static String classification(String input, List<String> topics) {
+        return "{\"topic\":\"" + topic(input, topics) + "\",\"urgent\":" + URGENT.matcher(input).find() + "}";
+    }
+
+    private static String topic(String input, List<String> topics) {
         String lower = input.toLowerCase(Locale.ROOT);
-        String topic = topics.stream().filter(candidate -> lower.contains(candidate.toLowerCase(Locale.ROOT))).findFirst()
-                .orElse(topics.isEmpty() ? "" : topics.getLast());
-        return "{\"topic\":\"" + topic.replace("\"", "") + "\",\"urgent\":" + URGENT.matcher(input).find() + "}";
+        return topics.stream().filter(candidate -> lower.contains(candidate.toLowerCase(Locale.ROOT))).findFirst()
+                .orElse(topics.isEmpty() ? "" : topics.getLast()).replace("\"", "");
     }
 
     private static String lastLine(String input) {

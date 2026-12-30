@@ -156,6 +156,8 @@ RETURNING event.*;
 
 The concrete ready/claimed states belong to the outbox implementation ticket; the invariant here is atomic, non-blocking ownership of a due row before external I/O. Commit the claim promptly. Publishing to RabbitMQ/provider HTTP happens after commit; completion/retry metadata is persisted in a later transaction. Crash recovery relies on durable status/attempt timestamps and idempotent effects, not on holding a database lock during I/O.
 
+Delivered (`PUBLISHED`) outbox rows are removed 7 days after delivery (`OutboxCleanup`, hourly); undelivered rows are never removed. Periodic discovery emits `application.settings_changed` only for a real change, not for its leases and timestamps (V85).
+
 ### 4.4 Isolation policy by use case
 
 | Use case | Isolation / locking | Conflict/retry rule |
@@ -226,7 +228,7 @@ Each customer has separate deployment, PostgreSQL DB, object storage, secrets an
 
 Initial production baseline is a dedicated EU Linux VM (recommended first provider Hetzner Cloud), Ubuntu24.04 LTS, Caddy, Docker/Compose and immutable GHCR digest. Initial benchmark 8vCPU/32GiB/NVMe; validated performance tests determine actual safe sizing.
 
-Staging may auto-deploy after gates. Production cutover requires protected human approval; Codex does not receive production credentials.
+The operator updates the test server (DEC-STAGING-SERVER-001). Production cutover requires protected human approval; Codex does not receive production credentials.
 
 ## 10. Source hierarchy
 

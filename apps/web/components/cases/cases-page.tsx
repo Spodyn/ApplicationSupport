@@ -181,7 +181,7 @@ function CaseWorkspace({
   const now = useSlaClock(Boolean(detailQuery.data?.sla.operational || records.some((record) => record.sla.operational)))
   const presentations = useMemo(() => records.map((record) => toPresentation(record, t, now)), [records, t, now])
   const aiStatus = useAiStatus()
-  const insightsQuery = useCaseInsights(records.map((record) => record.id), Boolean(aiStatus.data?.aiAvailable))
+  const insightsQuery = useCaseInsights(records.map((record) => record.id), Boolean(aiStatus.data?.aiAvailable || aiStatus.data?.caseTagsAvailable))
   const insights = useMemo(() => new Map((insightsQuery.data ?? []).map((insight) => [insight.caseId, insight])), [insightsQuery.data])
   const detail = detailQuery.data
   const listed = presentations.find((item) => item.id === selectedId)
@@ -422,7 +422,7 @@ function CaseWorkspace({
                     {!separated && <FilterSelect label={t("Dostawca")} value={providerFilter} onChange={(value) => {
                       setProviderFilter(value as typeof providerFilter)
                       onProviderChange(value ? value as Channel : undefined)
-                    }} options={[{ value: "slack", label: "Slack" }, { value: "teams", label: "Teams" }, { value: "telegram", label: "Telegram" }, { value: "email", label: "E-mail" }, { value: "whatsapp", label: "WhatsApp" }, { value: "discord", label: "Discord" }]} />}
+                    }} options={[{ value: "slack", label: "Slack" }, { value: "teams", label: "Teams" }, { value: "telegram", label: "Telegram" }, { value: "email", label: "E-mail" }, { value: "whatsapp", label: "WhatsApp" }, { value: "discord", label: "Discord" }, { value: "teams_personal", label: "Teams Free" }]} />}
                     <FilterSelect label={t("Właściciel")} value={ownerFilter} onChange={setOwnerFilter} options={(filterOptions.data?.owners ?? []).map((item) => ({ value: item.id, label: item.name }))} />
                     <FilterSelect label={t("Klient")} value={customerFilter} onChange={setCustomerFilter} options={(filterOptions.data?.customers ?? []).map((item) => ({ value: item.id, label: item.name }))} />
                     <FilterSelect label={t("Kanał")} value={channelFilter} onChange={setChannelFilter} options={(filterOptions.data?.channels ?? []).map((item) => ({ value: item.id, label: item.name }))} />

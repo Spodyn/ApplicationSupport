@@ -170,6 +170,8 @@ class DiscordChannelIntegrationTests {
         UUID first = jdbc.queryForObject("SELECT id FROM cases WHERE external_thread_key = '444444444444444441'", UUID.class);
         assertThat(jdbc.queryForList("SELECT body FROM messages WHERE case_id = ? ORDER BY created_at, id", String.class, first))
                 .containsExactly("Bot nie odpowiada na komendy", "Nadal nie działa", "Szczegóły w wątku");
+        assertThat(jdbc.queryForObject("SELECT health = 'HEALTHY' AND last_event_at IS NOT NULL FROM integrations WHERE id = ?", Boolean.class, integrationId))
+                .as("a received message shows in the connection's state").isTrue();
         assertThat(jdbc.queryForObject("SELECT author_name FROM messages WHERE case_id = ? ORDER BY created_at LIMIT 1", String.class, first))
                 .isEqualTo("Kasia");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM messages WHERE body = 'Automatyczny komunikat'", Integer.class)).isZero();

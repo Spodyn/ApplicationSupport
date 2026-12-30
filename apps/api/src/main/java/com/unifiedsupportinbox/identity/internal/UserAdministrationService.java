@@ -39,6 +39,7 @@ class UserAdministrationService {
     private final PasswordEncoder encoder;
     private final AuditEventStore audit;
     private final AccountMailer mailer;
+    private final PlatformOperators operators;
 
     UserAdministrationService(
             UserAccountRepository users,
@@ -47,7 +48,8 @@ class UserAdministrationService {
             JdbcTemplate jdbc,
             PasswordEncoder encoder,
             AuditEventStore audit,
-            AccountMailer mailer) {
+            AccountMailer mailer,
+            PlatformOperators operators) {
         this.users = users;
         this.permissionStore = permissionStore;
         this.permissionService = permissionService;
@@ -55,6 +57,7 @@ class UserAdministrationService {
         this.encoder = encoder;
         this.audit = audit;
         this.mailer = mailer;
+        this.operators = operators;
     }
 
     @Transactional(readOnly = true)
@@ -98,6 +101,7 @@ class UserAdministrationService {
     @Transactional
     UserView update(UsiSessionPrincipal actor, UUID userId, UserInput input) {
         requireManager(actor);
+        operators.requireMayManage(actor.userId(), userId);
         validateInput(input);
         lockAdministrators();
         UserAccount target = requireUser(userId);
@@ -123,6 +127,7 @@ class UserAdministrationService {
     @Transactional
     UserView deactivate(UsiSessionPrincipal actor, UUID userId) {
         requireManager(actor);
+        operators.requireMayManage(actor.userId(), userId);
         if (actor.userId().equals(userId)) {
             throw ApiProblemException.conflict("You cannot deactivate your own account.");
         }
@@ -140,6 +145,7 @@ class UserAdministrationService {
     @Transactional
     void delete(UsiSessionPrincipal actor, UUID userId) {
         requireManager(actor);
+        operators.requireMayManage(actor.userId(), userId);
         if (actor.userId().equals(userId)) throw ApiProblemException.conflict("You cannot delete your own account.");
         lockAdministrators();
         UserAccount target = requireUser(userId);
@@ -161,6 +167,7 @@ class UserAdministrationService {
     @Transactional
     CredentialToken issueInvitation(UsiSessionPrincipal actor, UUID userId) {
         requireManager(actor);
+        operators.requireMayManage(actor.userId(), userId);
         UserAccount target = requireUser(userId);
         target.setPasswordHash(null);
         users.saveAndFlush(target);
@@ -169,9 +176,28 @@ class UserAdministrationService {
                 issueToken(actor, target, "INVITATION", INVITATION_TTL, "USER_INVITATION_CREATED"));
     }
 
+    /**
+     * The service owner creates or re-invites a company's administrator. An account that already works keeps its
+     * password; the returned link lets the invited person set a new one.
+     */
+    @Transactional
+    CredentialToken inviteAdministrator(String email, String fullName) {
+        lockAdministrators();
+        UserAccount target = users.findByEmailIgnoreCase(email.strip()).orElse(null);
+        if (target == null) {
+            target = users.saveAndFlush(new UserAccount(email, fullName, null, UserRole.ADMIN, true, null, null));
+            permissionStore.replaceExplicitPermissions(target.id(), PermissionCatalog.ALL);
+        } else if (target.role() != UserRole.ADMIN || !target.active()) {
+            throw ApiProblemException.conflict("This account exists and is not an active administrator.");
+        }
+        return issueToken(null, target, target.passwordHash() == null ? "INVITATION" : "PASSWORD_RESET",
+                INVITATION_TTL, "ADMIN_INVITED_BY_PLATFORM");
+    }
+
     @Transactional
     CredentialToken issuePasswordReset(UsiSessionPrincipal actor, UUID userId) {
         requireManager(actor);
+        operators.requireMayManage(actor.userId(), userId);
         UserAccount target = requireUser(userId);
         return mailed(target, AccountMailer.Kind.PASSWORD_RESET,
                 issueToken(actor, target, "PASSWORD_RESET", RESET_TTL, "USER_PASSWORD_RESET_CREATED"));

@@ -15,7 +15,7 @@ interface AiTextProvider {
     /** Generates text, or JSON when {@code request.json()}; blocking, so never call it inside a database transaction. */
     String generate(Request request);
 
-    enum Task { SUMMARY, REPLY_SUGGESTION, CLASSIFICATION }
+    enum Task { SUMMARY, REPLY_SUGGESTION, CLASSIFICATION, TAGGING }
 
     record Request(Task task, String instruction, String input, List<String> topics, boolean json, int maxOutputTokens) {
     }

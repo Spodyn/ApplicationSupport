@@ -423,7 +423,7 @@ test('application hints update a second administrator within two seconds without
     await second.goto('/statistics')
     const responses: string[] = []
     second.on('response', response => {
-      if (response.url().endsWith('/api/v1/statistics/records')) responses.push(response.url())
+      if (response.url().includes('/api/v1/statistics/records')) responses.push(response.url())
     })
     await expect(second.getByRole('heading', {name: 'Statistics', exact: true})).toBeVisible()
     const previous = responses.length
@@ -1049,7 +1049,7 @@ for (const visibility of ['public', 'private'] as const) {
   })
 }
 
-test('internal Case notes stay in USI with independent drafts, realtime and public delivery', async ({page, browser, baseURL}) => {
+test('internal Case notes stay in HDInbox with independent drafts, realtime and public delivery', async ({page, browser, baseURL}) => {
   const author = await testAccount(page, 'account')
   const viewer = await testAccount(page)
   fixtures.set(page, author)
@@ -2057,9 +2057,10 @@ for (const visibility of ['public', 'private'] as const) {
           await image.scrollIntoViewIfNeeded()
           await expect.poll(() => image.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
         } else {
-          const link = feed.getByRole('link', {name: new RegExp(fileName)})
-          await expect(link).toContainText(fixture.extension.toUpperCase())
-          await expect(link.locator('svg').first()).toBeVisible()
+          const card = feed.locator('[data-case-attachment="' + item.id + '"]')
+          await expect(card).toContainText(fixture.extension.toUpperCase())
+          await expect(card.locator('svg').first()).toBeVisible()
+          await expect(card.getByRole('link', {name: 'Pobierz ' + fileName, exact: true})).toHaveAttribute('href', url)
         }
       }
       const selected = (await inboundItems()).find((item: {detectedContentType: string}) => item.detectedContentType === 'image/png')

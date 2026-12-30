@@ -1,6 +1,8 @@
 package com.unifiedsupportinbox.provider.teams.internal;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 import com.unifiedsupportinbox.integration.IntegrationProvider;
 import com.unifiedsupportinbox.messaging.*;
@@ -68,5 +70,25 @@ class TeamsOutboundAttachmentsTests {
         when(security.requireClean(pdf.id())).thenThrow(ProviderAttachmentException.validation("POLICY_ATTACHMENT_QUARANTINED"));
         assertThatThrownBy(()->service().prepare(command)).isInstanceOf(ProviderAttachmentException.class);
         verifyNoInteractions(files,objects);
+    }
+    @Test void sharedAccountImagesAreHostedInsideTheReplyWithoutSharePoint() {
+        var image=attachment("photo.png","image/png",3);when(objects.open("object-key")).thenReturn(new ByteArrayInputStream(new byte[]{1,2,3}));
+        when(metadata.findByMessageId(command.messageId())).thenReturn(List.of(image));
+        assertThat(service().accountFiles(command.messageId()).images()).singleElement().satisfies(hosted->{
+            assertThat(hosted.contentType()).isEqualTo("image/png");assertThat(hosted.bytes()).containsExactly(1,2,3);});
+        verify(security).requireClean(image.id());verifyNoInteractions(files);
+    }
+    @Test void sharedAccountUploadsDocumentsAndLargeImagesToTheChannelFolder() {
+        var pdf=attachment("raport: maj?.pdf","application/pdf",100);var large=attachment("large.png","image/png",2_900_001);
+        when(metadata.findByMessageId(command.messageId())).thenReturn(List.of(pdf,large));
+        var prepared=service().accountFiles(command.messageId());
+        assertThat(prepared.images()).isEmpty();assertThat(prepared.files()).containsExactly(pdf,large);
+        verifyNoInteractions(files,objects);
+        var folder=new TeamsFilesHttpClient.FileLocation("drive","folder",java.util.Set.of());
+        when(files.channelFolder("token","team","channel")).thenReturn(folder);
+        var stored=new TeamsFilesHttpClient.ChannelFile("drive","item","11111111-1111-4111-8111-111111111111","https://acme.sharepoint.com/a.pdf","a.pdf");
+        when(files.uploadAs(eq("token"),eq(folder),eq("raport_ maj_.pdf"),eq("application/pdf"),eq(100L),any())).thenReturn(stored);
+        assertThat(service().share("token","team","channel",List.of(pdf))).containsExactly(stored);
+        verify(metadata).recordProviderFileId(pdf.id(),"teams:item");
     }
 }

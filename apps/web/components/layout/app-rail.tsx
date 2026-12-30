@@ -32,7 +32,7 @@ export function AppRail({
 
   return (
     <nav aria-label={t("Nawigacja główna")} className="usi-rail-nav">
-      <Link href="/cases" onClick={onNavigate} className="mb-3.5 flex" aria-label="Unified Support Inbox">
+      <Link href="/cases" onClick={onNavigate} className="mb-3.5 flex" aria-label="HDInbox">
         <BrandMark />
       </Link>
 

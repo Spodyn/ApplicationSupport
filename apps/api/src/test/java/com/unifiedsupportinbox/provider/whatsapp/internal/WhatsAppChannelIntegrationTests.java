@@ -60,6 +60,9 @@ class WhatsAppChannelIntegrationTests {
     private static final String ADMIN_CREDENTIAL = "test-only-wa-admin-credential";
     private static final String USER_EMAIL = "wa-user@example.test";
     private static final String USER_CREDENTIAL = "test-only-wa-user-credential";
+    private static final String ACCOUNT_ID = "9988776655";
+    private static final String APP_ID = "5544332211";
+    private static final List<String> SETUP = new CopyOnWriteArrayList<>();
     private static final List<String> SENT = new CopyOnWriteArrayList<>();
     private static final AtomicReference<String> SEND_RESPONSE = new AtomicReference<>();
 
@@ -85,6 +88,7 @@ class WhatsAppChannelIntegrationTests {
                 "--spring.session.jdbc.initialize-schema=never", "--usi.bootstrap-admin.enabled=false",
                 "--usi.object-storage.access-key=test-only-access", "--usi.object-storage.secret-key=test-only-secret",
                 "--usi.object-storage.endpoint=http://127.0.0.1:9", "--management.otlp.metrics.export.enabled=false",
+                "--usi.provider-callbacks.whatsapp=https://hooks.example.test/api/v1/provider-callbacks/whatsapp",
                 "--usi.providers.whatsapp.graph-base-url=http://127.0.0.1:" + graph.getAddress().getPort() + "/v23.0");
         jdbc = context.getBean(JdbcTemplate.class);
         origin = URI.create("http://127.0.0.1:" + context.getEnvironment().getProperty("local.server.port"));
@@ -127,6 +131,8 @@ class WhatsAppChannelIntegrationTests {
         assertThat(view.path("appSecretConfigured").asBoolean()).isTrue();
         assertThat(view.path("webhookUrl").asText()).endsWith("/api/v1/provider-callbacks/whatsapp/" + integrationId);
         assertThat(verifyToken).hasSizeGreaterThanOrEqualTo(32);
+        assertThat(view.path("webhookRegistered").asBoolean()).as("no business account ID, so the steps stay manual").isFalse();
+        assertThat(SETUP).isEmpty();
 
         List<byte[]> stored = jdbc.queryForList("SELECT ciphertext FROM provider_installed_secrets WHERE secret_ref = ?",
                 byte[].class, "installed/whatsapp/" + PHONE_NUMBER_ID);
@@ -146,6 +152,36 @@ class WhatsAppChannelIntegrationTests {
 
     @Test
     @Order(2)
+    void theWebhookAndTheNumberAreSetUpInMetaWithoutManualSteps() throws Exception {
+        var admin = login(ADMIN_EMAIL, ADMIN_CREDENTIAL);
+        String path = "/api/v1/admin/integrations/" + integrationId + "/whatsapp-number";
+        String settings = "{\"defaultCustomerId\":\"" + customerId + "\",\"businessAccountId\":\"%s\",\"registrationPin\":\"%s\"}";
+        assertThat(admin.send("PUT", path, settings.formatted("abc", "")).statusCode()).isEqualTo(400);
+        assertThat(admin.send("PUT", path, settings.formatted(ACCOUNT_ID, "12")).statusCode()).isEqualTo(400);
+        var refused = admin.send("PUT", path, settings.formatted(ACCOUNT_ID, "000000"));
+        assertThat(refused.statusCode()).isEqualTo(400);
+        assertThat(refused.body()).contains("WHATSAPP_REGISTRATION_REJECTED").doesNotContain("000000");
+        SETUP.clear();
+
+        var saved = admin.send("PUT", path, settings.formatted(ACCOUNT_ID, "123456"));
+        assertThat(saved.statusCode()).as(saved.body()).isEqualTo(200);
+        JsonNode view = JSON.readTree(saved.body());
+        assertThat(view.path("webhookRegistered").asBoolean()).isTrue();
+        assertThat(view.path("businessAccountId").asText()).isEqualTo(ACCOUNT_ID);
+        assertThat(view.path("status").asText()).as("saving settings does not stop receiving messages").isEqualTo("ENABLED");
+        String callback = "https://hooks.example.test/api/v1/provider-callbacks/whatsapp/" + integrationId;
+        assertThat(view.path("webhookUrl").asText()).isEqualTo(callback);
+        assertThat(SETUP).hasSize(4);
+        assertThat(SETUP.get(0)).startsWith("Bearer " + ACCESS_TOKEN + " /v23.0/" + PHONE_NUMBER_ID + "/register").contains("\"pin\":\"123456\"");
+        assertThat(SETUP.get(1)).startsWith("Bearer " + APP_ID + "|" + APP_SECRET + " /v23.0/" + APP_ID + "/subscriptions")
+                .contains(callback).contains(verifyToken).contains("\"fields\":\"messages\"");
+        assertThat(SETUP.get(2)).startsWith("Bearer " + ACCESS_TOKEN + " /v23.0/" + ACCOUNT_ID + "/subscribed_apps");
+        assertThat(SETUP.get(3)).startsWith("Bearer " + ACCESS_TOKEN + " /v23.0/" + PHONE_NUMBER_ID + " ").contains("override_callback_uri").contains(callback);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE metadata_json::text LIKE '%123456\"%' AND action = 'WHATSAPP_NUMBER_UPDATED' AND metadata_json::text LIKE '%pin%'", Integer.class)).isZero();
+    }
+
+    @Test
+    @Order(3)
     void metaVerificationAndSignedWebhooksAreEnforced() throws Exception {
         String path = "/api/v1/provider-callbacks/whatsapp/" + integrationId;
         assertThat(get(path + "?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=123").statusCode()).isEqualTo(403);
@@ -163,11 +199,13 @@ class WhatsAppChannelIntegrationTests {
     }
 
     @Test
-    @Order(3)
+    @Order(4)
     void aContactsMessagesOpenAndJoinOneCaseMappedToTheDefaultCustomer() throws Exception {
         String path = "/api/v1/provider-callbacks/whatsapp/" + integrationId;
         String first = webhook(CONTACT, "wamid.IN1", "text", "{\"body\":\"Dzień dobry, faktura się nie zgadza\"}");
         assertThat(post(path, first, sign(first)).statusCode()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT health = 'HEALTHY' AND last_event_at IS NOT NULL FROM integrations WHERE id = ?", Boolean.class, integrationId))
+                .as("a received message shows in the connection's state").isTrue();
         assertThat(post(path, first, sign(first)).statusCode()).as("a redelivered webhook is idempotent").isEqualTo(200);
         String image = webhook(CONTACT, "wamid.IN2", "image", "{\"id\":\"media-1\",\"caption\":\"zdjęcie faktury\",\"mime_type\":\"image/jpeg\"}");
         assertThat(post(path, image, sign(image)).statusCode()).isEqualTo(200);
@@ -193,7 +231,7 @@ class WhatsAppChannelIntegrationTests {
     }
 
     @Test
-    @Order(4)
+    @Order(5)
     void anAgentReplyGoesOutAsTextWithinTheWindow() throws Exception {
         UUID caseId = jdbc.queryForObject("SELECT id FROM cases WHERE provider = 'WHATSAPP'", UUID.class);
         var agent = login(USER_EMAIL, USER_CREDENTIAL);
@@ -232,7 +270,7 @@ class WhatsAppChannelIntegrationTests {
     }
 
     @Test
-    @Order(5)
+    @Order(6)
     void afterTwentyFourHoursWithoutACustomerMessageNoReplyIsOfferedOrAccepted() throws Exception {
         UUID caseId = jdbc.queryForObject("SELECT id FROM cases WHERE provider = 'WHATSAPP'", UUID.class);
         jdbc.update("UPDATE messages SET provider_created_at = now() - interval '25 hours', created_at = now() - interval '25 hours'"
@@ -292,6 +330,14 @@ class WhatsAppChannelIntegrationTests {
             String configured = SEND_RESPONSE.get();
             status = Integer.parseInt(configured.substring(0, 3));
             response = configured.substring(4);
+        } else if ("GET".equals(exchange.getRequestMethod()) && path.equals("/v23.0/app")) {
+            status = 200;
+            response = "{\"id\":\"" + APP_ID + "\"}";
+        } else if ("POST".equals(exchange.getRequestMethod())) {
+            String sent = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            SETUP.add(auth + " " + path + " " + sent);
+            status = sent.contains("\"pin\":\"000000\"") ? 400 : 200;
+            response = status == 200 ? "{\"success\":true}" : "{\"error\":{\"code\":133005}}";
         } else {
             status = 404;
             response = "{}";

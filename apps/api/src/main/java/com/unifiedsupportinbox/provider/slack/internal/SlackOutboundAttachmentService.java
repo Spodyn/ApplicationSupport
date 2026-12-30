@@ -34,7 +34,12 @@ class SlackOutboundAttachmentService {
         this.jdbc = jdbc;
     }
 
-    boolean uploadAll(MessageDeliveryProvider.DeliveryCommand command) {
+    boolean hasAttachments(java.util.UUID messageId) {
+        return !metadata.findByMessageId(messageId).isEmpty();
+    }
+
+    /** Uploads as the bot when {@code senderToken} is null, otherwise with the shared account's user token. */
+    boolean uploadAll(MessageDeliveryProvider.DeliveryCommand command, byte[] senderToken) {
         List<AttachmentMetadata> attachments = metadata.findByMessageId(command.messageId());
         if (attachments.isEmpty()) return false;
         if (command.externalThreadKey() == null || command.externalThreadKey().isBlank()) {
@@ -65,7 +70,8 @@ class SlackOutboundAttachmentService {
                             () -> objects.open(clean.storageKey()),
                             command.idempotencyKey() + ":" + clean.id()),
                     preparedFile(clean.id()),
-                    fileId -> recordPreparedFile(clean.id(), fileId));
+                    fileId -> recordPreparedFile(clean.id(), fileId),
+                    senderToken);
             metadata.recordProviderFileId(clean.id(), uploaded.providerFileId());
         }
         return true;

@@ -1,6 +1,6 @@
 import { expect, it } from "vitest"
 import type { AnalyticsFilters, AnalyticsRecord } from "@/lib/domain/analytics"
-import { buildAnalyticsResult } from "@/lib/services/analytics"
+import { analyticsRecordsFrom, buildAnalyticsResult } from "@/lib/services/analytics"
 
 it("retains stable customer identities in current work and filters despite equal display names", () => {
   const base: AnalyticsRecord = { id: "unassigned", createdAt: "2026-11-28T10:00:00Z",
@@ -138,4 +138,74 @@ it("lists every known agent in user performance, resolving missing names from th
   ]))
   const filtered = buildAnalyticsResult([base], users, { ...filters, userId: "idle" }, "2026-11-20T12:00:00Z")
   expect(filtered.userPerformance.map((row) => row.userId)).toEqual(["idle"])
+})
+
+it("averages first replies in business time instead of nights and weekends", () => {
+  const record: AnalyticsRecord = {
+    id: "weekend", createdAt: "2026-11-20T16:55:00Z", firstResponseStartedAt: "2026-11-20T16:55:00Z",
+    firstResponseAt: "2026-11-23T09:10:00Z", slaDeadlineAt: "2026-11-23T09:10:00Z", firstResponseWorkingSeconds: 900,
+    firstResponderId: "agent", firstResponderName: "Agent",
+    customerId: "customer", customerName: "Customer", platform: "teams", sourceChannel: "support",
+    status: "verification", workflowStatus: "OPEN", statusLabel: "Open", priority: "medium", tags: [], slaState: "met",
+  }
+  const result = buildAnalyticsResult([record], [], { dateFrom: "2026-11-20", dateTo: "2026-11-20" }, "2026-11-24T12:00:00Z")
+  expect(result.kpis.averageFirstResponseMinutes).toBe(15)
+  expect(result.clientPerformance[0].averageResponseMinutes).toBe(15)
+  expect(result.userPerformance[0].medianResponseMinutes).toBe(15)
+  expect(result.responseTimeSeries[0].averageMinutes).toBe(15)
+})
+
+const plain: AnalyticsRecord = {
+  id: "plain", createdAt: "2026-12-10T09:00:00Z", customerId: "customer", customerName: "Customer", platform: "slack",
+  sourceChannel: "support", status: "verification", workflowStatus: "OPEN", statusLabel: "Open", priority: "medium",
+  tags: [], slaState: "met",
+}
+
+it("ages open cases up to now, not up to the end of a day that has not finished", () => {
+  const buckets = (createdAt: string, at: string, timezone = "UTC") => buildAnalyticsResult([{ ...plain, createdAt }], [],
+    { dateFrom: "2026-12-10", dateTo: "2026-12-10" }, at, false, timezone).backlogAgeDistribution
+    .filter((item) => item.value).map((item) => item.bucket)
+  expect(buckets("2026-12-10T09:00:00Z", "2026-12-10T09:05:00Z")).toEqual(["0_1h"])
+  // A finished day is measured at its own midnight in the reporting time zone (23:00Z in Warsaw).
+  expect(buckets("2026-12-10T21:30:00Z", "2026-12-14T09:00:00Z", "Europe/Warsaw")).toEqual(["1_4h"])
+})
+
+it("credits work to the people and days it was done, so the team table adds up to the totals", () => {
+  const records: AnalyticsRecord[] = [
+    // Opened a week earlier, closed today by its owner.
+    { ...plain, id: "old", createdAt: "2026-12-03T09:00:00Z", claimedAt: "2026-12-03T09:10:00Z", claimedById: "anna", claimedByName: "Anna",
+      resolvedAt: "2026-12-10T11:00:00Z", resolutionWallSeconds: 7200, status: "resolved", workflowStatus: "RESOLVED",
+      resolutionReason: "resolved", userId: "anna", userName: "Anna" },
+    // Claimed by Anna today, later handed to Piotr; waiting overnight does not count as slow claiming.
+    { ...plain, id: "handed", claimedAt: "2026-12-10T10:00:00Z", claimedById: "anna", claimedByName: "Anna", claimWorkingSeconds: 600,
+      userId: "piotr", userName: "Piotr" },
+    // Set aside after a long time: not a resolution and not a resolution time.
+    { ...plain, id: "ignored", createdAt: "2026-12-01T09:00:00Z", resolvedAt: "2026-12-10T12:00:00Z", status: "ignored",
+      workflowStatus: "RESOLVED", resolutionReason: "spam", userId: "anna", userName: "Anna" },
+  ]
+  const result = buildAnalyticsResult(records, [], { dateFrom: "2026-12-10", dateTo: "2026-12-10" }, "2026-12-10T18:00:00Z")
+  const row = (id: string) => result.userPerformance.find((item) => item.userId === id)
+  expect(result.kpis).toMatchObject({ created: 1, claimed: 1, resolved: 1, ignored: 1, spam: 1, averageClaimMinutes: 10 })
+  expect(row("anna")).toMatchObject({ claimed: 1, resolved: 1, spam: 1, averageClaimMinutes: 10, averageResolutionMinutes: 120 })
+  expect(row("piotr")).toMatchObject({ claimed: 0, resolved: 0, currentlyAssigned: 1 })
+  expect(result.clientPerformance).toEqual([expect.objectContaining({ created: 1, resolved: 1, spam: 1, averageResolutionMinutes: 120 })])
+})
+
+it("keeps channels that share a name apart", () => {
+  const records: AnalyticsRecord[] = [
+    { ...plain, id: "a", channelId: "slack-general", sourceChannel: "general" },
+    { ...plain, id: "b", channelId: "teams-general", sourceChannel: "general", platform: "teams", customerName: "Other" },
+  ]
+  const filters = { dateFrom: "2026-12-10", dateTo: "2026-12-10" }
+  const { channels } = buildAnalyticsResult(records, [], filters, "2026-12-10T18:00:00Z").options
+  expect(channels.map((item) => item.value).sort()).toEqual(["slack-general", "teams-general"])
+  expect(new Set(channels.map((item) => item.label)).size).toBe(2)
+  expect(buildAnalyticsResult(records, [], { ...filters, sourceChannel: "teams-general" }, "2026-12-10T18:00:00Z").kpis.created).toBe(1)
+})
+
+it("asks the server only for the days a report and its comparison need", () => {
+  expect(analyticsRecordsFrom({ dateFrom: "2026-12-10", dateTo: "2026-12-12" }, "2026-12-20T10:00:00Z")).toBe("2026-12-10")
+  expect(analyticsRecordsFrom({ dateFrom: "2026-12-10", dateTo: "2026-12-12", comparePrevious: true }, "2026-12-20T10:00:00Z")).toBe("2026-12-07")
+  // The reporting time zone is not known yet, so a preset leaves a day of slack.
+  expect(analyticsRecordsFrom({ dateFrom: "", dateTo: "", datePreset: "today" }, "2026-12-20T10:00:00Z")).toBe("2026-12-19")
 })

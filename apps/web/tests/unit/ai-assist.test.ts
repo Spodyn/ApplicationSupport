@@ -42,7 +42,7 @@ describe("AI assistance and translation (DEC-AI-GEMINI-001, DEC-TRANSLATION-001)
 
   it("keeps the API boundary: unavailable by default and every call goes to the server", async () => {
     expect(mapAiStatus({ aiAvailable: false, aiQuotaExhausted: false, translationAvailable: false, translationLimitReached: false })).toEqual({
-      aiAvailable: false, aiQuotaExhausted: false, translationAvailable: false, translationLimitReached: false, targetLanguage: "pl", topics: [],
+      aiAvailable: false, aiQuotaExhausted: false, translationAvailable: false, translationLimitReached: false, targetLanguage: "pl", topics: [], caseTagsAvailable: false,
     })
     const calls: Array<{ method: string; path: string; body?: unknown; query?: unknown }> = []
     const repository = createAiRepository({

@@ -106,11 +106,15 @@ class SlackProviderAttachmentGateway implements ProviderAttachmentGateway {
 
     @Override
     public UploadedAttachment upload(UploadRequest request) {
-        return upload(request, null, java.util.function.UnaryOperator.identity());
+        return upload(request, null, java.util.function.UnaryOperator.identity(), null);
     }
 
+    /**
+     * Uploads as the bot, or with {@code senderToken} as the shared account; the caller keeps and clears that token.
+     * The bot token then only checks, on a retry, whether the file already reached the thread (files:read).
+     */
     UploadedAttachment upload(UploadRequest request, String preparedFileId,
-            java.util.function.UnaryOperator<String> recordPreparedFile) {
+            java.util.function.UnaryOperator<String> recordPreparedFile, byte[] senderToken) {
         if (request == null) throw new IllegalArgumentException("request is required.");
         CredentialReference integration = credentialFor(request.integrationId());
         if (integration == null) {
@@ -120,13 +124,14 @@ class SlackProviderAttachmentGateway implements ProviderAttachmentGateway {
         if (token == null) {
             throw ProviderAttachmentException.authentication("SLACK_BOT_TOKEN_MISSING");
         }
+        byte[] sender = senderToken != null ? senderToken : token;
         byte[] bytes = null;
         try {
             String fileId = preparedFileId;
             if (fileId == null) {
                 bytes = readBounded(request);
                 SlackAttachmentApiClient.UploadUrlResponse uploadUrl = slack.getUploadUrl(
-                        token, request.metadata().filename(), bytes.length);
+                        sender, request.metadata().filename(), bytes.length);
                 requireSuccessful(
                         uploadUrl.statusCode(), uploadUrl.ok(), uploadUrl.errorCode(), uploadUrl.retryAfter());
                 if (uploadUrl.providerFileId() == null || uploadUrl.uploadUri() == null) {
@@ -154,7 +159,7 @@ class SlackProviderAttachmentGateway implements ProviderAttachmentGateway {
             }
 
             SlackAttachmentApiClient.CompleteUploadResponse completed = slack.completeUpload(
-                    token,
+                    sender,
                     fileId,
                     request.metadata().filename(),
                     request.externalChannelId(),

@@ -27,7 +27,7 @@ and ticket ownership for each control.
 - State-changing authenticated browser commands are CSRF-protected.
 - Same-origin architecture is preferred; CORS deny/off by default, never wildcard for convenience.
 
-Production security headers include restrictive CSP, `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, strict referrer policy and HSTS for one year. `preload`/`includeSubDomains` are not enabled automatically.
+Production security headers include restrictive CSP, `frame-ancestors 'none'` (the only exception is an authorized CLEAN PDF attachment, which this application's own viewer may frame with `frame-ancestors 'self'`), `X-Content-Type-Options: nosniff`, strict referrer policy and HSTS for one year. `preload`/`includeSubDomains` are not enabled automatically.
 
 ## 3. Password and account security
 
@@ -185,7 +185,26 @@ The trusted-main workflow only qualifies (read-only token). Complete protected m
 - HTML mail is reduced to plain text (scripts, styles and markup removed) before it is stored or shown. Bodies are bounded to 20,000 characters.
 - Attachments: at most 20 per message, 25 MiB each. They are streamed through a bounded temporary file into quarantined object storage with SHA-256, then pass the common malware/file-type scan. They are downloadable or forwarded only when `CLEAN`; outgoing replies refuse any non-`CLEAN` attachment.
 - Outgoing `Message-ID` values are derived from the delivery idempotency key, so retries cannot send a second distinct message. The recipient is always the conversation's sender, never an address taken from message content.
-- An administrator can point IMAP/SMTP at any reachable host (same accepted SSRF boundary as system mail).
+- IMAP, SMTP and system mail servers must have a public address: a name that points to a private, loopback or otherwise special address is refused like an unknown host, because on a shared server that network holds databases and other companies' environments. A single-company installation with a mail relay in its own network sets `usi.outbound.allow-private-addresses=true` (`USI_OUTBOUND_ALLOW_PRIVATE_ADDRESSES`).
+
+## Customer environments and two-factor sign-in (DEC-PLATFORM-001)
+
+- `/api/v1/platform/**` needs an authority that comes only from server configuration plus two-factor sign-in; a full administrator gets 403. `/api/v1/platform-agent/**` and `/api/v1/provisioning/**` accept only their own bearer token, compared in constant time, and the environment entrance answers 404 for them.
+- The TOTP secret is stored encrypted, each code works once, and attempts are limited durably (10 per 15 minutes per account). There are no recovery codes: an administrator resets a lost phone, and the last administrator uses the server command in [OPERATIONS.md](OPERATIONS.md#lost-phone-of-the-last-administrator).
+- An administrator with `manage_users` may require two-factor sign-in for administrators or for everyone (DEC-MANDATORY-TWO-FACTOR-001). A session that signs in without it is locked on the server: every address except its own session, sign-out and the setup answers 403 `TWO_FACTOR_SETUP_REQUIRED`, including `/ws`, and it carries no permissions. Finishing the setup needs the password and a code. While it is required, nobody can switch it off for themselves.
+- An administrator's activation link is shown to the owner once and is then removed from the server.
+- Environment backups are encrypted and authenticated; a changed file is refused before anything is restored.
+
+## Request limits
+
+- One signed-in person, or one address without a session, may make `usi.api.requests-per-minute` API requests (default 1800, evenly refilled, per application instance); above that the answer is 429 with `Retry-After`. Sign-in, password and code attempts keep their own stricter limits in the database.
+
+## Personal Teams accounts (DEC-TEAMS-PERSONAL-001)
+
+- Administration routes (`/api/v1/admin/integrations/teams-personal`, `/{id}/teams-personal-account/**`) require ROLE_ADMIN plus `manage_integrations`; adding, signing in and signing out are audited without codes or tokens. The sign-in code is returned only to an administrator with `no-store`, and the browser links only to Microsoft hosts.
+- The session gives full access to the account's chats. It is AES-GCM encrypted in `provider_installed_secrets`, never in a process argument, environment variable, log or API answer. Signing out deletes it here; Microsoft offers no revocation for this sign-in, so the account owner can also end sessions in the Microsoft account.
+- Content of chats that are not turned on reaches the bridge's memory but is neither passed on nor stored.
+- Image addresses in messages are controlled by the sender. The bridge requests only `https` image objects on Teams' media hosts, and the session token is sent to no other host. Images pass the same type, size and malware checks as other attachments.
 
 ## WhatsApp and Discord channels (DEC-WHATSAPP-CHANNEL-001, DEC-DISCORD-CHANNEL-001)
 
@@ -194,6 +213,10 @@ The trusted-main workflow only qualifies (read-only token). Complete protected m
 - The WhatsApp webhook is public (no session, no CSRF) by necessity, and is authenticated instead: verification compares the generated verify token in constant time, and every POST must carry a valid `X-Hub-Signature-256` computed with the app secret over the raw body before any parsing. Unsigned or foreign payloads create nothing.
 - Discord replies disable all mentions (`allowed_mentions.parse=[]`), so a reply can never ping `@everyone`, roles or users. New Discord channels are ignored until an administrator turns them on.
 - Customer text from both providers is stored and shown as untrusted text, like every other provider.
+
+- Sender mode read (`GET /api/v1/admin/integrations/sender-mode/{provider}`, DEC-SENDER-MODE-001) requires ROLE_ADMIN plus `manage_integrations`; it is available only for SLACK and TEAMS and returns no secret, channel or customer data. The per-reply sender snapshot and its `CASE_REPLY_SENDER` audit hold only mode, version and an opaque identity reference, never tokens; delivery fails closed (no bot fallback) on a version change or a missing support-account connection. The Teams support-account token is sent only to the configured Graph base URL (official v1.0 by default, override for tests only), without redirects or logging, and only for the configured tenant. `ChannelMessage.ReadWrite` is broader than its use: USI calls only `softDelete`, and only for a reply it sent, on request of its author. The Slack support-account user token is used only for `chat.postMessage`, `chat.update`, `chat.delete` and the file upload of USI's own replies to the configured Slack Web API, only for the Integration's workspace, and its buffer is cleared after the call.
+- Sender mode change (`PUT` on the same path) requires the same role and permission plus CSRF protection, uses a version compare-and-swap (409) and audits the initiator (`SENDER_MODE_CHANGED`: provider, previous and new mode, version). `SUPPORT_ACCOUNT` fails closed without a matching connected account and full implementation readiness; no provider HTTP is performed.
+- Support-account OAuth (DEC-SENDER-MODE-001, N03) uses `.../sender-mode/{provider}/support-account/oauth/{start,callback}` and `DELETE .../support-account`, all ADMIN + `manage_integrations`. The `state` is 256-bit, single-use, session- and platform-bound with a 10-minute lifetime; Teams adds PKCE S256. Workspace/tenant and user identity are validated before anything is stored. Tokens are stored only encrypted (`provider_installed_secrets`, purpose-bound) and never appear in API responses, redirects, audit metadata or logs. Connect and disconnect are audited (`SUPPORT_ACCOUNT_CONNECTED`/`SUPPORT_ACCOUNT_DISCONNECTED`, provider only). The Teams id_token is trusted only after Spring Security OAuth2 JOSE verifies its RS256 signature (other algorithms, including `none`, are refused) against the Microsoft JWKS of the installed tenant (trusted configuration; no key URL is ever taken from the token), plus issuer `https://login.microsoftonline.com/{tid}/v2.0`, audience equal to the Teams client id, `exp`/`nbf`, and non-empty `tid` and `oid`; `tid` must then equal the installed tenant. Any failure ends in `EXCHANGE_FAILED` before anything is stored, without logging the token or claims. Tests use an in-memory key and a local JWKS, never Microsoft.
 
 - Slack OAuth state is 32 random bytes, bound to the administrator's session, single-use and valid for 10 minutes; a missing, foreign, expired or replayed state installs nothing.
 - The callback is an ADMIN + `manage_integrations` route like every other integration administration route; the token exchange uses HTTP Basic client authentication and runs outside a database transaction.

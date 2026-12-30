@@ -44,7 +44,7 @@ class AiSettingsService {
         long used = settings.translationUsage(now);
         return new AdminView(current.aiEnabled(), current.translationEnabled(), current.translationMonthlyLimit(), current.topics(),
                 current.version(), ai.configured(), ai.displayName(), quota.exhausted(now), translation.configured(), used,
-                used * 100 >= current.translationMonthlyLimit() * 80L);
+                used * 100 >= current.translationMonthlyLimit() * 80L, current.tagOnClose());
     }
 
     Status status() {
@@ -53,7 +53,7 @@ class AiSettingsService {
         boolean translationAvailable = current.translationEnabled() && translation.configured();
         return new Status(current.aiEnabled() && ai.configured(), quota.exhausted(now), translationAvailable,
                 translationAvailable && settings.translationUsage(now) >= current.translationMonthlyLimit(),
-                settings.interfaceLanguage(), current.topics());
+                settings.interfaceLanguage(), current.topics(), current.tagOnClose() && ai.configured());
     }
 
     @Transactional
@@ -73,8 +73,11 @@ class AiSettingsService {
             throw ApiProblemException.validationFailed("At most " + MAX_TOPICS + " topics of up to " + MAX_TOPIC_LENGTH + " characters.");
         }
         AiSettingsRepository.Settings before = settings.load();
+        // Clients from before the switch existed leave it out, which must not turn it off.
+        boolean tagOnClose = input.tagOnClose() == null ? before.tagOnClose() : input.tagOnClose();
+        if (tagOnClose && topics.isEmpty()) throw ApiProblemException.validationFailed("Tagging closed Cases needs at least one tag.");
         var next = new AiSettingsRepository.Settings(Boolean.TRUE.equals(input.aiEnabled()), Boolean.TRUE.equals(input.translationEnabled()),
-                limit, topics, before.version(), before.updatedAt());
+                limit, topics, before.version(), before.updatedAt(), tagOnClose);
         settings.update(next, input.version(), AuditActors.userId(actor))
                 .orElseThrow(() -> ApiProblemException.conflict("The settings changed meanwhile. Refresh and try again."));
         Map<String, Object> metadata = new LinkedHashMap<>();
@@ -82,19 +85,21 @@ class AiSettingsService {
         metadata.put("translationEnabled", next.translationEnabled());
         metadata.put("translationMonthlyLimit", limit);
         metadata.put("topicCount", topics.size());
+        metadata.put("tagOnClose", tagOnClose);
         audit.append(AuditActors.type(actor), AuditActors.userId(actor), "AI_SETTINGS_UPDATED", "AI_SETTINGS", SETTINGS_ENTITY, null, metadata);
         return view();
     }
 
-    record SettingsInput(Boolean aiEnabled, Boolean translationEnabled, Integer translationMonthlyLimit, List<String> topics, Long version) {
+    record SettingsInput(Boolean aiEnabled, Boolean translationEnabled, Integer translationMonthlyLimit, List<String> topics, Long version,
+            Boolean tagOnClose) {
     }
 
     record AdminView(boolean aiEnabled, boolean translationEnabled, int translationMonthlyLimit, List<String> topics, long version,
             boolean aiConfigured, String aiProvider, boolean aiQuotaExhausted, boolean translationConfigured,
-            long translationUsedThisMonth, boolean translationWarning) {
+            long translationUsedThisMonth, boolean translationWarning, boolean tagOnClose) {
     }
 
     record Status(boolean aiAvailable, boolean aiQuotaExhausted, boolean translationAvailable, boolean translationLimitReached,
-            String targetLanguage, List<String> topics) {
+            String targetLanguage, List<String> topics, boolean caseTagsAvailable) {
     }
 }

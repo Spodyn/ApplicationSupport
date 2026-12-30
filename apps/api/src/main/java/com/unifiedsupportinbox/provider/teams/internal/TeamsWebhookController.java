@@ -16,10 +16,11 @@ class TeamsWebhookController {
     private final ProviderIntegrationCredentialLookup integrations;
     private final ObjectMapper json;
     private TeamsTeamMembership membership;
+    private TeamsApplications applications;
     private com.unifiedsupportinbox.integration.ProviderConnectionConfiguration connections;
     private com.unifiedsupportinbox.channel.ChannelIngestionPolicy channels;
     @org.springframework.beans.factory.annotation.Autowired
-    void onboarding(TeamsTeamMembership membership,com.unifiedsupportinbox.integration.ProviderConnectionConfiguration connections,com.unifiedsupportinbox.channel.ChannelIngestionPolicy channels){this.membership=membership;this.connections=connections;this.channels=channels;}
+    void onboarding(TeamsApplications applications,TeamsTeamMembership membership,com.unifiedsupportinbox.integration.ProviderConnectionConfiguration connections,com.unifiedsupportinbox.channel.ChannelIngestionPolicy channels){this.applications=applications;this.membership=membership;this.connections=connections;this.channels=channels;}
     TeamsWebhookController(TeamsJwtAuthenticator authenticator, TeamsInboundDeliveryService deliveries,
             ProviderIntegrationCredentialLookup integrations, ObjectMapper json) {
         this.authenticator = authenticator; this.deliveries = deliveries; this.integrations = integrations; this.json = json;
@@ -31,15 +32,16 @@ class TeamsWebhookController {
         try { activity = json.readTree(body); }
         catch (RuntimeException malformed) { throw ApiProblemException.validationFailed("Teams activity must be valid JSON."); }
         if (activity == null || !activity.isObject()) throw ApiProblemException.validationFailed("Teams activity must be an object.");
-        authenticator.authenticate(authorization, activity);
+        var application = authenticator.authenticate(authorization, activity);
         String tenant = activity.path("channelData").path("tenant").path("id").asText();
         var matches = integrations.findEnabledForProvider(IntegrationProvider.TEAMS).stream()
-                .filter(i -> tenant.equals(i.workspaceExternalId())).toList();
-        if (matches.size() != 1) throw ApiProblemException.authenticationRequired();
-        UUID team=membership.authorize(matches.getFirst().integrationId(),activity);
+                .filter(i -> tenant.equals(i.workspaceExternalId()) && application.equals(applications.of(i.integrationId()))).toList();
+        // Several teams of one organisation call the same address; exactly one connection owns the team.
+        var target = membership.route(matches.stream().map(ProviderIntegrationCredentialLookup.CredentialReference::integrationId).toList(), activity);
+        UUID integration = target.integrationId(), team = target.teamId();
         String channel=activity.path("channelData").path("channel").path("id").asText("");
-        if(connections.settings(matches.getFirst().integrationId()).automaticDiscovery() && ("channelCreated".equals(activity.path("channelData").path("eventType").asText()) || !channel.isBlank() && channels.resolve(matches.getFirst().integrationId(),channel).isEmpty()))
-            connections.requestDiscovery(matches.getFirst().integrationId());
+        if(connections.settings(integration).automaticDiscovery() && ("channelCreated".equals(activity.path("channelData").path("eventType").asText()) || !channel.isBlank() && channels.resolve(integration,channel).isEmpty()))
+            connections.requestDiscovery(integration);
         try {
             String id = TeamsActivity.text(activity, "id");
             String conversation = TeamsActivity.text(activity.path("conversation"), "id");
@@ -49,7 +51,7 @@ class TeamsWebhookController {
                     + ("messageUpdate".equals(type) ? ":" + TeamsActivity.text(activity, "timestamp") : "");
             String key = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
                     .digest(identity.getBytes(StandardCharsets.UTF_8)));
-            deliveries.persistTeamAndWake(matches.getFirst().integrationId(), team, key,
+            deliveries.persistTeamAndWake(integration, team, key,
                     new String(body, StandardCharsets.UTF_8), UUID.randomUUID().toString());
         } catch (IllegalArgumentException malformed) {
             throw ApiProblemException.validationFailed("Teams activity identity is invalid.");

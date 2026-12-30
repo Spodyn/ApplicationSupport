@@ -53,7 +53,7 @@ class TelegramInboundWorker {
             var command = new InboundMessageCommandHandler.Command(inbound.id(), inbound.integrationId(), channel.channelId(),
                     IntegrationProvider.TELEGRAM, inbound.externalEventId(), message.chatId(), message.messageId(),
                     message.threadKey(), message.authorId(), message.text(), message.mutation(),
-                    message.occurredAt(), inbound.correlationId(), message.authorName());
+                    message.occurredAt(), inbound.correlationId(), message.authorName(), message.format());
             var result = handler.handle(command);
             if (message.attachment() != null) {
                 attachments.ifAvailable(transfer -> transfer.enqueue(command, result, message.attachment()));
@@ -68,10 +68,11 @@ class TelegramInboundWorker {
                 if (!inbound.externalEventId().equals(root.path("telegramAccountEvent").asText())) {
                     throw new IllegalArgumentException("Invalid Telegram account event identity.");
                 }
+                var body = TelegramText.body(root, root.path("text").asText());
                 return new TelegramMessage(root.path("chatId").asText(), root.path("messageId").asText(),
                         root.path("topicId").asText(null), root.path("authorId").asText(),
-                        root.path("text").asText(), false, Mutation.valueOf(root.path("mutation").asText()),
-                        Instant.ofEpochSecond(root.path("occurredAt").asLong()), root.get("attachment"), root.path("authorName").asText(null));
+                        body.text(), false, Mutation.valueOf(root.path("mutation").asText()),
+                        Instant.ofEpochSecond(root.path("occurredAt").asLong()), root.get("attachment"), root.path("authorName").asText(null), body.format());
             }
             if (root == null || !root.isObject() || !root.path("update_id").isIntegralNumber()
                     || !inbound.externalEventId().equals(root.path("update_id").asText())) throw new IllegalArgumentException("Malformed Telegram update.");
@@ -90,16 +91,19 @@ class TelegramInboundWorker {
                     : null;
             JsonNode occurredAt = message.path(edited ? "edit_date" : "date");
             if (edited && (!occurredAt.isIntegralNumber() || !message.path("text").isTextual())) return null;
+            // The envelope of a bot connected in Settings also carries the author's name and one file.
+            JsonNode attachment = message.path("attachment").isObject() ? message.get("attachment") : null;
+            var body = TelegramText.body(message, text);
             return new TelegramMessage(
                     chatId,
                     messageId,
                     topic,
                     from.path("id").asText(),
-                    text,
+                    body.text(),
                     bot,
                     edited ? Mutation.EDIT : Mutation.CREATE,
-                    Instant.ofEpochSecond(occurredAt.asLong()), null, null);
+                    Instant.ofEpochSecond(occurredAt.asLong()), attachment, from.path("name").asText(null), body.format());
         } catch (RuntimeException bad) { throw new IllegalArgumentException("Malformed Telegram update."); }
     }
-    private record TelegramMessage(String chatId, String messageId, String threadKey, String authorId, String text, boolean fromBot, Mutation mutation, Instant occurredAt, JsonNode attachment, String authorName) {}
+    private record TelegramMessage(String chatId, String messageId, String threadKey, String authorId, String text, boolean fromBot, Mutation mutation, Instant occurredAt, JsonNode attachment, String authorName, com.unifiedsupportinbox.messaging.MessageBodyFormat format) {}
 }

@@ -29,11 +29,14 @@ class SupportMessageController {
     private final SupportSendMessageService service;
     private final MessageHistoryService history;
     private final CaseInternalNoteService notes;
+    private final CaseMentionService mentions;
 
-    SupportMessageController(SupportSendMessageService service, MessageHistoryService history, CaseInternalNoteService notes) {
+    SupportMessageController(SupportSendMessageService service, MessageHistoryService history, CaseInternalNoteService notes,
+            CaseMentionService mentions) {
         this.service = service;
         this.history = history;
         this.notes = notes;
+        this.mentions = mentions;
     }
 
     @GetMapping("/{caseId}/messages")
@@ -44,6 +47,12 @@ class SupportMessageController {
             @RequestParam(name = "includeInternalNotes", defaultValue = "false") boolean includeInternalNotes,
             Authentication authentication) {
         return history.history(caseId, before, limit, authenticatedUserId(authentication), includeInternalNotes);
+    }
+
+    @GetMapping("/{caseId}/mentions")
+    java.util.Collection<com.unifiedsupportinbox.messaging.MentionDirectory.Target> mentions(@PathVariable UUID caseId, Authentication authentication) {
+        authenticatedUserId(authentication);
+        return mentions.targets(caseId);
     }
 
     @PostMapping("/{caseId}/internal-notes")

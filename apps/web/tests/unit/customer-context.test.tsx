@@ -51,6 +51,17 @@ describe("customer context in the Case panel", () => {
     expect(section).not.toHaveTextContent("USI-9")
   })
 
+  it("names a deleted last message and a file in the interface language", () => {
+    state.history = [
+      caseItem({ id: "a", lastMessagePreview: "Message deleted", lastMessageDeleted: true }),
+      caseItem({ id: "b", lastMessagePreview: "", lastMessageFile: "faktura.pdf" }),
+    ]
+    renderContext()
+    expect(screen.getByText("Wiadomość została usunięta.")).toBeInTheDocument()
+    expect(screen.getByText("Plik: faktura.pdf")).toBeInTheDocument()
+    expect(screen.queryByText("Message deleted")).not.toBeInTheDocument()
+  })
+
   it("says when this is the customer's first Case", () => {
     state.history = [caseItem({ id: "current" })]
     renderContext()

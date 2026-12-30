@@ -45,7 +45,12 @@ opens the existing configuration dialog, so server validation is unchanged.
   for Azure Cloud Shell, the generated installation package and the admin consent link
   `login.microsoftonline.com/organizations/adminconsent?client_id=<bot client id>`. *Dalej*
   opens the team/default customer dialog.
-- **Telegram:** a privacy reminder (dedicated support number; only monitored chats reach
+- **Who replies:** Slack, Teams and Telegram start with the choice *Bot* or *Wspólne konto supportu*.
+  For Slack and Teams it is remembered (`plannedMode`) and takes effect once the shared account is
+  authorised on the integration card; until then the bot replies. The same choice stays in Settings.
+- **Telegram, bot:** create the bot in @BotFather, paste its token; the server checks it with `getMe`
+  and registers the webhook and its secret itself.
+- **Telegram, shared account:** a privacy reminder (dedicated support number; only monitored chats reach
   the inbox), then the api_id/api_hash dialog. USI connects as a Telegram account, so no
   BotFather bot is involved.
 - **E-mail:** the address is checked by `GET /api/v1/admin/integrations/email/detect`
@@ -55,6 +60,11 @@ opens the existing configuration dialog, so server validation is unchanged.
 - **Cards:** short summary status *Działa* (enabled and healthy), *Wymaga uwagi* or
   *Wyłączona*; *Testuj połączenie*; discovery, callback, resync, Teams conversation mode
   and attachment retry are under *Zaawansowane*.
+
+Every channel has an illustrated guide (DEC-SETUP-GUIDES-001): the same steps open inside the
+wizard and on the guide page of Integrations. The wizard asks first who replies, the bot or the
+support account; the choice belongs to that connection only, so many workspaces, teams, bots,
+accounts and numbers can be connected side by side (DEC-MANY-CONNECTIONS-001).
 
 ## Server configuration and secret store
 

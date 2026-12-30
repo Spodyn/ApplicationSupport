@@ -70,9 +70,9 @@ PUBLIC_NAME = re.compile(r"NEXT_PUBLIC_[A-Z0-9_]+")
 ASSIGNMENT = re.compile(
     r"(?ix)"
     r"(?:^|[\s{,])"
-    r"[\"']?"
+    r"(?P<open>[\"']?)"
     r"(?P<key>[A-Za-z_][A-Za-z0-9_.-]*)"
-    r"[\"']?"
+    r"(?P<close>[\"']?)"
     r"\s*[=:]\s*"
     r"(?P<quote>[\"']?)"
     r"(?P<value>[^\s,\"']*)"
@@ -184,6 +184,15 @@ def _assignment_value(line: str, match: re.Match[str]) -> str:
     return match.group("value")
 
 
+def _is_interface_text(match: re.Match[str], value: str) -> bool:
+    """Words shown to people: a sentence, or a translation whose key is the end of a quoted phrase."""
+
+    if not match.group("quote") or " " not in value or any(c.isdigit() for c in value):
+        return False
+    phrase_key = bool(match.group("close")) and not match.group("open")
+    return phrase_key or (value[0].isupper() and value.endswith("."))
+
+
 def scan_text(path: str, text: str) -> list[Finding]:
     findings: set[Finding] = set()
     for line_number, line in enumerate(text.splitlines(), start=1):
@@ -212,7 +221,9 @@ def scan_text(path: str, text: str) -> list[Finding]:
             # The contract forbids these exact provider-secret names in every
             # repository artifact. A placeholder-looking value cannot make one
             # acceptable: it could be a real credential containing that word.
-            if not is_contract_name and _safe_placeholder(value):
+            if not is_contract_name and (
+                _safe_placeholder(value) or _is_interface_text(match, value)
+            ):
                 continue
             # Short, low-entropy labels such as enum names are not credentials.
             if is_contract_name or (len(value) >= 12 and _entropy(value) >= 3.0):

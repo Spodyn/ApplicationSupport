@@ -200,7 +200,7 @@ function SmtpCard({ data }: { data: MailSettings }) {
             onChange={(event) => setForm({ ...form, fromAddress: event.target.value })} />
         </Field>
         <Field label={t("Nazwa nadawcy")}>
-          <Input value={form.fromName} placeholder="Unified Support Inbox" maxLength={120}
+          <Input value={form.fromName} placeholder="HDInbox" maxLength={120}
             onChange={(event) => setForm({ ...form, fromName: event.target.value })} />
         </Field>
         <Field label={t("Adres do odpowiedzi")} hint={t("Opcjonalnie. Gdzie trafią odpowiedzi na e-maile systemowe.")}>

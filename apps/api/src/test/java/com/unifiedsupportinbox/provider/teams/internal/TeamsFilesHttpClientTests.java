@@ -62,6 +62,41 @@ class TeamsFilesHttpClientTests {
             verify(tokens,atLeastOnce()).token(integration,"https://graph.microsoft.com/.default");
         }finally{graph.stop(0);storage.stop(0);}
     }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"/library/channel/umowa [1].pdf,","/library/other-channel/salary.pdf,TEAMS_FILE_SOURCE_OUTSIDE_CONFIGURED_STORAGE",
+            "/library/channel/../other-channel/salary.pdf,TEAMS_FILE_SOURCE_OUTSIDE_CONFIGURED_STORAGE","/library/channel-secret/salary.pdf,TEAMS_FILE_SOURCE_OUTSIDE_CONFIGURED_STORAGE"})
+    void sharedAccountReadsOnlyFilesOfTheFolderOfTheChannel(String link,String refusal) throws Exception {
+        var graph=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);byte[] bytes="test-pdf-bytes".getBytes(StandardCharsets.UTF_8);
+        var storageBearer=new AtomicReference<String>();var storage=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
+        storage.createContext("/content",e->{storageBearer.set(e.getRequestHeaders().getFirst("Authorization"));e.sendResponseHeaders(200,bytes.length);e.getResponseBody().write(bytes);e.close();});
+        graph.createContext("/",e->{
+            String path=e.getRequestURI().getPath(),bearer=e.getRequestHeaders().getFirst("Authorization"),body;
+            // The message is read by the application; only the file itself needs the account.
+            if(path.contains("/messages/")) {assertThat(bearer).isEqualTo("Bearer synthetic-provider-token");
+                body="{\"attachments\":[{\"id\":\"ref\",\"name\":\"umowa.pdf\",\"contentType\":\"reference\",\"contentUrl\":\""+origin(storage)+link+"\"}]}";}
+            else {assertThat(bearer).isEqualTo("Bearer account-token");
+                if(path.endsWith("/content")){e.getResponseHeaders().set("Location",origin(storage)+"/content");e.sendResponseHeaders(302,-1);e.close();return;}
+                if(path.endsWith("/filesFolder"))body="{\"id\":\"folder\",\"webUrl\":\""+origin(storage)+"/library/channel\",\"parentReference\":{\"driveId\":\"drive\"}}";
+                else if(path.endsWith("/drives/drive"))body="{\"id\":\"drive\",\"webUrl\":\""+origin(storage)+"/library\"}";
+                else {assertThat(path).endsWith("/drives/drive/root:/channel/umowa [1].pdf");
+                    body="{\"id\":\"item\",\"name\":\"umowa [1].pdf\",\"size\":"+bytes.length+",\"file\":{\"mimeType\":\"application/pdf\"},\"parentReference\":{\"driveId\":\"drive\"}}";}}
+            byte[] encoded=body.getBytes(StandardCharsets.UTF_8);e.sendResponseHeaders(200,encoded.length);e.getResponseBody().write(encoded);e.close();
+        });graph.start();storage.start();
+        try {
+            var c=client(graph,Set.of(origin(graph),origin(storage)));var a=activity(origin(graph)+"/unused");
+            var source=new TeamsFilesHttpClient.Source("reference:ref","umowa.pdf","application/octet-stream","REFERENCE",-1);
+            if(refusal!=null) {
+                assertThatThrownBy(()->c.downloadAs("account-token",integration,a,source)).isInstanceOfSatisfying(ProviderAttachmentException.class,
+                        e->assertThat(e.errorCode()).isEqualTo(refusal));
+                assertThat(storageBearer.get()).isNull();return;
+            }
+            try(var file=c.downloadAs("account-token",integration,a,source)) {
+                assertThat(Files.readAllBytes(file.path())).isEqualTo(bytes);assertThat(file.filename()).isEqualTo("umowa [1].pdf");
+                assertThat(file.contentType()).isEqualTo("application/pdf");
+            }
+            assertThat(storageBearer.get()).isNull();
+        }finally{graph.stop(0);storage.stop(0);}
+    }
     @Test void untrustedInlineSourceNeverReceivesABearerOrNetworkRequest() throws Exception {
         var graph=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);graph.start();
         try {

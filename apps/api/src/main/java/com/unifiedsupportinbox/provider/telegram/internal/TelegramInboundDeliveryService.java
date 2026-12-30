@@ -4,6 +4,7 @@ import com.unifiedsupportinbox.InboundEventStore;
 import com.unifiedsupportinbox.InboundEventStore.InboundEvent;
 import com.unifiedsupportinbox.OutboxEventStore;
 import com.unifiedsupportinbox.channel.ChannelIngestionPolicy;
+import com.unifiedsupportinbox.integration.IntegrationHealthReporter;
 import java.time.Instant;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -15,12 +16,14 @@ class TelegramInboundDeliveryService {
     private final InboundEventStore inboundEvents;
     private final OutboxEventStore outbox;
     private final ChannelIngestionPolicy channels;
+    private final IntegrationHealthReporter health;
 
     TelegramInboundDeliveryService(InboundEventStore inboundEvents, OutboxEventStore outbox,
-            ChannelIngestionPolicy channels) {
+            ChannelIngestionPolicy channels, IntegrationHealthReporter health) {
         this.inboundEvents = inboundEvents;
         this.outbox = outbox;
         this.channels = channels;
+        this.health = health;
     }
 
     @Transactional
@@ -36,6 +39,7 @@ class TelegramInboundDeliveryService {
     InboundEvent persistAndWake(UUID integrationId, String updateId, String payloadJson, String correlationId) {
         InboundEvent event = inboundEvents.persistAuthenticated(
                 "TELEGRAM", integrationId, updateId, payloadJson, correlationId);
+        health.providerEventReceived(integrationId, Instant.now());
         if (inboundEvents.reserveWake(event.id())) {
             outbox.append(
                     OUTBOX_TYPE,

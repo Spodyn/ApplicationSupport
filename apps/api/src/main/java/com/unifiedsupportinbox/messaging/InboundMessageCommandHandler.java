@@ -41,7 +41,28 @@ public interface InboundMessageCommandHandler {
             Mutation mutation,
             Instant providerOccurredAt,
             String correlationId,
-            String authorName) {
+            String authorName,
+            MessageBodyFormat bodyFormat) {
+        public Command {
+            bodyFormat = bodyFormat == null ? MessageBodyFormat.PLAIN_TEXT : bodyFormat;
+        }
+
+        public Command(UUID inboundEventId, UUID integrationId, UUID channelId, IntegrationProvider provider,
+                String externalEventId, String externalChannelId, String externalMessageId, String externalThreadKey,
+                String authorExternalId, String body, Mutation mutation, Instant providerOccurredAt, String correlationId,
+                String authorName) {
+            this(inboundEventId, integrationId, channelId, provider, externalEventId, externalChannelId,
+                    externalMessageId, externalThreadKey, authorExternalId, body, mutation, providerOccurredAt,
+                    correlationId, authorName, MessageBodyFormat.PLAIN_TEXT);
+        }
+
+        /** The same command with a formatted body. */
+        public Command withBody(RichText.Body formatted) {
+            return new Command(inboundEventId, integrationId, channelId, provider, externalEventId, externalChannelId,
+                    externalMessageId, externalThreadKey, authorExternalId, formatted.text(), mutation, providerOccurredAt,
+                    correlationId, authorName, formatted.format());
+        }
+
         public Command(UUID inboundEventId, UUID integrationId, UUID channelId, IntegrationProvider provider,
                 String externalEventId, String externalChannelId, String externalMessageId, String externalThreadKey,
                 String authorExternalId, String body, Mutation mutation, Instant providerOccurredAt, String correlationId) {

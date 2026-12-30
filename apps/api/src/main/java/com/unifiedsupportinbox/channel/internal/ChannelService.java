@@ -118,6 +118,7 @@ class ChannelService {
             case EMAIL -> groupingStrategy == ChannelGroupingStrategy.EMAIL_THREAD;
             case WHATSAPP -> groupingStrategy == ChannelGroupingStrategy.WHATSAPP_CONTACT;
             case DISCORD -> groupingStrategy == ChannelGroupingStrategy.DISCORD_ROOT_THREAD;
+            case TEAMS_PERSONAL -> groupingStrategy == ChannelGroupingStrategy.TEAMS_PERSONAL_CHAT;
         };
         if (!supported) {
             throw ApiProblemException.validationFailed(

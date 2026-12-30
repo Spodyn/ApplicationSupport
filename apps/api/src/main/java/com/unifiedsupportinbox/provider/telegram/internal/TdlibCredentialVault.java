@@ -73,8 +73,11 @@ final class TdlibCredentialVault {
         Path staging = null;
         try {
             var encrypted = cipher(Cipher.ENCRYPT_MODE, nonce).doFinal(payload);
-            staging = Files.createTempFile(directory, ".telegram-application-", ".tmp",
-                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+            // Windows has no POSIX modes; there the profile folder's own access list protects the encrypted file.
+            staging = directory.getFileSystem().supportedFileAttributeViews().contains("posix")
+                    ? Files.createTempFile(directory, ".telegram-application-", ".tmp",
+                            PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
+                    : Files.createTempFile(directory, ".telegram-application-", ".tmp");
             Files.write(staging, ByteBuffer.allocate(nonce.length + encrypted.length).put(nonce).put(encrypted).array());
             if (replace) {
                 Files.move(staging, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);

@@ -1,6 +1,7 @@
 package com.unifiedsupportinbox.provider.slack.internal;
 
 import com.unifiedsupportinbox.messaging.MessageBodyFormat;
+import com.unifiedsupportinbox.messaging.RichText;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -24,6 +25,8 @@ class HttpSlackWebApiClient implements SlackWebApiClient {
 
     private static final URI DEFAULT_CHAT_POST_MESSAGE = URI.create("https://slack.com/api/chat.postMessage");
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
+    /** Slack refuses longer messages made of blocks; their text form still arrives. */
+    private static final int MAX_BLOCK_TEXT = 10_000;
 
     private final HttpClient httpClient;
     private final ObjectMapper objectMapper;
@@ -58,8 +61,7 @@ class HttpSlackWebApiClient implements SlackWebApiClient {
         try {
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("channel", channelId);
-            payload.put("text", text);
-            payload.put("mrkdwn", bodyFormat == MessageBodyFormat.MARKDOWN);
+            putText(payload, text, bodyFormat);
             if (threadTs != null && !threadTs.isBlank()) payload.put("thread_ts", threadTs);
             if (clientMessageId != null && !clientMessageId.isBlank()) payload.put("client_msg_id", clientMessageId);
 
@@ -106,13 +108,32 @@ class HttpSlackWebApiClient implements SlackWebApiClient {
         }
     }
 
+    /** Blocks carry the exact formatting; the text is what notifications show. */
+    private static void putText(Map<String, Object> payload, String text, MessageBodyFormat format) {
+        boolean formatted = format == MessageBodyFormat.MARKDOWN && text != null;
+        payload.put("mrkdwn", formatted);
+        if (!formatted) {
+            payload.put("text", text == null ? null : SlackText.escape(text));
+            return;
+        }
+        RichText message = RichText.parse(text);
+        payload.put("text", SlackText.mrkdwn(message));
+        if (message.text().length() <= MAX_BLOCK_TEXT) payload.put("blocks", SlackText.blocks(message));
+    }
+
     @Override
     public MutationResult mutate(byte[] token,MutationCommand command) {
         var target=command.target();
         boolean edit=command.action().equals("EDIT");
         Map<String,Object> body=new LinkedHashMap<>();
         body.put("channel",target.conversationId()); body.put("ts",target.providerMessageRef()); body.put("as_user",true);
-        if(edit){body.put("text",command.body());body.put("parse",command.bodyFormat()==MessageBodyFormat.MARKDOWN?"none":"full");body.put("link_names",false);}
+        if(edit){
+            putText(body,command.body(),command.bodyFormat());
+            // Without this field Slack would keep showing the blocks of the previous version.
+            body.putIfAbsent("blocks",java.util.List.of());
+            body.remove("mrkdwn");
+            body.put("parse",command.bodyFormat()==MessageBodyFormat.MARKDOWN?"none":"full");body.put("link_names",false);
+        }
         try {
             var request=HttpRequest.newBuilder(chatPostMessageEndpoint.resolve(edit?"chat.update":"chat.delete"))
                     .timeout(REQUEST_TIMEOUT).header("Authorization","Bearer "+new String(token,StandardCharsets.UTF_8).strip())

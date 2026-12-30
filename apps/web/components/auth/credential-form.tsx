@@ -47,7 +47,7 @@ export function CredentialForm() {
       <div className="usi-auth-card">
         <div>
           <h1>{t("Hasło ustawione")}</h1>
-          <p>{t("Możesz teraz zalogować się do Unified Support Inbox.")}</p>
+          <p>{t("Możesz teraz zalogować się do HDInbox.")}</p>
         </div>
         <Link className="usi-btn usi-btn-p h-10 text-sm font-semibold" href="/login">
           {t("Przejdź do logowania")} </Link>

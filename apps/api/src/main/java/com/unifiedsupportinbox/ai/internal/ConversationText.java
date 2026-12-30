@@ -32,8 +32,8 @@ class ConversationText {
     /** The whole conversation (latest part when long), for a summary or a reply suggestion. */
     String conversation(UUID caseId, boolean english) {
         List<String> lines = new ArrayList<>(jdbc.query("""
-                SELECT kind, body FROM messages
-                WHERE case_id = ? AND deleted_at IS NULL AND kind IN ('CUSTOMER', 'SUPPORT') AND btrim(body) <> ''
+                SELECT kind, words FROM messages
+                WHERE case_id = ? AND deleted_at IS NULL AND kind IN ('CUSTOMER', 'SUPPORT') AND btrim(words) <> ''
                 ORDER BY coalesce(provider_created_at, created_at) DESC, id DESC
                 LIMIT ?
                 """, (rs, row) -> label(rs.getString(1), english) + ": " + clip(rs.getString(2)), caseId, MAX_MESSAGES));
@@ -51,7 +51,7 @@ class ConversationText {
     /** The first customer messages of a new Case, for classification. */
     String opening(UUID caseId) {
         List<String> bodies = jdbc.queryForList("""
-                SELECT body FROM messages
+                SELECT words FROM messages
                 WHERE case_id = ? AND deleted_at IS NULL AND inbound AND kind = 'CUSTOMER'
                 ORDER BY coalesce(provider_created_at, created_at), id
                 LIMIT 3

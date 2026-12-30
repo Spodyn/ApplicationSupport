@@ -21,6 +21,7 @@ vi.mock("@/lib/services/queries", () => ({
     data: enabled ? { replies: catalog.replies, businessHours: { timezone: "Europe/Warsaw", intervals: [1, 2, 3, 4, 5].map((day) => ({ dayOfWeek: day, start: "08:00", end: "16:00" })) } } : undefined,
     isPending: false, isError: false,
   }),
+  useMentionTargets: () => ({ data: undefined }),
   useRecordSavedReplyUse: () => ({ mutate: catalog.recordUse }),
 }))
 
@@ -34,16 +35,11 @@ describe("saved reply helpers", () => {
 
   it("translates one canonical format into what each channel renders", () => {
     const body = "**Uwaga**\n- krok 1\n- [instrukcja](https://example.test/a)"
-    const formats: Record<Channel, { text: string; markdown: boolean }> = {
-      slack: { text: "*Uwaga*\n• krok 1\n• <https://example.test/a|instrukcja>", markdown: true },
-      teams: { text: body, markdown: true },
-      telegram: { text: "Uwaga\n• krok 1\n• instrukcja (https://example.test/a)", markdown: false },
-      email: { text: "Uwaga\n• krok 1\n• instrukcja (https://example.test/a)", markdown: false },
-      whatsapp: { text: "Uwaga\n• krok 1\n• instrukcja (https://example.test/a)", markdown: false },
-      discord: { text: "Uwaga\n• krok 1\n• instrukcja (https://example.test/a)", markdown: false },
+    const plain = "Uwaga\n• krok 1\n• instrukcja (https://example.test/a)"
+    const formats: Record<Channel, string> = {
+      slack: body, teams: body, teams_personal: body, telegram: body, whatsapp: body, email: plain, discord: plain,
     }
     for (const [platform, expected] of Object.entries(formats)) expect(formatForPlatform(body, platform as Channel)).toEqual(expected)
-    expect(formatForPlatform("Zwykły tekst", "slack").markdown).toBe(false)
   })
 
   it("summarises business hours by grouping consecutive days", () => {
@@ -72,14 +68,14 @@ describe("saved reply helpers", () => {
   })
 })
 
-function Harness({ platform = "slack", onSend = vi.fn(), onInsert = vi.fn() }: { platform?: Channel; onSend?: () => void; onInsert?: (body: string, markdown: boolean) => void }) {
+function Harness({ platform = "slack", onSend = vi.fn(), onInsert = vi.fn() }: { platform?: Channel; onSend?: () => void; onInsert?: (body: string) => void }) {
   const [draft, setDraft] = useState("")
   return (
     <LanguageProvider initialLanguage="pl">
       <Composer noteMode={false} draft={draft} noteDraft="" files={[]} canReply canNote submitting={false} hasContent={Boolean(draft.trim())}
         error={null} replyTarget="Slack" onModeChange={vi.fn()} onDraftChange={setDraft} onNoteChange={vi.fn()} onAddFiles={vi.fn()}
         onRemoveFile={vi.fn()} onSend={onSend}
-        savedReplies={{ platform, context: { agent: "Marek", numer_sprawy: "USI-1" }, onInsert: (body, markdown) => { setDraft(body); onInsert(body, markdown) } }} />
+        savedReplies={{ platform, context: { agent: "Marek", numer_sprawy: "USI-1" }, onInsert: (body) => { setDraft(body); onInsert(body) } }} />
     </LanguageProvider>
   )
 }
@@ -102,7 +98,7 @@ describe("composer saved replies", () => {
     expect(screen.getByRole("listbox", { name: "Gotowe odpowiedzi" })).toBeInTheDocument()
     expect(screen.getAllByRole("option")).toHaveLength(1)
     fireEvent.keyDown(editor, { key: "Enter" })
-    expect(onInsert).toHaveBeenCalledWith("Pracujemy pon.–pt. 08:00–16:00.", false)
+    expect(onInsert).toHaveBeenCalledWith("Pracujemy pon.–pt. 08:00–16:00.")
     expect(catalog.recordUse).toHaveBeenCalledWith("r2")
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument()
   })
@@ -114,7 +110,7 @@ describe("composer saved replies", () => {
     const editor = screen.getByRole("textbox", { name: "Treść odpowiedzi" }) as HTMLTextAreaElement
     fireEvent.change(editor, { target: { value: "/pow" } })
     fireEvent.keyDown(editor, { key: "Enter" })
-    expect(onInsert).toHaveBeenCalledWith("Dzień dobry {{osoba}}, tu Marek. *Sprawa* USI-1.", true)
+    expect(onInsert).toHaveBeenCalledWith("Dzień dobry {{osoba}}, tu Marek. **Sprawa** USI-1.")
     expect(screen.getByRole("alert")).toHaveTextContent("Uzupełnij pola przed wysłaniem:")
     expect(screen.getByRole("button", { name: "Wyślij" })).toBeDisabled()
     fireEvent.keyDown(editor, { key: "Enter" })
@@ -132,7 +128,7 @@ describe("composer saved replies", () => {
     fireEvent.click(screen.getByRole("button", { name: "Szablony" }))
     const search = screen.getByRole("combobox", { name: "Szukaj gotowej odpowiedzi" })
     fireEvent.change(search, { target: { value: "powit" } })
-    expect(screen.getByText("Dzień dobry {{osoba}}, tu Marek. Sprawa USI-1.")).toBeInTheDocument()
+    expect(screen.getByText("Dzień dobry {{osoba}}, tu Marek. **Sprawa** USI-1.")).toBeInTheDocument()
     fireEvent.keyDown(search, { key: "Escape" })
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument()
     expect(onInsert).not.toHaveBeenCalled()

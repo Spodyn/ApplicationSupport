@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input"
 import { ErrorState } from "@/components/design-system/data-states"
 import { notify } from "@/components/design-system/notify"
 import type { ManagedCustomer } from "@/lib/domain/administration"
-import { isPhoneNumberId, type WhatsAppNumber, type WhatsAppNumberInput } from "@/lib/domain/messaging-channels"
+import { isPhoneNumberId, isRegistrationPin, type WhatsAppNumber, type WhatsAppNumberInput } from "@/lib/domain/messaging-channels"
 import { userError } from "@/lib/i18n/errors"
 import { useT } from "@/lib/i18n/provider"
 import { useWhatsAppNumber, useWhatsAppNumberActions } from "@/lib/services/queries"
@@ -55,10 +55,14 @@ function NumberForm({ number, justCreated, customers, close, onCreated }: {
     defaultCustomerId: number?.defaultCustomerId ?? customers.find((customer) => customer.active)?.id ?? "",
     accessToken: "",
     appSecret: "",
+    businessAccountId: number?.businessAccountId ?? "",
+    registrationPin: "",
   }))
   const pending = actions.create.isPending || actions.update.isPending
   const updateCredential = (field: "accessToken" | "appSecret", value: string) => setForm((current) => ({ ...current, [field]: value }))
-  const valid = isPhoneNumberId(form.phoneNumberId) && form.defaultCustomerId !== ""
+  const wrongAccount = form.businessAccountId !== "" && !isPhoneNumberId(form.businessAccountId)
+  const wrongPin = form.registrationPin !== "" && !isRegistrationPin(form.registrationPin)
+  const valid = !wrongAccount && !wrongPin && isPhoneNumberId(form.phoneNumberId) && form.defaultCustomerId !== ""
     && (number ? true : form.accessToken.trim() !== "" && form.appSecret.trim() !== "")
 
   const save = async () => {
@@ -69,13 +73,15 @@ function NumberForm({ number, justCreated, customers, close, onCreated }: {
         close()
       } else {
         const created = await actions.create.mutateAsync(form)
-        notify.success(t("Numer WhatsApp podłączony"), t("Teraz skonfiguruj webhook w aplikacji Meta."))
+        notify.success(t("Numer WhatsApp podłączony"), created.webhookRegistered
+          ? t("Odbieranie wiadomości ustawiło się samo. Napisz na ten numer, aby sprawdzić połączenie.")
+          : t("Teraz skonfiguruj webhook w aplikacji Meta."))
         onCreated(created.integrationId)
       }
     } catch (error) {
       notify.error(t("Nie udało się zapisać numeru WhatsApp"), describeProviderError(error, t))
     } finally {
-      setForm((current) => ({ ...current, accessToken: "", appSecret: "" }))
+      setForm((current) => ({ ...current, accessToken: "", appSecret: "", registrationPin: "" }))
     }
   }
 
@@ -116,6 +122,16 @@ function NumberForm({ number, justCreated, customers, close, onCreated }: {
                 onChange={(event) => updateCredential("appSecret", event.target.value)} />
             </Field>
           </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="WhatsApp Business Account ID" hint={t("Obok Phone number ID w API Setup, w nowym panelu jako Messaging account ID. Dzięki niemu aplikacja sama ustawi odbieranie wiadomości w Meta.")}>
+              <Input inputMode="numeric" autoComplete="off" value={form.businessAccountId} aria-invalid={wrongAccount}
+                onChange={(event) => setForm({ ...form, businessAccountId: event.target.value })} />
+            </Field>
+            <Field label={t("PIN numeru (tylko własny numer)")} hint={t("Sześć cyfr, które wymyślasz przy rejestracji własnego numeru w Meta. Zapisz go u siebie. Dla numeru testowego zostaw puste.")}>
+              <Input type="password" inputMode="numeric" maxLength={6} autoComplete="new-password" value={form.registrationPin} aria-invalid={wrongPin}
+                onChange={(event) => setForm({ ...form, registrationPin: event.target.value })} />
+            </Field>
+          </div>
           <CustomerSelect label={t("Klient domyślny dla nowych kontaktów")} customers={customers} value={form.defaultCustomerId}
             onChange={(value) => setForm({ ...form, defaultCustomerId: value })} />
           <p className="text-xs text-muted-foreground">{t("Każdy numer klienta jest osobnym kanałem. W zakładce Kanały możesz przypisać go do właściwego klienta.")}</p>
@@ -131,6 +147,12 @@ function NumberForm({ number, justCreated, customers, close, onCreated }: {
 
 function WebhookSetup({ number, highlight }: { number: WhatsAppNumber; highlight: boolean }) {
   const t = useT()
+  if (number.webhookRegistered) return (
+    <section data-whatsapp-webhook="automatic" className="grid gap-1 rounded-lg border border-border p-3 text-[13px]">
+      <p className="flex items-center gap-1.5 font-medium"><CheckCircle2 aria-hidden="true" className="size-4" /> {t("Odbieranie wiadomości jest ustawione")}</p>
+      <p className="text-xs">{t("Aplikacja sama podała Mecie adres i włączyła wiadomości. Nic nie trzeba wklejać.")}</p>
+    </section>
+  )
   return (
     <section data-whatsapp-webhook className={highlight ? "grid gap-2 rounded-lg border border-primary bg-soft p-3 text-[13px]" : "grid gap-2 rounded-lg border border-border p-3 text-[13px]"}>
       <p className="flex items-center gap-1.5 font-medium">

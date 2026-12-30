@@ -59,7 +59,7 @@ class SystemMailIntegrationTests {
                 "--spring.datasource.url=" + POSTGRES.getJdbcUrl(), "--spring.datasource.username=" + POSTGRES.getUsername(),
                 "--spring.datasource.password=" + POSTGRES.getPassword(), "--spring.datasource.driver-class-name=" + POSTGRES.getDriverClassName(),
                 "--spring.flyway.enabled=true", "--spring.jpa.hibernate.ddl-auto=validate",
-                "--spring.session.jdbc.initialize-schema=never", "--usi.bootstrap-admin.enabled=false",
+                "--spring.session.jdbc.initialize-schema=never", "--usi.outbound.allow-private-addresses=true", "--usi.bootstrap-admin.enabled=false",
                 "--usi.object-storage.access-key=test-only-access", "--usi.object-storage.secret-key=test-only-secret",
                 "--usi.object-storage.endpoint=http://127.0.0.1:9", "--management.otlp.metrics.export.enabled=false");
         jdbc = context.getBean(JdbcTemplate.class);

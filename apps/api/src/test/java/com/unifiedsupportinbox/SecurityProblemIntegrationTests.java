@@ -55,4 +55,22 @@ class SecurityProblemIntegrationTests {
         assertThat(response.headers().firstValue("X-Content-Type-Options")).contains("nosniff");
         assertThat(response.headers().firstValue("Referrer-Policy")).contains("no-referrer");
     }
+
+    @Test
+    void onlyThePdfAttachmentRouteMayBeFramedAndOnlyByThisApplication() throws Exception {
+        String attachment = "/api/v1/cases/018f0000-0000-7000-8000-000000000001/attachments/018f0000-0000-7000-8000-000000000002";
+        assertThat(frameOptions(attachment + "/pdf/umowa%20%C5%BC%C3%B3%C5%82ta.pdf")).containsExactly("401", "SAMEORIGIN");
+        assertThat(frameOptions(attachment + "/preview")).containsExactly("401", "DENY");
+        assertThat(frameOptions(attachment)).containsExactly("401", "DENY");
+        assertThat(frameOptions(attachment + "/pdf/a/b")).containsExactly("401", "DENY");
+    }
+
+    private java.util.List<String> frameOptions(String path) throws Exception {
+        HttpResponse<String> response = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(response.headers().allValues("X-Frame-Options")).hasSize(1);
+        return java.util.List.of(Integer.toString(response.statusCode()),
+                response.headers().firstValue("X-Frame-Options").orElse(""));
+    }
 }

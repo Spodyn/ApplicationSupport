@@ -1,4 +1,6 @@
+import { PLATFORM_OPERATOR, PLATFORM_OPERATOR_SETUP } from "@/lib/domain/platform"
 import {
+  Building2,
   ChartColumn,
   MessagesSquare,
   MessageCircleMore,
@@ -12,7 +14,7 @@ export interface NavItem {
   href: string
   icon: LucideIcon
   description: string
-  requiredPermission?: string
+  requiredPermission?: string | string[]
 }
 
 /** Główna nawigacja aplikacji (lewa listwa). */
@@ -44,6 +46,13 @@ export const navItems: NavItem[] = [
     requiredPermission: "manage_users",
   },
   {
+    label: "Środowiska",
+    href: "/environments",
+    icon: Building2,
+    description: "Osobny HDInbox dla każdej firmy",
+    requiredPermission: [PLATFORM_OPERATOR, PLATFORM_OPERATOR_SETUP],
+  },
+  {
     label: "Ustawienia",
     href: "/settings",
     icon: Settings,
@@ -53,5 +62,6 @@ export const navItems: NavItem[] = [
 ]
 
 export function visibleNavItems(user: { role: string; effectivePermissions: string[] } | undefined) {
-  return navItems.filter((item) => !item.requiredPermission || user?.effectivePermissions.includes(item.requiredPermission))
+  return navItems.filter((item) => !item.requiredPermission
+    || [item.requiredPermission].flat().some((permission) => user?.effectivePermissions.includes(permission)))
 }

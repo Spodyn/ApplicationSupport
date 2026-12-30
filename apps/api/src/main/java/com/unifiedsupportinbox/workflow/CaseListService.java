@@ -87,7 +87,7 @@ class CaseListService {
                            channel.id AS channel_id, channel.name AS channel_name,
                            channel.external_channel_id, integration.provider,
                            integration.workspace_external_id, c.external_thread_key,
-                           latest.id AS last_message_id, CASE WHEN latest.deleted_at IS NOT NULL THEN 'Message deleted' ELSE LEFT(latest.body, 240) END AS last_message_preview,
+                           latest.id AS last_message_id, CASE WHEN latest.deleted_at IS NOT NULL THEN 'Message deleted' ELSE latest.preview END AS last_message_preview,
                            (latest.deleted_at IS NOT NULL) AS last_message_deleted, latest.sent_at AS last_message_at, latest.author AS last_message_author,
                            latest.kind AS last_message_kind, latest_file.original_filename AS last_message_file,
                            reads.last_read_message_id, snoozes.until_at AS snoozed_until,
@@ -121,7 +121,7 @@ class CaseListService {
                     JOIN case_response_sla_projection response ON response.case_id = c.id
                     LEFT JOIN case_operational_deadline_projection op ON op.case_id = c.id
                     LEFT JOIN LATERAL (
-                        SELECT m.id, m.body, m.deleted_at, m.kind,
+                        SELECT m.id, message_preview(m.body, m.body_format) AS preview, m.deleted_at, m.kind,
                                COALESCE(m.provider_created_at, m.created_at) AS sent_at,
                                COALESCE(NULLIF(m.author_name, ''), sender.display_name, m.author_external_id) AS author
                         FROM messages m
@@ -140,10 +140,10 @@ class CaseListService {
                     ) votes ON TRUE
                     LEFT JOIN LATERAL (
                         SELECT LEFT(hit.body, 240) AS body FROM (
-                            SELECT m.body, COALESCE(m.provider_created_at, m.created_at) AS at
+                            SELECT m.words AS body, COALESCE(m.provider_created_at, m.created_at) AS at
                             FROM messages m
-                            WHERE m.case_id = c.id AND m.deleted_at IS NULL AND m.body IS NOT NULL
-                              AND lower(m.body) LIKE ?::varchar ESCAPE '\\'
+                            WHERE m.case_id = c.id AND m.deleted_at IS NULL AND m.words IS NOT NULL
+                              AND lower(m.words) LIKE ?::varchar ESCAPE '\\'
                             UNION ALL
                             SELECT n.body, n.created_at AS at
                             FROM case_internal_notes n

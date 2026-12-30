@@ -110,7 +110,7 @@ test("reduced motion stops the sign-in flows and hides the moving packets", asyn
 test("an account without a saved appearance starts in Violet Aura dark and saves nothing on its own", async ({ page }) => {
   const state = await prepareDesign(page)
   await page.goto("/cases")
-  await expect(page.getByRole("heading", { name: "Cases" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Cases", exact: true })).toBeVisible()
   await expectTheme(page, "violet", "dark")
   expect(state.appearanceWrites).toEqual([])
 })
@@ -176,7 +176,7 @@ test("each account sees only its own appearance in a shared browser", async ({ p
   await page.getByLabel("Email").fill(agent.email)
   await page.getByLabel("Password").fill("example-only")
   await page.getByRole("button", { name: "Sign in" }).click()
-  await expect(page.getByRole("heading", { name: "Cases" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Cases", exact: true })).toBeVisible()
   // The second account has no preference: it gets the default, not the first account's choice.
   await expectTheme(page, "violet", "dark")
   expect(store.has(agent.id)).toBe(false)
@@ -189,8 +189,8 @@ test("a standard user reaches Personalization without any administrative setting
   await page.goto("/cases")
   await page.getByRole("link", { name: "Settings", exact: true }).click()
   await expect(page.getByRole("heading", { name: "Personalization" })).toBeVisible()
-  // Every user manages personal saved replies (DEC-SAVED-REPLIES-001); still no administrative tab.
-  await expect(page.getByRole("tab")).toHaveText(["Personalization", "Inbox preferences", "Saved replies"])
+  // Every user protects their account and manages personal saved replies; still no administrative tab.
+  await expect(page.getByRole("tab")).toHaveText(["Personalization", "Account security", "Inbox preferences", "Saved replies"])
   await page.getByRole("radio", { name: "Azure Precision" }).check()
   await expect.poll(() => store.get(agent.id)).toEqual({ look: "PRECISION", mode: "DARK" })
   await page.goto("/settings?tab=integrations")

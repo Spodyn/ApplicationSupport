@@ -12,18 +12,21 @@ class SessionAuthenticationService {
 
     private final UserAccountRepository users;
     private final PasswordEncoder encoder;
+    private final TwoFactorService twoFactor;
     private final String dummyHash;
 
     SessionAuthenticationService(
             UserAccountRepository users,
-            PasswordEncoder encoder) {
+            PasswordEncoder encoder,
+            TwoFactorService twoFactor) {
         this.users = users;
         this.encoder = encoder;
+        this.twoFactor = twoFactor;
         this.dummyHash = encoder.encode(java.util.UUID.randomUUID().toString());
     }
 
     @Transactional
-    UsiSessionPrincipal authenticate(String suppliedEmail, String suppliedPassword) {
+    UsiSessionPrincipal authenticate(String suppliedEmail, String suppliedPassword, String code) {
         String email = normalizeEmail(suppliedEmail);
         if (email == null || !PasswordPolicy.acceptsAuthenticationInput(suppliedPassword)) {
             throw ApiProblemException.invalidCredentials();
@@ -37,6 +40,11 @@ class SessionAuthenticationService {
 
         if (!matches || user == null || storedHash == null || !user.isSessionEligibleAt(now)) {
             throw ApiProblemException.invalidCredentials();
+        }
+
+        // The password was correct, so telling the person that a code is needed reveals nothing to a stranger.
+        if (twoFactor.enabled(user.id()) && !twoFactor.verify(user.id(), code)) {
+            throw ApiProblemException.twoFactorRequired();
         }
 
         if (encoder.upgradeEncoding(storedHash)) {

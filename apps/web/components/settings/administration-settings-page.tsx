@@ -8,11 +8,15 @@ import { copyMondayToWorkdays, dateRange, maxExceptionRangeDays, timeZoneOptions
 import { TelegramAccountDialog } from "./telegram-account-dialog"
 import { EmailMailboxDialog } from "./email-mailbox-dialog"
 import { WhatsAppNumberDialog } from "./whatsapp-number-dialog"
+import { TelegramBotDialog } from "./telegram-bot-dialog"
 import { DiscordServerDialog } from "./discord-server-dialog"
+import { TeamsPersonalDialog } from "./teams-personal-dialog"
 import { ConnectChannelWizard } from "./connect-channel-wizard"
 import { IntegrationGuide, ProviderSetupLinks } from "./integration-guide"
 import { IntegrationResyncPanel } from "./integration-resync-panel"
 import { TeamsConversationModeControl } from "./teams-conversation-mode"
+import { SenderModeSetting } from "./sender-mode-control"
+import { isTelegramAccount } from "@/lib/domain/administration"
 
 import { userError } from "@/lib/i18n/errors"
 import { locale } from "@/lib/i18n/catalog"
@@ -39,6 +43,7 @@ import {
   Send,
   Settings2,
   ShieldCheck,
+  Smartphone,
   Timer,
   Trash2,
   TriangleAlert,
@@ -81,7 +86,7 @@ import { ErrorState } from "@/components/design-system/data-states"
 import { SettingsPageSkeleton } from "@/components/design-system/page-skeletons"
 import { notify } from "@/components/design-system/notify"
 import { PlatformMark } from "@/components/design-system/platform-mark"
-import { SettingsLayout, useSettingsNavigation, type SettingsGroup } from "./settings-layout"
+import { SettingsLayout, useSettingsNavigation, type SettingsEntry, type SettingsGroup } from "./settings-layout"
 import { SettingsSection } from "./settings-section"
 import { MailNotificationRules, MailSettingsPanel } from "./mail-settings-panel"
 import { EnabledState, Field, Notice, SaveButton, SettingSwitch, SettingsCard, notificationTypeLabels } from "./settings-primitives"
@@ -106,6 +111,7 @@ import type {
   SlaSettings,
   WorkScheduleSettings,
 } from "@/lib/domain/administration"
+import type { TwoFactorPolicy } from "@/lib/domain/two-factor"
 import { channelLabels } from "@/lib/domain/labels"
 import { RoutingRulesPanel } from "./routing-rules-panel"
 import { AiSettingsPanel } from "./ai-settings-panel"
@@ -117,48 +123,57 @@ import {
 } from "@/lib/services/queries"
 import type { AdministrationSectionInput } from "@/lib/services/queries"
 
-export function AdministrationSettingsPage({ initialTab = "general" }: { initialTab?: string }) {
+/** Sections appear only when the account may use them; the API enforces the same permissions on its own. */
+export function AdministrationSettingsPage({ initialTab = "general", permissions }: { initialTab?: string; permissions: readonly string[] }) {
   const t = useT()
-  const settingsQuery = useAdministrationSettings()
+  const settingsQuery = useAdministrationSettings(permissions)
+  const may = (permission: AdministrationPermission) => permissions.includes(permission)
   const actions = useAdministrationSettingsActions()
   const data = settingsQuery.data
   const unavailableIntegrations = data?.integrations.filter((item) => item.status !== "enabled") ?? []
+  const [adding, setAdding] = useState<ManagedIntegration["platform"]>()
   const section = (render: (data: AdministrationSettings) => ReactNode) =>
     settingsQuery.isLoading ? <SettingsPageSkeleton />
       : settingsQuery.isError || !data ? <div className="usi-card"><ErrorState onRetry={() => void settingsQuery.refetch()} /></div>
       : render(data)
 
-  const groups: SettingsGroup[] = [
+  const all: (Omit<SettingsGroup, "entries"> & { entries: (SettingsEntry & { needs?: AdministrationPermission })[] })[] = [
     {
       label: "Obszar roboczy",
       entries: [
-        { value: "general", label: "Ogólne", icon: Settings2, content: section((data) => <><SetupChecklist data={data} /><GeneralPanel data={data.general} actions={actions} /></>) },
-        { value: "schedule", label: "Godziny pracy", icon: CalendarClock, content: section((data) => <SchedulePanel data={data.schedule} actions={actions} />) },
-        { value: "out-of-office", label: "Poza biurem", icon: MoonStar, content: section((data) => <OutOfOfficePanel data={data.outOfOffice} actions={actions} />) },
-        { value: "notifications", label: "Powiadomienia", icon: BellRing, content: section((data) => <div className="grid gap-6"><NotificationsPanel data={data.notifications} deliveries={data.notificationDeliveries ?? []} integrations={data.integrations} channels={data.channels} actions={actions} /><MailNotificationRules /></div>) },
-        { value: "routing", label: "Reguły", icon: Route, content: section((data) => <RoutingRulesPanel channels={data.channels} customers={data.customers} />) },
+        { value: "general", label: "Ogólne", icon: Settings2, content: section((data) => <><SetupChecklist data={data} may={may} /><GeneralPanel data={data.general} actions={actions} /></>) },
+        { value: "schedule", needs: "manage_schedule", label: "Godziny pracy", icon: CalendarClock, content: section((data) => data.schedule && <SchedulePanel data={data.schedule} actions={actions} />) },
+        { value: "out-of-office", needs: "manage_schedule", label: "Poza biurem", icon: MoonStar, content: section((data) => data.outOfOffice && <OutOfOfficePanel data={data.outOfOffice} actions={actions} />) },
+        { value: "notifications", needs: "manage_notifications", label: "Powiadomienia", icon: BellRing, content: section((data) => <div className="grid gap-6"><NotificationsPanel data={data.notifications} deliveries={data.notificationDeliveries ?? []} integrations={data.integrations} channels={data.channels} actions={actions} /><MailNotificationRules /></div>) },
+        { value: "routing", needs: "manage_integrations", label: "Reguły", icon: Route, content: section((data) => <RoutingRulesPanel channels={data.channels} customers={data.customers} />) },
         { value: "ai", label: "AI i tłumaczenie", icon: Sparkles, content: <AiSettingsPanel /> },
       ],
     },
     {
       label: "Poziomy usług",
-      entries: [{ value: "sla", label: "SLA", icon: Timer, content: section((data) => <SlaPanel data={data.sla} schedule={data.schedule} actions={actions} />) }],
+      entries: [{ value: "sla", needs: "manage_sla", label: "SLA", icon: Timer, content: section((data) => data.sla && <SlaPanel data={data.sla} schedule={data.schedule} actions={actions} />) }],
     },
     {
       label: "Połączenia",
       entries: [
-        { value: "integrations", label: "Integracje", icon: PlugZap, attention: unavailableIntegrations.length ? t("Nie wszystkie integracje są włączone") : undefined, content: section((data) => <IntegrationsPanel data={data.integrations} customers={data.customers} actions={actions} />) },
-        { value: "channels", label: "Kanały", icon: Radio, content: section((data) => <ChannelsPanel data={data.channels} integrations={data.integrations} customers={data.customers} actions={actions} />) },
+        { value: "integrations", needs: "manage_integrations", label: "Integracje", icon: PlugZap, attention: unavailableIntegrations.length ? t("Nie wszystkie integracje są włączone") : undefined, content: section((data) => <IntegrationsPanel data={data.integrations} customers={data.customers} actions={actions} adding={adding} added={() => setAdding(undefined)} />) },
+        { value: "channels", needs: "manage_integrations", label: "Kanały", icon: Radio, content: section((data) => <ChannelsPanel data={data.channels} integrations={data.integrations} customers={data.customers} actions={actions} />) },
         { value: "customers", label: "Klienci", icon: Building2, content: section((data) => <CustomersPanel data={data.customers} actions={actions} />) },
         { value: "mail", label: "Poczta systemowa", icon: Mail, content: <MailSettingsPanel /> },
-        { value: "guide", label: "Instrukcja połączeń", icon: BookOpen, content: <IntegrationGuide /> },
+        { value: "guide", needs: "manage_integrations", label: "Instrukcja połączeń", icon: BookOpen, content: <GuidePanel add={setAdding} /> },
       ],
     },
     {
       label: "Dostęp",
-      entries: [{ value: "permissions", label: "Uprawnienia", icon: ShieldCheck, content: section((data) => <PermissionsPanel data={data.rolePermissions} actions={actions} />) }],
+      entries: [
+        { value: "permissions", needs: "manage_users", label: "Uprawnienia", icon: ShieldCheck, content: section((data) => <PermissionsPanel data={data.rolePermissions} actions={actions} />) },
+        { value: "sign-in", needs: "manage_users", label: "Logowanie dwuetapowe", icon: Smartphone, content: section((data) => <TwoFactorPolicyPanel policy={data.twoFactorPolicy} actions={actions} />) },
+      ],
     },
   ]
+  const groups: SettingsGroup[] = all
+    .map((group) => ({ ...group, entries: group.entries.filter((entry) => !entry.needs || may(entry.needs)) }))
+    .filter((group) => group.entries.length > 0)
 
   return (
     <SettingsLayout initialTab={initialTab} subtitle={t("Zasady pracy skrzynki, integracje i uprawnienia zespołu")} groups={groups}
@@ -173,21 +188,22 @@ export function AdministrationSettingsPage({ initialTab = "general" }: { initial
 
 type SettingsActions = ReturnType<typeof useAdministrationSettingsActions>
 
-/** "Configure USI" checklist: every step is derived from saved settings, not tracked separately. */
-function SetupChecklist({ data }: { data: AdministrationSettings }) {
+/** "Configure HDInbox" checklist: every step is derived from saved settings, not tracked separately. */
+function SetupChecklist({ data, may }: { data: AdministrationSettings; may: (permission: AdministrationPermission) => boolean }) {
   const t = useT()
   const open = useSettingsNavigation()
-  const steps = [
+  const allSteps: { tab: string; needs?: AdministrationPermission; label: string; hint: string; done: boolean }[] = [
     { tab: "customers", label: t("Dodaj klienta"), hint: t("Klient grupuje kanały i sprawy jednej firmy."), done: data.customers.some((customer) => customer.active) },
-    { tab: "integrations", label: t("Podłącz i włącz kanał komunikacji"), hint: t("Slack, Microsoft Teams, Telegram lub e-mail."), done: data.integrations.some((integration) => integration.status === "enabled") },
-    { tab: "channels", label: t("Przypisz kanały do klientów"), hint: t("Tylko monitorowane kanały tworzą sprawy."), done: data.channels.some((channel) => channel.active && !channel.ignored && Boolean(channel.customerId)) },
-    { tab: "schedule", label: t("Ustaw godziny pracy"), hint: t("Od nich zależą terminy SLA i odpowiedzi poza biurem."), done: data.schedule.days.some((day) => day.enabled) },
-    { tab: "notifications", label: t("Dodaj cel powiadomień"), hint: t("Alerty SLA trafią na wybrany kanał zespołu."), done: data.notifications.length > 0 },
+    { tab: "integrations", needs: "manage_integrations", label: t("Podłącz i włącz kanał komunikacji"), hint: t("Slack, Microsoft Teams, Telegram lub e-mail."), done: data.integrations.some((integration) => integration.status === "enabled") },
+    { tab: "channels", needs: "manage_integrations", label: t("Przypisz kanały do klientów"), hint: t("Tylko monitorowane kanały tworzą sprawy."), done: data.channels.some((channel) => channel.active && !channel.ignored && Boolean(channel.customerId)) },
+    { tab: "schedule", needs: "manage_schedule", label: t("Ustaw godziny pracy"), hint: t("Od nich zależą terminy SLA i odpowiedzi poza biurem."), done: Boolean(data.schedule?.days.some((day) => day.enabled)) },
+    { tab: "notifications", needs: "manage_notifications", label: t("Dodaj cel powiadomień"), hint: t("Alerty SLA trafią na wybrany kanał zespołu."), done: data.notifications.length > 0 },
   ]
+  const steps = allSteps.filter((step) => !step.needs || may(step.needs))
   const completed = steps.filter((step) => step.done).length
   if (completed === steps.length) return null
   return (
-    <SettingsCard title={t("Skonfiguruj USI")} description={t("Ukończono {{done}} z {{total}} kroków.", { done: completed, total: steps.length })}>
+    <SettingsCard title={t("Skonfiguruj HDInbox")} description={t("Ukończono {{done}} z {{total}} kroków.", { done: completed, total: steps.length })}>
       <div className="h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label={t("Postęp konfiguracji")} aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={completed}>
         <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${(completed / steps.length) * 100}%` }} />
       </div>
@@ -225,10 +241,10 @@ function GeneralPanel({ data, actions }: { data: GeneralSettings; actions: Setti
   )
 }
 
-function SlaPanel({ data, schedule, actions }: { data: SlaSettings; schedule: WorkScheduleSettings; actions: SettingsActions }) {
+function SlaPanel({ data, schedule, actions }: { data: SlaSettings; schedule?: WorkScheduleSettings; actions: SettingsActions }) {
   const t = useT()
   const [form, setForm] = useSettingsForm(data)
-  const example = calculateSlaExample(form, schedule)
+  const example = schedule && calculateSlaExample(form, schedule)
 
   type SlaMinutesKey = keyof Pick<SlaSettings, "firstResponseMinutes" | "nextResponseMinutes" | "customerWaitingMinutes" | "unclaimedReminderMinutes" | "inProgressReminderMinutes" | "warningBeforeDeadlineMinutes" | "repeatedBreachMinutes">
   // DEC-SCREEN-REVIEW-P2-001 (#45): customer-facing deadlines first, internal team reminders second, in plain words.
@@ -268,7 +284,7 @@ function SlaPanel({ data, schedule, actions }: { data: SlaSettings; schedule: Wo
         <SaveButton pending={actions.saveSection.isPending} onClick={() => saveSection(actions, "sla", form, t("Zapisano politykę SLA"))} />
       </SettingsCard>
 
-      <Card className="h-fit border-softbd bg-soft/40">
+      {example && <Card className="h-fit border-softbd bg-soft/40">
         <CardHeader><CardTitle className="flex items-center gap-2"><Clock3 className="size-4 text-primary" /> {t("Przykład na żywo")}</CardTitle><CardDescription>{t("Wiadomość z poniedziałku, 16:30, liczona według zapisanych godzin pracy.")}</CardDescription></CardHeader>
         <CardContent className="grid gap-4">
           <TimelineItem label={t("Otrzymano")} value={example.received} />
@@ -278,7 +294,7 @@ function SlaPanel({ data, schedule, actions }: { data: SlaSettings; schedule: Wo
             {t("Terminy pierwszej i kolejnej odpowiedzi liczą się według godzin pracy zapisanych przy sprawie.")}
           </p>
         </CardContent>
-      </Card>
+      </Card>}
     </div>
   )
 }
@@ -501,15 +517,25 @@ const integrationHealthLabels: Record<ManagedIntegration["health"], string> = {
   unavailable: "Brak połączenia",
 }
 
-function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegration[]; customers: ManagedCustomer[]; actions: SettingsActions }) {
+/** The instructions lead straight to the same steps in the wizard. */
+function GuidePanel({ add }: { add: (platform: ManagedIntegration["platform"]) => void }) {
+  const navigate = useSettingsNavigation()
+  return <IntegrationGuide onAdd={(platform) => { add(platform); navigate("integrations") }} />
+}
+
+function IntegrationsPanel({ data, customers, actions, adding, added }: { data: ManagedIntegration[]; customers: ManagedCustomer[]; actions: SettingsActions
+  /** Platform chosen on the instruction page. */
+  adding?: ManagedIntegration["platform"]; added: () => void }) {
   const t = useT()
   const [configured, setConfigured] = useState<ManagedIntegration | null>(null)
   const runtime = useProviderSetup()
   const telegramAvailability = useTelegramAccountAvailability()
   const [telegramId, setTelegramId] = useState<string>()
   const [emailMailbox, setEmailMailbox] = useState<{ id?: string }>()
+  const [telegramBot, setTelegramBot] = useState<{ id?: string }>()
   const [whatsAppNumber, setWhatsAppNumber] = useState<{ id?: string }>()
   const [discordServer, setDiscordServer] = useState<{ id?: string }>()
+  const [teamsPersonal, setTeamsPersonal] = useState<{ id?: string }>()
   const [telegramCredentialsOpen, setTelegramCredentialsOpen] = useState(false)
   const [telegramApiId, setTelegramApiId] = useState("")
   const [telegramApiHash, setTelegramApiHash] = useState("")
@@ -521,16 +547,23 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
   const [workspaceId, setWorkspaceId] = useState("")
   const [secretRef, setSecretRef] = useState("")
   const [disabledIntegration, setDisabledIntegration] = useState<ManagedIntegration | null>(null)
-  const [wizardOpen, setWizardOpen] = useState(false)
+  const [wizard, setWizard] = useState<{ provider?: ManagedIntegration["platform"] } | undefined>(adding && { provider: adding })
+  const [application, setApplication] = useState({ clientId: "", tenantId: "", clientSecret: "" })
+  const [senderFor, setSenderFor] = useState<{ id: string; platform: "slack" | "teams" }>()
 
   // Slack sends the administrator back here after "Add to Slack"; report the outcome once and clean the URL.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     const outcome = params.get("slack")
     if (!outcome) return
+    const connected = params.get("integration")
+    // The new connection still needs an answer to "who replies"; the effect runs once, right after the redirect.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (outcome === "connected" && connected) setSenderFor({ id: connected, platform: "slack" })
     if (outcome === "connected") notify.success(t("Połączono obszar roboczy Slack"), t("Przetestuj połączenie i włącz integrację na jej karcie."))
     else notify.error(t("Nie udało się połączyć Slacka"), t(slackOAuthErrors[params.get("reason") ?? ""] ?? "Spróbuj ponownie albo użyj konfiguracji ręcznej."))
     params.delete("slack")
+    params.delete("integration")
     params.delete("reason")
     const query = params.toString()
     window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`)
@@ -544,12 +577,17 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
     setWorkspaceName(integration?.workspace ?? "")
     setWorkspaceId(integration?.workspaceId ?? "")
     setSecretRef("")
+    setApplication({ clientId: "", tenantId: "", clientSecret: "" })
     if (!integration) {
       setConfigured({ id: "", platform, displayName: platform === "teams" ? "Microsoft Teams" : "Slack", status: "configuring", workspace: "", workspaceId: "", hasSecretReference: false, health: "unknown" })
       return
     }
     setConfigured(integration)
   }
+
+  const applicationValues = [application.clientId, application.tenantId, application.clientSecret].filter((value) => value.trim())
+  const ownApplication = applicationValues.length === 3
+  const partialApplication = applicationValues.length > 0 && !ownApplication
 
   const test = async (integration: ManagedIntegration) => {
     try {
@@ -587,6 +625,8 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
     }
   }
 
+  const openTelegramAccount = () => { if (telegramAvailability.data?.credentialsConfigured) void connectTelegram(); else setTelegramCredentialsOpen(true) }
+
   const saveTelegramCredentials = async () => {
     const apiId = Number(telegramApiId)
     const apiHash = telegramApiHash.trim()
@@ -605,10 +645,10 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
 
   return (
     <SettingsSection title={t("Integracje")} description={t("Konfiguruj połączenia i ignorowane kanały Slack, Teams, Telegram i e-mail.")} actions={
-      <Button size="sm" onClick={() => setWizardOpen(true)}><Plus /> {t("Dodaj kanał komunikacji")}</Button>
+      <Button size="sm" onClick={() => setWizard({})}><Plus /> {t("Dodaj kanał komunikacji")}</Button>
     }>
       <Notice tone="warn" icon={TriangleAlert} title={t("Zakres Microsoft Teams")}>
-        {t("Ta instancja obsługuje standardowe kanały jednego wybranego zespołu Teams. Kanały prywatne i udostępnione nie są obsługiwane.")}
+        {t("Każde połączenie Teams obejmuje standardowe kanały jednego zespołu. Możesz dodać wiele zespołów. Kanały prywatne i udostępnione nie są obsługiwane.")}
       </Notice>
       {data.length === 0 && <p className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">{t("Nie połączono jeszcze żadnej platformy. Kliknij Dodaj kanał komunikacji, aby zacząć.")}</p>}
 
@@ -618,7 +658,7 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
             <div className="flex items-start gap-3">
               <PlatformMark channel={integration.platform} size="lg" />
               <div className="min-w-0 flex-1">
-                <h3 className="text-[15px] font-semibold">{channelLabels[integration.platform]}</h3>
+                <h3 className="truncate text-[15px] font-semibold">{channelLabels[integration.platform]}{integration.displayName !== channelLabels[integration.platform] && <span className="font-normal text-muted-foreground"> · {integration.displayName}</span>}</h3>
                 <p className="usi-mono-p truncate text-[12.5px] text-muted-foreground">{integration.workspace || t("Nie skonfigurowano")}</p>
               </div>
               <span data-integration-status={integration.status} data-integration-summary={summary(integration)} title={t(integrationStatusLabels[integration.status])}
@@ -652,6 +692,11 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
                   : t("Integracja jest wyłączona. Nowe wiadomości z tego źródła nie trafiają do skrzynki.")}
               </p>
             )}
+            {(integration.platform === "slack" || integration.platform === "teams") && <SenderModeSetting integrationId={integration.id} provider={integration.platform === "slack" ? "SLACK" : "TEAMS"} />}
+            {integration.platform === "telegram" && <TelegramSenderSummary account={isTelegramAccount(integration)}
+              other={data.find((item) => item.platform === "telegram" && isTelegramAccount(item) !== isTelegramAccount(integration))}
+              accountAvailable={Boolean(telegramAvailability.data?.available)}
+              onConnect={() => isTelegramAccount(integration) ? setTelegramBot({}) : openTelegramAccount()} />}
             {(integration.platform === "slack" || integration.platform === "teams") && (
               <details data-integration-advanced className="group text-[12.5px]">
                 <summary className="cursor-pointer text-muted-foreground">{t("Zaawansowane")}</summary>
@@ -679,7 +724,11 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
               {integration.platform === "email" && <Button variant="outline" size="sm" onClick={() => setEmailMailbox({ id: integration.id })}><Settings2 /> {t("Konfiguruj skrzynkę")}</Button>}
               {integration.platform === "whatsapp" && <Button variant="outline" size="sm" onClick={() => setWhatsAppNumber({ id: integration.id })}><Settings2 /> {t("Konfiguruj numer")}</Button>}
               {integration.platform === "discord" && <Button variant="outline" size="sm" onClick={() => setDiscordServer({ id: integration.id })}><Settings2 /> {t("Konfiguruj serwer")}</Button>}
-              {integration.platform === "telegram" && integration.workspaceId === "tdlib-account" && telegramAvailability.data?.available && (
+              {integration.platform === "teams_personal" && <Button variant="outline" size="sm" onClick={() => setTeamsPersonal({ id: integration.id })}><Settings2 /> {t("Konto i logowanie")}</Button>}
+              {integration.platform === "telegram" && !isTelegramAccount(integration) && (
+                <Button variant="outline" size="sm" onClick={() => setTelegramBot({ id: integration.id })}><Settings2 /> {t("Konfiguruj bota")}</Button>
+              )}
+              {integration.platform === "telegram" && isTelegramAccount(integration) && telegramAvailability.data?.available && (
                 <Button variant="outline" size="sm" disabled={integration.status === "disabled"} onClick={() => setTelegramId(integration.id)}>
                   <Settings2 /> {t("Konto Telegram")}
                 </Button>
@@ -704,6 +753,12 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
               <Field label={t("Link do zespołu Teams lub Team ID")} hint={t("W Teams wybierz zespół → Więcej opcji → Pobierz link do zespołu. Z linku odczytamy groupId.")}><Input value={teamInput} onChange={(event) => setTeamInput(event.target.value)} /></Field>
               <Field label={t("Domyślny klient")}><Select value={defaultCustomer} onValueChange={(value) => setDefaultCustomer(String(value))}><SelectTrigger className="w-full" aria-label={t("Domyślny klient")}><SelectValue placeholder={t("Wybierz klienta")} /></SelectTrigger><SelectContent>{customers.filter((c) => c.active).map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent></Select></Field>
               {!customers.some((c) => c.active) && <p className="text-xs text-[var(--usi-orange)]">{t("Najpierw dodaj klienta w Ustawienia → Klienci.")}</p>}
+              <details data-own-application><summary className="cursor-pointer text-xs text-muted-foreground">{t("Własna aplikacja Microsoft")}</summary><div className="mt-3 grid gap-3">
+                <p className="text-xs text-muted-foreground">{t("Potrzebna, gdy zespół należy do innej organizacji niż bot tego serwera. Puste pola oznaczają bota serwera.")}</p>
+                <Field label="Application (client) ID"><Input autoComplete="off" value={application.clientId} onChange={(event) => setApplication({ ...application, clientId: event.target.value })} /></Field>
+                <Field label="Directory (tenant) ID"><Input autoComplete="off" value={application.tenantId} onChange={(event) => setApplication({ ...application, tenantId: event.target.value })} /></Field>
+                <Field label={t("Sekret klienta (Value)")} hint={t("Zapisywany zaszyfrowany na serwerze. Nie będzie można go odczytać.")}><Input type="password" autoComplete="new-password" value={application.clientSecret} onChange={({ target: box }) => setApplication({ ...application, clientSecret: box.value })} /></Field>
+              </div></details>
               <p className="text-xs text-muted-foreground">{t("Nowe kanały standardowe otrzymają tego klienta. Indywidualne ustawienia istniejących kanałów zostaną zachowane.")}</p>
             </> : <>
               <ol className="grid list-decimal gap-1 rounded-lg bg-muted/60 p-3 pl-7 text-xs text-muted-foreground">
@@ -719,15 +774,18 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
               </div></details>
             </>}
             <div className="flex items-center justify-between gap-2"><Label htmlFor="new-connection-discovery">{t("Automatycznie wykrywaj kanały")}</Label><Switch id="new-connection-discovery" checked={automaticDiscovery} onCheckedChange={setAutomaticDiscovery} /></div>
-            {runtime.data?.find((r) => r.platform === configured?.platform)?.botConfigured === false && <p role="note" className="usi-alert usi-a-warn"><Info aria-hidden="true" className="size-4" />{t("Na serwerze brakuje danych bota (tokenu i sekretu). Możesz zapisać połączenie teraz, a test i włączenie wykonać po uzupełnieniu konfiguracji serwera.")}</p>}
+            {runtime.data?.find((r) => r.platform === configured?.platform)?.botConfigured === false && !ownApplication && <p role="note" className="usi-alert usi-a-warn"><Info aria-hidden="true" className="size-4" />{t("Na serwerze brakuje danych bota (tokenu i sekretu). Możesz zapisać połączenie teraz, a test i włączenie wykonać po uzupełnieniu konfiguracji serwera.")}</p>}
           </div>
           <DialogFooter>
             <DialogClose render={<Button variant="outline" />}>{t("Anuluj")}</DialogClose>
-            <Button disabled={!displayName.trim() || (configured?.platform === "teams" ? !teamInput.trim() || !defaultCustomer : !workspaceId.trim()) || actions.configureIntegration.isPending} onClick={async () => {
+            <Button disabled={!displayName.trim() || (configured?.platform === "teams" ? !teamInput.trim() || !defaultCustomer || partialApplication : !workspaceId.trim()) || actions.configureIntegration.isPending} onClick={async () => {
               if (!configured) return
               try {
-                await actions.configureIntegration.mutateAsync({ id: configured.id || undefined, platform: configured.platform, displayName, workspaceId, workspaceName, secretRef, team: teamInput, defaultCustomerId: defaultCustomer || undefined, automaticDiscovery })
+                const saved = await actions.configureIntegration.mutateAsync({ application: configured.platform === "teams" && ownApplication
+                  ? { clientId: application.clientId.trim(), tenantId: application.tenantId.trim(), clientSecret: application.clientSecret.trim() } : undefined, id: configured.id || undefined, platform: configured.platform, displayName, workspaceId, workspaceName, secretRef, team: teamInput, defaultCustomerId: defaultCustomer || undefined, automaticDiscovery })
                 notify.success(t("Zapisano konfigurację"), channelLabels[configured.platform])
+                if (!configured.id && (configured.platform === "teams" || configured.platform === "slack")) setSenderFor({ id: saved.id, platform: configured.platform })
+                setApplication({ clientId: "", tenantId: "", clientSecret: "" })
                 setConfigured(null)
               } catch (error) { notify.error(t("Nie udało się zapisać konfiguracji"), getErrorMessage(error)) }
             }}>{actions.configureIntegration.isPending ? t("Zapisywanie…") : t("Zapisz konfigurację")}</Button>
@@ -779,19 +837,50 @@ function IntegrationsPanel({ data, customers, actions }: { data: ManagedIntegrat
           </form>
         </DialogContent>
       </Dialog>
-      <ConnectChannelWizard open={wizardOpen} onOpenChange={setWizardOpen} integrations={data} runtime={runtime.data}
+      {senderFor && <Dialog open onOpenChange={(open) => !open && setSenderFor(undefined)}>
+        <DialogContent data-sender-dialog>
+          <DialogHeader>
+            <DialogTitle>{t("Kto odpowiada w tym połączeniu?")}</DialogTitle>
+            <DialogDescription>{t("Możesz zostawić bota albo od razu zalogować konto, które ma odpowiadać klientom.")}</DialogDescription>
+          </DialogHeader>
+          <SenderModeSetting integrationId={senderFor.id} provider={senderFor.platform === "slack" ? "SLACK" : "TEAMS"} />
+          <DialogFooter><DialogClose render={<Button />}>{t("Gotowe")}</DialogClose></DialogFooter>
+        </DialogContent>
+      </Dialog>}
+      {wizard && <ConnectChannelWizard open initialProvider={wizard.provider} onOpenChange={(open) => { if (!open) { setWizard(undefined); added() } }} integrations={data} runtime={runtime.data}
         telegramAvailable={Boolean(telegramAvailability.data?.available)}
         onSlackManual={() => openConfiguration()} onTeams={() => openConfiguration(undefined, "teams")} onEmail={() => setEmailMailbox({})}
-        onWhatsApp={() => setWhatsAppNumber({})} onDiscord={() => setDiscordServer({})}
-        onTelegram={() => { if (telegramAvailability.data?.credentialsConfigured) void connectTelegram(); else setTelegramCredentialsOpen(true) }} />
+        onWhatsApp={() => setWhatsAppNumber({})} onDiscord={() => setDiscordServer({})} onTeamsPersonal={() => setTeamsPersonal({})}
+        onTelegram={openTelegramAccount} onTelegramBot={() => setTelegramBot({})} />}
       {emailMailbox && <EmailMailboxDialog integrationId={emailMailbox.id} customers={customers} close={() => setEmailMailbox(undefined)} />}
+      {telegramBot && <TelegramBotDialog integrationId={telegramBot.id} customers={customers} close={() => setTelegramBot(undefined)} />}
       {whatsAppNumber && <WhatsAppNumberDialog integrationId={whatsAppNumber.id} customers={customers} close={() => setWhatsAppNumber(undefined)} />}
       {discordServer && <DiscordServerDialog integrationId={discordServer.id} customers={customers} close={() => setDiscordServer(undefined)} />}
+      {teamsPersonal && <TeamsPersonalDialog integrationId={teamsPersonal.id} customers={customers} close={() => setTeamsPersonal(undefined)} />}
       {telegramId && !telegramCredentialsOpen && (
         <TelegramAccountDialog integrationId={telegramId} close={() => setTelegramId(undefined)}
           editCredentials={() => setTelegramCredentialsOpen(true)} />
       )}
     </SettingsSection>
+  )
+}
+
+/** Telegram keeps both ways side by side: a reply leaves through the connection that received the chat. */
+function TelegramSenderSummary({ account, other, accountAvailable, onConnect }: {
+  account: boolean; other?: ManagedIntegration; accountAvailable: boolean; onConnect: () => void
+}) {
+  const t = useT()
+  return (
+    <div className="usi-sub-card grid gap-2 text-xs" data-telegram-sender={account ? "account" : "bot"}>
+      <p className="font-semibold">{t("Kto odpowiada klientom?")}</p>
+      <p>{account ? t("Wspólne konto supportu") : "Bot"}</p>
+      <p className="text-muted-foreground">{t("Odpowiedź zawsze wychodzi tym połączeniem, przez które napisał klient. Możesz używać bota i wspólnego konta jednocześnie albo wyłączyć jedno z nich.")}</p>
+      {!other && (account || accountAvailable) && (
+        <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={onConnect}>
+          {account ? t("Dodaj bota") : t("Dodaj wspólne konto")}
+        </Button>
+      )}
+    </div>
   )
 }
 
@@ -835,6 +924,7 @@ const groupingLabels: Record<string, string> = {
   EMAIL_THREAD: "Wątek wiadomości e-mail",
   WHATSAPP_CONTACT: "Aktywny case na kontakt",
   DISCORD_ROOT_THREAD: "Wiadomość z odpowiedziami i wątkiem",
+  TEAMS_PERSONAL_CHAT: "Aktywny case na czat",
 }
 
 const workspaceLabels: Record<ManagedIntegration["platform"], string> = {
@@ -844,6 +934,7 @@ const workspaceLabels: Record<ManagedIntegration["platform"], string> = {
   email: "Adres skrzynki",
   whatsapp: "Numer WhatsApp",
   discord: "Serwer Discord",
+  teams_personal: "Prywatne konto Teams",
 }
 
 const telegramChatTypes: Record<string, string> = {
@@ -1027,7 +1118,7 @@ function NotificationsPanel({ data, deliveries, integrations, channels, actions 
   }
   const selectedIntegration = integrations.find((integration) => integration.id === edited?.integrationId)
   // DEC-SCREEN-REVIEW-P2-001 (#46): pick the alert channel from the integration's discovered channels; typing a
-  // target by hand stays possible for a channel USI does not monitor.
+  // target by hand stays possible for a channel HDInbox does not monitor.
   const targetChannels = channels.filter((channel) => channel.integrationId === edited?.integrationId && channel.active)
   const openEdit = (item: NotificationDestination) => {
     setEdited(structuredClone(item))
@@ -1176,6 +1267,21 @@ function PermissionsPanel({ data, actions }: { data: RolePermissions[]; actions:
       </div>
       <Notice tone="info" icon={ShieldCheck} title={t("Zasada najmniejszych uprawnień")}>{t("Zmiany dotyczą nowych sesji. Administrator nie może odebrać sam sobie prawa do zarządzania użytkownikami w docelowym systemie.")}</Notice>
       <SaveButton pending={actions.saveSection.isPending} onClick={() => saveSection(actions, "rolePermissions", form, t("Zapisano uprawnienia ról"))} />
+    </SettingsCard>
+  )
+}
+
+/** DEC-MANDATORY-TWO-FACTOR-001: saved at once; people see the setup screen the next time they sign in. */
+function TwoFactorPolicyPanel({ policy, actions }: { policy: TwoFactorPolicy; actions: SettingsActions }) {
+  const t = useT()
+  const save = (next: TwoFactorPolicy) => void saveSection(actions, "twoFactorPolicy", next, t("Zapisano zasady logowania"))
+  return (
+    <SettingsCard title={t("Logowanie dwuetapowe")} description={t("Poza hasłem aplikacja prosi o 6 cyfr z telefonu. Tutaj decydujesz, kto musi z tego korzystać.")}>
+      <SettingSwitch label={t("Obowiązkowe dla administratorów")} description={t("Każdy administrator ustawi drugi krok przy najbliższym logowaniu.")}
+        checked={policy !== "OFF"} disabled={policy === "EVERYONE" || actions.saveSection.isPending} onChange={(checked) => save(checked ? "ADMINS" : "OFF")} />
+      <SettingSwitch label={t("Obowiązkowe dla wszystkich")} description={t("Każda osoba w zespole ustawi drugi krok przy najbliższym logowaniu.")}
+        checked={policy === "EVERYONE"} disabled={actions.saveSection.isPending} onChange={(checked) => save(checked ? "EVERYONE" : "ADMINS")} />
+      <Notice tone="info" icon={Smartphone} title={t("Jak to działa")}>{t("Nikogo to teraz nie wyloguje. Przy następnym logowaniu pojawi się ekran z kodem QR, którego nie da się pominąć. Gdy ktoś zgubi telefon, wyłącz mu drugi krok na stronie Użytkownicy — ustawi go od nowa.")}</Notice>
     </SettingsCard>
   )
 }

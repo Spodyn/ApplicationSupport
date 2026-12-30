@@ -74,6 +74,12 @@ Bootstrap pierwszego `ADMIN` odbywa się przez kontrolowaną lokalną/server ope
 - credentiali nie logować,
 - drugi bootstrap jest odrzucany.
 
+## Logowanie dwuetapowe (DEC-MANDATORY-TWO-FACTOR-001)
+
+- aplikacja uwierzytelniająca (TOTP, 6 cyfr), bez kodów zapasowych; zgubiony telefon resetuje administrator na stronie Użytkownicy,
+- administrator z `manage_users` może wymagać jej od administratorów albo od wszystkich (Ustawienia → Dostęp → Logowanie dwuetapowe),
+- wymóg działa od następnego logowania; `/auth/me` zwraca wtedy `twoFactorSetupRequired`, a serwer odrzuca wszystko poza ustawieniem drugiego kroku i wylogowaniem.
+
 ## API boundary
 
 Publiczne API pozostaje pod `/api/v1`:

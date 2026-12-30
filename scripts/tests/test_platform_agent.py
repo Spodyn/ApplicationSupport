@@ -1,0 +1,162 @@
+"""DEC-PLATFORM-001: the server agent without Docker; the real installation is covered by infra/platform/acceptance.py."""
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "infra/platform"))
+import agent  # noqa: E402
+import build_release  # noqa: E402
+import migrations  # noqa: E402
+
+RELEASES = [{"version": "2", "api": "api:2", "web": "web:2"}, {"version": "1", "api": "api:1", "web": "web:1"}]
+
+
+class Fake(agent.Environment):
+    """Records what would be done and can fail at a chosen moment."""
+
+    def __init__(self, state, broken=None):
+        super().__init__(state, "acme", agent.DEFAULTS)
+        self.done, self.broken = [], broken
+        self.save({"active": "blue", "release": "1", "previousRelease": None, "running": True, "port": 8201, "url": "http://acme.localhost:8201"})
+
+    def compose(self, *arguments, code="SERVICES_FAILED", check=True, **_):
+        self.done.append(" ".join(arguments))
+        if self.broken == "start" and "up" in arguments:
+            raise agent.Failed(code)
+        return 0
+
+    def backup(self, step):
+        self.done.append("backup")
+        if self.broken == "backup":
+            raise agent.Failed("BACKUP_FAILED")
+
+    def request(self, colour, path, body=None, code=""):
+        return {"activeUsers": 1, "connectedProviders": 0}
+
+    def watch(self, seconds):
+        return self.broken != "watch"
+
+    def routed(self):
+        text = (self.root / "proxy/Caddyfile").read_text(encoding="utf-8")
+        return "green" if "api-green:8080" in text else "blue"
+
+
+class AgentTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.state = Path(folder.name)
+        patch = mock.patch.object(agent, "run", return_value=0)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def replace(self, broken=None, target="2"):
+        environment = Fake(self.state, broken)
+        try:
+            environment.replace({"payload": {"release": target}}, RELEASES, lambda step: environment.done.append("#" + step))
+            code = None
+        except agent.Failed as failure:
+            code = failure.code
+        return environment, code
+
+    def test_update_backs_up_checks_and_only_then_switches_and_stops_the_old_version(self):
+        environment, code = self.replace()
+        self.assertIsNone(code)
+        order = [environment.done.index(entry) for entry in ("backup", "#CHECKING_VERSION", "#SWITCHING", "stop api-blue")]
+        self.assertEqual(order, sorted(order))
+        self.assertNotIn("stop api-blue web-blue", environment.done)  # its files serve pages opened before the update
+        data = environment.load()
+        self.assertEqual(("green", "2", "1"), (data["active"], data["release"], data["previousRelease"]))
+        self.assertEqual("green", environment.routed())
+
+    def test_failures_leave_the_running_version_in_service(self):
+        for broken, expected in (("backup", "BACKUP_FAILED"), ("start", "VERSION_UNHEALTHY"), ("watch", "VERSION_UNHEALTHY")):
+            with self.subTest(broken):
+                environment, code = self.replace(broken)
+                self.assertEqual(expected, code)
+                self.assertEqual(("blue", "1"), (environment.load()["active"], environment.load()["release"]))
+                self.assertFalse([entry for entry in environment.done if entry.startswith("stop") and "blue" in entry])
+                if broken == "watch":
+                    self.assertEqual("blue", environment.routed())
+
+    def test_unknown_version_changes_nothing(self):
+        environment, code = self.replace(target="3")
+        self.assertEqual("VERSION_MISSING", code)
+        self.assertEqual(["#PREPARING"], environment.done)
+
+    def test_update_interrupted_after_the_switch_is_only_cleaned_up(self):
+        environment, _ = self.replace()
+        environment.done.clear()
+        environment.replace({"payload": {"release": "2"}}, RELEASES, lambda step: None)
+        self.assertEqual(["stop api-blue"], environment.done)
+
+    def test_service_endpoints_are_closed_at_the_entrance(self):
+        text = agent.proxy_config("blue", None)
+        private = next(line for line in text.splitlines() if "@private path" in line)
+        for path in ("/actuator/*", "/api/v1/provisioning/*", "/api/v1/platform/*", "/api/v1/platform-agent/*"):
+            self.assertIn(path, private)
+        # Caddy runs `handle` before `respond`, so only the first `handle` really closes them.
+        self.assertLess(text.index("handle @private"), text.index("handle @backend"))
+        self.assertNotIn("web-green", text)
+        self.assertIn("web-blue", agent.proxy_config("green", "blue"))
+
+    def test_values_cannot_leave_the_curl_configuration(self):
+        text = agent.curl_config("t" * 64, "/x", {"email": 'a"\nurl = "http://evil'})
+        self.assertEqual(1, sum(line.startswith("url") for line in text.splitlines()))
+
+    def test_work_with_unexpected_values_is_refused(self):
+        good = {"slug": "acme", "publicUrl": "http://acme.localhost:8201", "port": 8201, "kind": "NOPE", "payload": {}}
+        for change in ({}, {"slug": "../etc"}, {"publicUrl": "http://a b"}, {"port": 80}, {"publicUrl": "http://a.localhost\nX=1"}):
+            with self.subTest(change), self.assertRaises(agent.Failed) as caught:
+                agent.Agent(self.state).carry_out({**good, **change})
+            self.assertEqual("INVALID_WORK", caught.exception.code)
+
+    def test_a_changed_backup_is_recognised(self):
+        path = self.state / "database.enc"
+        path.write_bytes(b"content")
+        before = agent.seal(path, "ab" * 32)
+        path.write_bytes(b"contenT")
+        self.assertNotEqual(before, agent.seal(path, "ab" * 32))
+
+
+class MigrationTest(unittest.TestCase):
+    def test_shipped_migrations_do_not_interrupt_people(self):
+        self.assertEqual([], migrations.check(ROOT / "apps/api/src/main/resources/db/migration"))
+
+    def test_breaking_changes_are_refused(self):
+        for sql in ("ALTER TABLE a DROP COLUMN b;", "ALTER TABLE a RENAME COLUMN b TO c;", "ALTER TABLE a ALTER COLUMN b SET NOT NULL;",
+                    "ALTER TABLE a ALTER COLUMN b TYPE text;", "ALTER TABLE a ADD COLUMN b text NOT NULL;", "drop table a;", "TRUNCATE a;"):
+            with self.subTest(sql):
+                self.assertTrue(migrations.problems(sql))
+
+    def test_additions_pass(self):
+        for sql in ("ALTER TABLE a ADD COLUMN b text;", "ALTER TABLE a ADD COLUMN b int NOT NULL DEFAULT 0;", "CREATE TABLE a (b text NOT NULL);",
+                    "-- never DROP TABLE here\nCREATE INDEX i ON a (b);", "-- contract: 2027.01.10\nALTER TABLE a DROP COLUMN b;",
+                    "ALTER TABLE a ADD CONSTRAINT c CHECK (b IS NOT NULL);"):
+            with self.subTest(sql):
+                self.assertEqual([], migrations.problems(sql))
+
+
+class ReleaseScanTest(unittest.TestCase):
+    def test_only_serious_holes_with_a_fix_stop_a_release(self):
+        hole = {"VulnerabilityID": "CVE-1", "PkgName": "libc6", "InstalledVersion": "1", "FixedVersion": "2", "Severity": "HIGH"}
+        report = {"Results": [{"Vulnerabilities": [hole, hole, {**hole, "Severity": "LOW"}, {**hole, "FixedVersion": ""}]}, {}]}
+        self.assertEqual(["CVE-1 libc6 1 (fixed in 2)"], build_release.vulnerabilities(report))
+        self.assertEqual([], build_release.vulnerabilities({}))
+
+
+class ComposeTest(unittest.TestCase):
+    def test_data_services_are_not_published_and_containers_are_restricted(self):
+        text = (ROOT / "infra/platform/compose.environment.yaml").read_text(encoding="utf-8")
+        self.assertEqual(1, text.count("ports:"))
+        self.assertNotIn("privileged: true", text)
+        self.assertNotIn("docker.sock", text)
+        self.assertEqual(3, text.count("cap_drop: [ALL]"))
+
+
+if __name__ == "__main__":
+    unittest.main()

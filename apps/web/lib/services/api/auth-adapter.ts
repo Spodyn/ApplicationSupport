@@ -7,6 +7,7 @@ import type {
 } from "@/lib/domain/auth"
 import {
   AuthenticationRequiredError,
+  TwoFactorRequiredError,
   type CurrentUserRepository,
 } from "@/lib/services/current-user"
 import { browserApiTransport, isUnauthorizedApiError } from "./http-transport"
@@ -31,6 +32,7 @@ function mapCurrentSession(session: CurrentSession): AuthenticatedUser {
     presence: "online",
     createdAt: session.createdAt,
     effectivePermissions: [...session.effectivePermissions],
+    twoFactorSetupRequired: session.twoFactorSetupRequired,
   }
 }
 
@@ -59,6 +61,7 @@ export const apiCurrentUserRepository: CurrentUserRepository = {
     try {
       return mapCurrentSession(await authClient.login({ body: credentials }))
     } catch (error) {
+      if (isUnauthorizedApiError(error) && error.problem?.code === "TWO_FACTOR_REQUIRED") throw new TwoFactorRequiredError()
       if (isUnauthorizedApiError(error)) throw new AuthenticationRequiredError()
       throw error
     }

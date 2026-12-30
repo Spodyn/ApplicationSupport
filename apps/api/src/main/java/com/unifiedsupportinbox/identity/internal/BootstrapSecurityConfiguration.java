@@ -5,6 +5,9 @@ import com.unifiedsupportinbox.ApiProblemAuthenticationEntryPoint;
 import com.unifiedsupportinbox.CorrelationIdFilter;
 import com.unifiedsupportinbox.ApiProblemFactory;
 import tools.jackson.databind.ObjectMapper;
+import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -25,11 +28,17 @@ import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWrite
 @Configuration
 class BootstrapSecurityConfiguration {
 
+    private static final RequestMatcher ATTACHMENT_PDF = PathPatternRequestMatcher.withDefaults()
+            .matcher(HttpMethod.GET, "/api/v1/cases/*/attachments/*/pdf/*");
     private static final String SLACK_EVENTS_PATH = "/api/v1/providers/slack/events";
     private static final String TELEGRAM_CALLBACK_PATH = "/api/v1/provider-callbacks/telegram";
     private static final String TEAMS_CALLBACK_PATH = "/api/v1/provider-callbacks/teams";
     /** DEC-WHATSAPP-CHANNEL-001: Meta verifies with GET and signs every POST with the app secret (X-Hub-Signature-256). */
     private static final String WHATSAPP_CALLBACK_PATH = "/api/v1/provider-callbacks/whatsapp/*";
+
+    /** DEC-PLATFORM-001: server programs authenticate with their own bearer token, checked in the controllers. */
+    private static final String PROVISIONING_PATH = "/api/v1/provisioning/**";
+    private static final String PLATFORM_AGENT_PATH = "/api/v1/platform-agent/**";
 
     @Bean
     SecurityContextRepository securityContextRepository() {
@@ -39,9 +48,12 @@ class BootstrapSecurityConfiguration {
     @Bean
     SessionUserRefreshFilter sessionUserRefreshFilter(
             UserAccountRepository users,
-            PermissionService permissions,
-            SecurityContextRepository securityContexts) {
-        return new SessionUserRefreshFilter(users, permissions, securityContexts);
+            PlatformOperators permissions,
+            SecurityContextRepository securityContexts,
+            TwoFactorService twoFactor,
+            ApiProblemFactory problems,
+            ObjectMapper mapper) {
+        return new SessionUserRefreshFilter(users, permissions, securityContexts, twoFactor, problems, mapper);
     }
 
     @Bean
@@ -62,20 +74,25 @@ class BootstrapSecurityConfiguration {
             SecurityContextRepository securityContexts,
             SessionUserRefreshFilter sessionUserRefreshFilter,
             CsrfCookieExposureFilter csrfCookieExposureFilter,
-            CorrelationIdFilter correlationIdFilter, ApiProblemFactory problems, ObjectMapper mapper) throws Exception {
+            CorrelationIdFilter correlationIdFilter, ApiProblemFactory problems, ObjectMapper mapper,
+            @Value("${usi.api.requests-per-minute:1800}") int requestsPerMinute) throws Exception {
         return http
                 .securityContext(securityContext -> securityContext
                         .securityContextRepository(securityContexts)
                         .requireExplicitSave(true))
                 .csrf(csrf -> {
                     csrf.spa();
-                    csrf.ignoringRequestMatchers(SLACK_EVENTS_PATH, TELEGRAM_CALLBACK_PATH, TEAMS_CALLBACK_PATH, WHATSAPP_CALLBACK_PATH);
+                    csrf.ignoringRequestMatchers(SLACK_EVENTS_PATH, TELEGRAM_CALLBACK_PATH, TEAMS_CALLBACK_PATH, WHATSAPP_CALLBACK_PATH,
+                            PROVISIONING_PATH, PLATFORM_AGENT_PATH);
                 })
                 .cors(cors -> cors.disable())
                 .headers(headers -> headers
                         .contentSecurityPolicy(policy -> policy.policyDirectives(
                                 "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"))
-                        .frameOptions(frame -> frame.deny())
+                        .frameOptions(frame -> frame.disable())
+                        // Only a PDF attachment may be framed, and only by this application's own viewer.
+                        .addHeaderWriter((request, response) -> response.setHeader("X-Frame-Options",
+                                ATTACHMENT_PDF.matches(request) ? "SAMEORIGIN" : "DENY"))
                         .contentTypeOptions(contentType -> { })
                         .referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.NO_REFERRER))
                         .httpStrictTransportSecurity(hsts -> hsts
@@ -99,6 +116,9 @@ class BootstrapSecurityConfiguration {
                         .requestMatchers(HttpMethod.POST, TEAMS_CALLBACK_PATH).permitAll()
                         .requestMatchers(HttpMethod.GET, WHATSAPP_CALLBACK_PATH).permitAll()
                         .requestMatchers(HttpMethod.POST, WHATSAPP_CALLBACK_PATH).permitAll()
+                        .requestMatchers(PROVISIONING_PATH, PLATFORM_AGENT_PATH).permitAll()
+                        .requestMatchers("/api/v1/platform/**").hasAuthority(PlatformOperators.OPERATOR)
+                        .requestMatchers("/api/v1/users/me/two-factor", "/api/v1/users/me/two-factor/*").authenticated()
                         .requestMatchers(
                                 "/api/v1/auth/logout",
                                 "/api/v1/auth/me").authenticated()
@@ -115,9 +135,10 @@ class BootstrapSecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, "/api/v1/notifications/sla-reminders").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/notifications/sla-reminders/read").authenticated()
                         .requestMatchers(HttpMethod.GET,
-                                "/api/v1/cases/*/messages",
+                                "/api/v1/cases/*/messages", "/api/v1/cases/*/mentions",
                                 "/api/v1/cases/*/attachments/*",
                                 "/api/v1/cases/*/attachments/*/preview").authenticated()
+                        .requestMatchers(ATTACHMENT_PDF).authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/cases/*", "/api/v1/cases/*/activity").authenticated()
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/cases/bulk",
@@ -135,7 +156,7 @@ class BootstrapSecurityConfiguration {
                         .requestMatchers(HttpMethod.DELETE,
                                 "/api/v1/cases/*/snooze",
                                 "/api/v1/cases/*/attachments/*").authenticated()
-                        .requestMatchers(HttpMethod.PUT, "/api/v1/cases/*/read-position").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/cases/*/read-position", "/api/v1/messages/*/reactions").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/admin/cases/*/assignees")
                                 .hasAuthority("reassign_cases")
                         .requestMatchers(HttpMethod.POST,
@@ -199,6 +220,8 @@ class BootstrapSecurityConfiguration {
                                 new HttpStatusReturningLogoutSuccessHandler(HttpStatus.NO_CONTENT)))
                 .addFilterAfter(csrfCookieExposureFilter, CsrfFilter.class)
                 .addFilterAfter(sessionUserRefreshFilter, AnonymousAuthenticationFilter.class)
+                .addFilterAfter(new ApiRequestBudgetFilter(requestsPerMinute, problems, mapper, System::nanoTime),
+                        SessionUserRefreshFilter.class)
                 .addFilterBefore(correlationIdFilter, CsrfFilter.class)
                 .addFilterBefore(new RequestBodyLimitFilter(problems, mapper), CsrfFilter.class)
                 .build();

@@ -6,7 +6,8 @@ import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { AuthenticationRequiredError } from "@/lib/services/current-user"
+import { AuthenticationRequiredError, TwoFactorRequiredError } from "@/lib/services/current-user"
+import { codeDigits } from "@/lib/domain/two-factor"
 import { useLogin } from "@/lib/services/auth-queries"
 
 export function LoginForm() {
@@ -16,20 +17,35 @@ export function LoginForm() {
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
 
+  const [code, setCode] = useState("")
+  const [codeNeeded, setCodeNeeded] = useState(false)
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     try {
-      await login.mutateAsync({ email, password })
+      await login.mutateAsync(codeNeeded ? { email, password, code } : { email, password })
       router.replace("/cases")
-    } catch {
-      // Mutation state renders the generic error without exposing account state.
-    } finally {
       setPassword("")
+    } catch (error) {
+      // Mutation state renders the generic error without exposing account state.
+      const needed = error instanceof TwoFactorRequiredError
+      setCodeNeeded(needed)
+      // The password stays only for the moment the code is typed.
+      if (!needed) setPassword("")
+    } finally {
+      setCode("")
     }
   }
 
-  const message =
-    login.error instanceof AuthenticationRequiredError
+  const restart = () => {
+    setCodeNeeded(false)
+    setPassword("")
+    login.reset()
+  }
+
+  const message = codeNeeded
+    ? login.variables?.code ? t("Kod się nie zgadza. Wpisz aktualny kod z aplikacji.") : null
+    : login.error instanceof AuthenticationRequiredError
       ? t("Nieprawidłowy e-mail lub hasło.")
       : login.error
         ? t("Nie udało się zalogować. Spróbuj ponownie.")
@@ -39,8 +55,17 @@ export function LoginForm() {
     <form method="post" className="usi-auth-card" onSubmit={(event) => void submit(event)}>
       <div>
         <h1>{t("Zaloguj się")}</h1>
-        <p>{t("Użyj konta Unified Support Inbox, aby przejść do skrzynki wsparcia.")}</p>
+        <p>{t("Użyj konta HDInbox, aby przejść do skrzynki wsparcia.")}</p>
       </div>
+      {codeNeeded ? (
+        <div className="usi-field">
+          <Label htmlFor="code">{t("Kod z aplikacji")}</Label>
+          <Input id="code" name="code" inputMode="numeric" autoComplete="one-time-code" placeholder="123456" autoFocus required pattern="[0-9]{6}" value={code}
+            onChange={(event) => setCode(codeDigits(event.target.value))} />
+          <p className="text-[12.5px] text-muted-foreground">{t("Otwórz na telefonie Google Authenticator i przepisz 6 cyfr. Nie masz telefonu? Administrator wyłączy Ci drugi krok.")}</p>
+          <Button type="button" variant="link" size="sm" className="justify-self-start px-0" onClick={restart}>{t("Zaloguj się innym kontem")}</Button>
+        </div>
+      ) : <>
       <div className="usi-field">
         <Label htmlFor="email">{t("E-mail")}</Label>
         <Input
@@ -67,6 +92,7 @@ export function LoginForm() {
           onChange={(event) => setPassword(event.target.value)}
         />
       </div>
+      </>}
       {message ? (
         <p role="alert" className="text-[13px] text-destructive">
           {message}

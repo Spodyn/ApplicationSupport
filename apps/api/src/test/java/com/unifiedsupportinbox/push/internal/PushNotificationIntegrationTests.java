@@ -165,6 +165,26 @@ class PushNotificationIntegrationTests {
     }
 
     @Test
+    void aReplyInACaseOfADeactivatedOwnerReachesEveryoneElse() throws Exception {
+        UUID owner = user("Former");
+        UUID first = user("First");
+        UUID second = user("Second");
+        subscribe(owner, "former");
+        subscribe(first, "first");
+        subscribe(second, "second");
+        UUID caseId = intake("thread-former", "Pierwsza");
+        jdbc.update("UPDATE cases SET status = 'VERIFICATION', owner_user_id = ?, claimed_at = now() WHERE id = ?", owner, caseId);
+        jdbc.update("UPDATE users SET active = FALSE WHERE id = ?", owner);
+        intake("thread-former", "Czy ktoś tam jest?");
+        UUID reply = jdbc.queryForObject("SELECT id FROM messages WHERE case_id = ? AND body = 'Czy ktoś tam jest?'", UUID.class, caseId);
+
+        assertThat(projector.messageCreated(reply)).isEqualTo(2);
+        assertThat(projector.messageCreated(reply)).isZero();
+        assertThat(jdbc.queryForList("SELECT user_id FROM push_deliveries WHERE kind = 'CUSTOMER_REPLY'", UUID.class))
+                .containsExactlyInAnyOrder(first, second);
+    }
+
+    @Test
     void slaWarningsReachTheOwnerOnceBeforeTheDeadline() {
         UUID owner = user("Owner");
         subscribe(owner, "owner");

@@ -53,10 +53,10 @@ class InboundMessageMutationService {
         int changed;
         if (command.mutation() == Mutation.EDIT) {
             changed = jdbc.update("""
-                    UPDATE messages SET body = ?, edited_at = ?
+                    UPDATE messages SET body = ?, body_format = ?, edited_at = ?
                     WHERE id = ? AND deleted_at IS NULL
                       AND (edited_at IS NULL OR edited_at < ?)
-                    """, command.body(), occurredAt, target.messageId(), occurredAt);
+                    """, command.body(), command.bodyFormat().name(), occurredAt, target.messageId(), occurredAt);
         } else {
             changed = jdbc.update("""
                     UPDATE messages SET deleted_at = ?

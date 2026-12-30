@@ -17,7 +17,7 @@ export function parseExternalMessage(input: string, slack = false): readonly Ext
   const parts: ExternalMessagePart[] = []
   const token = slack
     ? /```([\s\S]*?)(?:```|$)|`([^`\n]+)`|\[([^\]\n]{1,2000})\]\(([^)\s]{1,2048})\)|<((?:https?:\/\/|mailto:)[^<>|\s]+)(?:\|([^<>\n]+))?>|https?:\/\/[^\s<>]+/gi
-    : /`([^`\n]{1,2000})`|\[([^\]\n]{1,2000})\]\(([^)\s]{1,2048})\)/g
+    : /`([^`\n]{1,2000})`|\[([^\]\n]{1,2000})\]\(([^)\s]{1,2048})\)|https?:\/\/[^\s<>`]*[^\s<>`.,;:!?)\]}'"]/gi
   let cursor = 0
   for (let match = token.exec(text); match; match = token.exec(text)) {
     appendText(parts, renderText(text.slice(cursor, match.index), slack))
@@ -26,7 +26,7 @@ export function parseExternalMessage(input: string, slack = false): readonly Ext
     if (code !== undefined) {
       parts.push({ type: "code", value: code })
     } else {
-      const rawHref = slack ? fourth ?? fifth : third
+      const rawHref = slack ? fourth ?? fifth ?? (match[0].startsWith("<") ? undefined : address(match[0])) : third ?? address(match[0])
       const href = rawHref && safeHref(rawHref)
       if (href) {
         const label = slack ? third ?? sixth : second
@@ -42,7 +42,15 @@ export function parseExternalMessage(input: string, slack = false): readonly Ext
 // Source: iamcal/emoji-data at e77759c296ed37beb0dbd63908b43d8619509c6d.
 // The JSON retains short_names → unified Unicode only. See slack-emoji.LICENSE.
 function renderText(value: string, slack: boolean): string {
-  if (!slack) return value
+  return slack ? renderSlackEmoji(value) : value
+}
+
+/** A written web address, as opposed to a link with its own label. */
+function address(value: string): string | undefined {
+  return /^https?:/i.test(value) ? value : undefined
+}
+
+export function renderSlackEmoji(value: string): string {
   return value.replace(/:([a-z0-9_+-]+):/gi, (shortcode, name: string) => slackEmoji.get(name) ?? shortcode)
 }
 
@@ -60,7 +68,7 @@ function appendText(parts: ExternalMessagePart[], value: string) {
   parts.push({ type: "text", value })
 }
 
-function safeHref(value: string): string | undefined {
+export function safeHref(value: string): string | undefined {
   try {
     const url = new URL(value)
     return ["https:", "http:", "mailto:"].includes(url.protocol) ? url.href : undefined

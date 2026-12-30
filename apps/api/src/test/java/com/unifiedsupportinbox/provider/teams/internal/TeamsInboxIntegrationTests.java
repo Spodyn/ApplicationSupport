@@ -85,6 +85,17 @@ class TeamsInboxIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM message_mutations",Integer.class)).isZero();
     }
 
+    @Test void copyOfOurOwnReplyDoesNotAttachItsFilesAgain() {
+        var first=handler.handle(command("customer-root","root"));
+        UUID author=jdbc.queryForObject("INSERT INTO users(email,display_name,role,active) VALUES ('copy@example.test','Author','USER',true) RETURNING id",UUID.class);
+        jdbc.update("INSERT INTO messages(case_id,kind,author_user_id,body,inbound,delivery_status,external_message_id,correlation_id) VALUES (?,'SUPPORT',?,'with a file',false,'SENT','own-reply','copy')",first.caseId(),author);
+        var body=(tools.jackson.databind.node.ObjectNode)new tools.jackson.databind.ObjectMapper().readTree(activity("own-reply","root","channel"));
+        body.withArrayProperty("attachments").addObject().put("contentType","text/html").put("content","with a file");
+        var event=deliveries.persistAndWake(integration,"own-reply",body.toString(),"copy");worker.process(event.id());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM messages",Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM teams_attachment_jobs",Integer.class)).isZero();
+    }
+
     @Test void rootRepliesAndNewRootsUseSeparateCasesAndTerminalActivityLinksANewGeneration() {
         var first = handler.handle(command("1", "root-1"));
         assertThat(handler.handle(command("2", "root-1")).caseId()).isEqualTo(first.caseId());
@@ -112,7 +123,10 @@ class TeamsInboxIntegrationTests {
     @Test void channelModeLateAndDuplicateActivityCannotReopenOrStartAnExtraCaseAfterResolve() {
         jdbc.update("UPDATE integrations SET config_json='{\"teamsConversationMode\":\"CHANNEL_BASED\"}'::jsonb WHERE id=?", integration);
         var original=command("generation-one","old-root");var first=handler.handle(original);
-        jdbc.update("UPDATE cases SET status='RESOLVED',resolution_category='SOLVED',resolved_at=CURRENT_TIMESTAMP WHERE id=?",first.caseId());
+        // The close must be later than the provider time of the delayed message. The JVM and the
+        // database container clocks can differ by a few milliseconds, so do not rely on CURRENT_TIMESTAMP.
+        jdbc.update("UPDATE cases SET status='RESOLVED',resolution_category='SOLVED',resolved_at=? WHERE id=?",
+                original.providerOccurredAt().plusSeconds(1).atOffset(java.time.ZoneOffset.UTC),first.caseId());
         assertThat(handler.handle(original).caseId()).isEqualTo(first.caseId());
         var late=command("late-message","old-root");
         var old=new Command(late.inboundEventId(),integration,channel,IntegrationProvider.TEAMS,late.externalEventId(),"conversation",late.externalMessageId(),"old-root","customer","delayed",Mutation.CREATE,original.providerOccurredAt(),"late-test");

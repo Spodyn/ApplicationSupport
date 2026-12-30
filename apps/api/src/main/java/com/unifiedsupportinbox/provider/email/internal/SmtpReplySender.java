@@ -1,5 +1,6 @@
 package com.unifiedsupportinbox.provider.email.internal;
 
+import com.unifiedsupportinbox.OutboundAddressPolicy;
 import com.unifiedsupportinbox.provider.email.internal.EmailMailboxRepository.Mailbox;
 import com.unifiedsupportinbox.provider.email.internal.EmailMailboxRepository.Security;
 import jakarta.mail.MessagingException;
@@ -27,8 +28,10 @@ class SmtpReplySender {
     private static final String CONNECT_TIMEOUT_MS = "10000";
     private static final String IO_TIMEOUT_MS = "60000";
     private final EmailTransportSecurity transportSecurity;
+    private final OutboundAddressPolicy addresses;
 
-    SmtpReplySender(EmailTransportSecurity transportSecurity) {
+    SmtpReplySender(EmailTransportSecurity transportSecurity, OutboundAddressPolicy addresses) {
+        this.addresses = addresses;
         this.transportSecurity = transportSecurity;
     }
 
@@ -74,7 +77,7 @@ class SmtpReplySender {
             }
             message.saveChanges();
             try (Transport transport = session.getTransport()) {
-                transport.connect(mailbox.smtpHost(), mailbox.smtpPort(), mailbox.username(), new String(password));
+                connect(transport, mailbox, password);
                 transport.sendMessage(message, message.getAllRecipients());
             }
         } catch (jakarta.mail.AuthenticationFailedException failure) {
@@ -88,12 +91,21 @@ class SmtpReplySender {
 
     void test(Mailbox mailbox, char[] password) throws SendException {
         try (Transport transport = session(mailbox).getTransport()) {
-            transport.connect(mailbox.smtpHost(), mailbox.smtpPort(), mailbox.username(), new String(password));
+            connect(transport, mailbox, password);
         } catch (jakarta.mail.AuthenticationFailedException failure) {
             throw new SendException("SMTP_AUTH_FAILED", true);
         } catch (MessagingException failure) {
             throw classify(failure);
         }
+    }
+
+    private void connect(Transport transport, Mailbox mailbox, char[] password) throws MessagingException {
+        try {
+            addresses.requireAllowed(mailbox.smtpHost());
+        } catch (UnknownHostException refused) {
+            throw new MessagingException("The mail server address is not allowed.", refused);
+        }
+        transport.connect(mailbox.smtpHost(), mailbox.smtpPort(), mailbox.username(), new String(password));
     }
 
     private Session session(Mailbox mailbox) {

@@ -79,4 +79,42 @@ class SlackHistoryRecoveryAdapterTests {
         });
         verifyNoInteractions(client);
     }
+
+    @Test void expiredReplyCursorRecoversRecentReplyInOldThread() {
+        Instant from = now.minusSeconds(7200);
+        String old = SlackHistoryRecoveryAdapter.ts(from.minusSeconds(86400));
+        String recent = SlackHistoryRecoveryAdapter.ts(now.minusSeconds(60));
+        String lowerBound = SlackHistoryRecoveryAdapter.ts(from);
+        var original = task(old, from);
+        var stale = new Task(original.id(), original.runId(),
+                original.integrationId(), original.channelId(),
+                original.externalChannelId(), original.provider(),
+                original.source(), original.from(), original.until(),
+                original.thread(), "expired-cursor", original.lease(),
+                original.metadata());
+
+        when(client.replies(any(), eq("C-TEST"), eq(old),
+                eq("expired-cursor"), eq(lowerBound), anyString(), eq(15)))
+                .thenReturn(new SlackHistoryClient.Page(
+                        200, false, List.of(), null, "invalid_cursor", null));
+        when(client.replies(any(), eq("C-TEST"), eq(old),
+                isNull(), eq(lowerBound), anyString(), eq(15)))
+                .thenReturn(new SlackHistoryClient.Page(200, true, List.of(
+                        json.readTree("{\"ts\":\"" + old + "\"}"),
+                        json.readTree("{\"ts\":\"" + recent
+                                + "\",\"thread_ts\":\"" + old + "\"}")
+                ), "next-replies", null, null));
+
+        var recovered = adapter.fetch(stale);
+
+        assertThat(recovered.messages()).hasSize(1);
+        assertThat(recovered.nextCursor()).isEqualTo("next-replies");
+
+        var calls = inOrder(client);
+        calls.verify(client).replies(any(), eq("C-TEST"), eq(old),
+                eq("expired-cursor"), eq(lowerBound), anyString(), eq(15));
+        calls.verify(client).replies(any(), eq("C-TEST"), eq(old),
+                isNull(), eq(lowerBound), anyString(), eq(15));
+        verifyNoMoreInteractions(client);
+    }
 }

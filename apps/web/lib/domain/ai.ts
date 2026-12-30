@@ -12,6 +12,8 @@ export interface AiStatus {
   /** The organization's language: what customer messages are translated into. */
   targetLanguage: string
   topics: string[]
+  /** DEC-AI-CASE-TAGS-001: resolved Cases get a tag, also when the assistant itself is off. */
+  caseTagsAvailable: boolean
 }
 
 export interface AiAdminSettings {
@@ -26,6 +28,7 @@ export interface AiAdminSettings {
   translationConfigured: boolean
   translationUsedThisMonth: number
   translationWarning: boolean
+  tagOnClose: boolean
 }
 
 export interface AiSettingsInput {
@@ -34,6 +37,7 @@ export interface AiSettingsInput {
   translationMonthlyLimit: number
   topics: string[]
   version: number
+  tagOnClose: boolean
 }
 
 export interface CaseInsight {
@@ -58,7 +62,7 @@ export interface CaseTranslations {
 }
 
 export const unavailableAiStatus: AiStatus = {
-  aiAvailable: false, aiQuotaExhausted: false, translationAvailable: false, translationLimitReached: false, targetLanguage: "pl", topics: [],
+  aiAvailable: false, aiQuotaExhausted: false, translationAvailable: false, translationLimitReached: false, targetLanguage: "pl", topics: [], caseTagsAvailable: false,
 }
 
 export const maxTopics = 30

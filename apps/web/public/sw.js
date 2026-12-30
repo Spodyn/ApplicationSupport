@@ -52,7 +52,7 @@ self.addEventListener("push", (event) => {
   } catch {
     payload = {}
   }
-  const title = typeof payload.title === "string" && payload.title ? payload.title : "Unified Support Inbox"
+  const title = typeof payload.title === "string" && payload.title ? payload.title : "HDInbox"
   event.waitUntil(self.registration.showNotification(title, {
     body: typeof payload.body === "string" ? payload.body : "",
     tag: typeof payload.tag === "string" ? payload.tag : undefined,

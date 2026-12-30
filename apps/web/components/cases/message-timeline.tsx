@@ -10,7 +10,8 @@ import type { useInboxWorkflow } from "@/lib/services/queries"
 import { InitialsAvatar } from "@/components/design-system/initials-avatar"
 import { MessageMutationControls } from "./message-mutation-controls"
 import { MessageAttachments } from "./message-attachments"
-import { SafeExternalMessage } from "./safe-external-message"
+import { MessageReactions } from "./message-reactions"
+import { MessageBody } from "./rich-message"
 import { compactTimeLabel, timeLabel, type CasePresentation } from "./case-presentation"
 import { MessageTranslationLine } from "./ai-assist"
 import type { CaseTranslations } from "@/lib/domain/ai"
@@ -72,7 +73,7 @@ export function MessageTimeline({ item, messages, activity, hasOlderMessages, wo
           return (
             <p key={`event-${entry.event.id}`} data-timeline-event={entry.event.action} className="usi-sysmsg">
               <UserRound aria-hidden="true" className="size-[13px] shrink-0" />
-              <span>{t(entry.event.label)} · {entry.event.author ?? t("System")} · <time dateTime={entry.event.createdAt}>{compactTimeLabel(entry.event.createdAt)}</time></span>
+              <span>{t(entry.event.label)} · {t(entry.event.author ?? "System")} · <time dateTime={entry.event.createdAt}>{compactTimeLabel(entry.event.createdAt)}</time></span>
             </p>
           )
         }
@@ -96,7 +97,7 @@ export function MessageTimeline({ item, messages, activity, hasOlderMessages, wo
         if (message.kind === "system") {
           return (
             <article key={message.id} data-message-id={message.id} data-message-kind="system" className="usi-sysmsg flex-wrap justify-center !gap-1">
-              <p className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]"><SafeExternalMessage content={message.body} /></p>
+              <div className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]"><MessageBody message={message} slack={item.platform === "slack"} /></div>
               <span className="sr-only" data-message-author>{sender}</span>
               <span aria-hidden="true">·</span>
               {time}
@@ -121,6 +122,7 @@ export function MessageTimeline({ item, messages, activity, hasOlderMessages, wo
                   </button>
                 )}
                 <MessageAttachments attachments={message.attachments} canManageIntegrations={canManageIntegrations} />
+                <MessageReactions message={message} caseId={item.id} readOnly={readOnly} />
                 <DeliveryNotice message={message} canManageIntegrations={canManageIntegrations} />
                 {message.retryAllowed && !readOnly && <button type="button" onClick={() => workflow.retryMessage.mutate(message.id)} disabled={workflow.retryMessage.isPending} className="usi-btn usi-btn-sm usi-btn-danger mt-2"><RotateCcw className="size-3.5" aria-hidden="true" /> {t("Ponów wysyłkę")}</button>}
               </>}>
@@ -133,10 +135,10 @@ export function MessageTimeline({ item, messages, activity, hasOlderMessages, wo
                   {isNew && <span className="usi-chip h-[18px] bg-primary text-[10.5px] text-primary-foreground">{t("Nowa")}</span>}
                 </div>
                 {message.deleted && <p className="mt-1 text-xs italic text-muted-foreground">{t("Wiadomość została usunięta.")}</p>}
-                {message.recoverySource && <p data-recovery-source={message.recoverySource} className="mt-1 text-xs font-medium text-[var(--usi-orange)]" title={message.addedAt ? `${t("Dodano do Application Support")}: ${new Date(message.addedAt).toLocaleString()}` : undefined}>{t("Pominięta wiadomość · odzyskana przez resync")}</p>}
-                {message.body && <p className={message.deleted ? "usi-body !text-muted-foreground" : "usi-body"}>
-                  <SafeExternalMessage slack={message.kind === "customer" && item.platform === "slack"} content={message.body} />
-                </p>}
+                {message.recoverySource && <p data-recovery-source={message.recoverySource} className="mt-1 text-xs font-medium text-[var(--usi-orange)]" title={message.addedAt ? `${t("Dodano do HDInbox")}: ${new Date(message.addedAt).toLocaleString()}` : undefined}>{t("Pominięta wiadomość · odzyskana przez resync")}</p>}
+                {message.body && <div className={message.deleted ? "usi-body !text-muted-foreground" : "usi-body"}>
+                  <MessageBody message={message} slack={item.platform === "slack"} />
+                </div>}
                 {translations && !message.deleted && <MessageTranslationLine
                   translation={outgoing ? translations.data.outbound[message.id] : translations.data.inbound[message.id]}
                   available={translations.available} pending={translations.pendingId === message.id}

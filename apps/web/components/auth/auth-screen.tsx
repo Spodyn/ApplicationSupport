@@ -17,7 +17,7 @@ export function AuthScreen({ children }: { children: ReactNode }) {
       <header className="relative z-[2] flex min-h-[60px] shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-background px-4 py-2 sm:px-6">
         <div className="flex items-center gap-2.5 [--usi-logo-hole:var(--usi-bg)]">
           <BrandMark size="sm" />
-          <span className="text-sm font-semibold">Unified Support Inbox</span>
+          <span className="text-sm font-semibold">HDInbox</span>
         </div>
         <div className="ml-auto">
           <LanguageSelector />

@@ -53,27 +53,41 @@ class AttachmentController {
     @GetMapping("/{caseId}/attachments/{attachmentId}")
     ResponseEntity<InputStreamResource> download(
             @PathVariable UUID caseId, @PathVariable UUID attachmentId, Authentication authentication) {
-        return serve(caseId, attachmentId, authenticatedUserId(authentication), false);
+        return serve(caseId, attachmentId, authenticatedUserId(authentication), SecureAttachmentService.Use.DOWNLOAD);
     }
 
     @GetMapping("/{caseId}/attachments/{attachmentId}/preview")
     ResponseEntity<InputStreamResource> preview(
             @PathVariable UUID caseId, @PathVariable UUID attachmentId, Authentication authentication) {
-        return serve(caseId, attachmentId, authenticatedUserId(authentication), true);
+        return serve(caseId, attachmentId, authenticatedUserId(authentication), SecureAttachmentService.Use.IMAGE);
     }
 
-    private ResponseEntity<InputStreamResource> serve(UUID caseId, UUID attachmentId, UUID viewer, boolean inline) {
+    /** The browser's PDF viewer titles the document after the last path segment; the stored name stays authoritative. */
+    @GetMapping("/{caseId}/attachments/{attachmentId}/pdf/{filename}")
+    ResponseEntity<InputStreamResource> pdf(@PathVariable UUID caseId, @PathVariable UUID attachmentId,
+            @PathVariable String filename, Authentication authentication) {
+        return serve(caseId, attachmentId, authenticatedUserId(authentication), SecureAttachmentService.Use.PDF);
+    }
+
+    private ResponseEntity<InputStreamResource> serve(UUID caseId, UUID attachmentId, UUID viewer,
+            SecureAttachmentService.Use use) {
         SecureAttachmentService.Download download;
         try {
-            download = attachments.openForRead(caseId, attachmentId, viewer, inline);
+            download = attachments.openForRead(caseId, attachmentId, viewer, use);
         } catch (com.unifiedsupportinbox.storage.AttachmentQuarantinedException quarantined) {
             throw ApiProblemException.conflict("The attachment is quarantined and cannot be opened.");
         }
         AttachmentMetadata metadata = download.metadata();
         MediaType type = mediaType(metadata.detectedContentType());
-        ContentDisposition.Builder disposition = inline ? ContentDisposition.inline() : ContentDisposition.attachment();
+        ContentDisposition.Builder disposition = use == SecureAttachmentService.Use.DOWNLOAD
+                ? ContentDisposition.attachment() : ContentDisposition.inline();
         InputStream content = download.content();
-        return ResponseEntity.ok()
+        ResponseEntity.BodyBuilder response = ResponseEntity.ok();
+        if (use == SecureAttachmentService.Use.PDF) {
+            response.header("Content-Security-Policy",
+                    "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'");
+        }
+        return response
                 .contentType(type)
                 .contentLength(metadata.sizeBytes())
                 .header(HttpHeaders.CACHE_CONTROL, "private, no-store")

@@ -341,6 +341,9 @@ decisions:
       no_history_import: true
       own_bot_messages_are_customer: false
       provider_parts_may_map_to_one_logical_usi_message: true
+      bot_connected_in_settings: write_only_token_server_registered_webhook
+      new_bot_chats: monitored_for_default_customer
+      reply_connection: same_as_received
 
   - id: DEC-PROVIDER-TELEGRAM-ACCOUNT-001
     area: telegram
@@ -755,6 +758,79 @@ decisions:
     source: [OWNER_ROADMAP_2026_12_DECISIONS]
     rule: 'Discord is a support provider (DISCORD) through the organisation''s own bot. An ADMIN with manage_integrations connects a server with the Application ID, Server ID and bot token (verified against the server, write-only and encrypted) and invites the bot with the minimal permissions. The bot reads text channels through the Gateway with the Message Content intent; discovered channels start ignored and need a customer mapping before they create Cases. A message posted directly in a channel opens a Case; replies to it and messages in its thread join that Case (DISCORD_ROOT_THREAD). Agent replies go into the thread, or answer the first message, as plain text up to 2000 characters with mentions disabled and an idempotent nonce; attachments are not imported or sent. Direct messages are out of scope.'
     canonical_docs: [PRODUCT_CONTRACT.md, INTEGRATIONS.md, SECURITY.md, OPERATIONS.md]
+  - id: DEC-TEAMS-PERSONAL-001
+    status: owner-approved
+    date: '2026-12-25'
+    source: [OWNER_DECISION_2026_12_25_TEAMS_PERSONAL]
+    rule: 'A personal Microsoft account signed in to Teams is a support provider (TEAMS_PERSONAL), approved for local testing with separate test accounts only. It uses an unofficial interface through a separately distributed AGPL-3.0 bridge program (built on mautrix-teams) that runs as a child process and is not part of this repository; SaaS use needs a licence and terms review first. An ADMIN with manage_integrations acknowledges this, then signs in on Microsoft''s page with a device code; the application never receives the password, and the rotating session is encrypted in provider_installed_secrets. Only one-to-one and group chats are supported. Chats are discovered ignored; content of a chat that is not turned on is never stored and messages older than its approval are never read into the inbox. Each chat has one active Case (TEAMS_PERSONAL_CHAT); messages written by the account itself create no Case. Replies are up to 20000 characters with files (DEC-ACCOUNT-FILES-001), without quoting, sent as the signed-in account; an unknown delivery result is never resent automatically. Customer images are imported and scanned; other files are only mentioned. Reactions are shown, and the Case owner can add or remove six quick reactions; they change no Case, SLA or unread state. New chats and group names are followed as they change (owner request 2026-12-25).'
+    canonical_docs: [PRODUCT_CONTRACT.md, INTEGRATIONS.md, SECURITY.md, OPERATIONS.md]
+  - id: DEC-PLATFORM-001
+    status: owner-approved
+    date: '2026-12-25'
+    source: [OWNER_REQUEST_2026_12_25_SUPERADMIN]
+    rule: 'The owner manages customer companies as separate isolated environments (DEC-TENANCY-001 stays: one customer per deployment) from a console in the owner''s own USI: create, start, stop, update, return to the previous version, back up and invite administrators. Only accounts named in server configuration with two-factor sign-in reach it; no role or permission inside USI grants it. A separate server program without an open port carries out the orders with its own token; the web application never controls Docker. An update makes a backup proven by a trial restore, starts the new version beside the old one and moves traffic only after a check, so people keep working; database changes must work with both versions. Two-factor sign-in (TOTP) is available to every account.'
+    canonical_docs: [../infra/platform/README.md, SECURITY.md, AUTHENTICATION.md]
+  - id: DEC-SENDER-MODE-001
+    status: owner-approved
+    date: '2026-12-18'
+    source: [OWNER_DECISION_2026_12_18_SENDER_MODE, OWNER_REQUEST_2026_12_26_CHOICE_BEFORE_CONNECTING]
+    amendment: The sender may be chosen in the connection wizard before the shared account exists; it is stored as planned_mode and becomes effective when that account is authorised. Telegram offers the same choice as two connections, a bot or the shared account, which may work side by side.
+    rule: 'Since DEC-MANY-CONNECTIONS-001 the mode belongs to one connection instead of a platform. One installation of one company has a separate sender mode for Slack and for Teams, BOT by default; SUPPORT_ACCOUNT is one shared OAuth account connected by an admin. The operator keeps their own USI session, existing permissions and audit. There is no fallback between modes; monitoring and discovery are preserved. The mode is stored per provider in integration_sender_modes without channel or customer scope. GET /api/v1/admin/integrations/sender-mode/{provider} (SLACK, TEAMS) returns mode, version and supportAccountReady without secrets for ADMIN with manage_integrations only. PUT on the same path is a versioned change (stale version 409) audited as SENDER_MODE_CHANGED with the initiator; BOT is always explicitly selectable and discovery and history-window settings are not reset. SUPPORT_ACCOUNT requires a connected account of the active Integration workspace/tenant and is not enabled before full readiness (Slack and Teams are enabled since 2026-12-25). An ADMIN with manage_integrations connects, renews and disconnects the one shared account through OAuth (Slack user token chat:write and files:write, Microsoft Graph delegated ChannelMessage.Send and ChannelMessage.ReadWrite): single-use state bound to session and platform, PKCE where supported, workspace/tenant and identity validation, encrypted credential in provider_installed_secrets, no secret in API or logs, bot credential untouched, mode never switched by connecting. Each reply stores sender mode, version and identity reference (no tokens) in messages and in the operator audit; older Messages are BOT. Delivery and every retry stop before any provider call on a version change or a SUPPORT_ACCOUNT snapshot without connection (SENDER_VERSION_CHANGED, SENDER_ACCOUNT_NOT_CONNECTED), never replacing the snapshot or falling back to the bot. A Teams SUPPORT_ACCOUNT reply uses the Microsoft Graph channel message replies endpoint under the thread root; an unknown result is neither confirmed nor resent. A Slack SUPPORT_ACCOUNT reply uses chat.postMessage with the shared user token, channel and root thread_ts, requires a matching workspace and identity, and sends files with the same token when files:write was granted; the author edits and deletes it with the same token only (owner override 2026-12-25). The author deletes a Teams SUPPORT_ACCOUNT reply through Graph softDelete when ChannelMessage.ReadWrite was granted; it is not edited (owner approval 2026-12-25). A SUPPORT_ACCOUNT reply returning through a webhook or history is matched by provider message identity (before the Slack send result by client_msg_id), never by author, and creates no new entry, Case or SLA; for Teams, new messages of the channel wait while such a reply is being sent.'
+    canonical_docs: [PRODUCT_CONTRACT.md, INTEGRATIONS.md, SECURITY.md]
+  - id: DEC-RECOVERY-CATCH-UP-001
+    status: owner-approved
+    date: '2026-12-18'
+    source: [OWNER_DECISION_2026_12_18_RECOVERY_CATCH_UP]
+    rule: Enabled automatic Slack/Teams recovery catches up per monitored channel from the persisted until of its last fully processed automatic scan, with a 5-minute overlap, keeping the configured window when wider or when no progress point exists. Manual scans never move it. Never reach before monitoring start or a deliberate disable gap. Changes the overdue-window rule of DEC-PROVIDER-HISTORY-RECOVERY-001.
+    canonical_docs: [PRODUCT_CONTRACT.md, OPERATIONS.md]
+  - id: DEC-AI-CASE-TAGS-001
+    status: owner-approved
+    date: '2026-12-26'
+    source: [OWNER_REQUEST_2026_12_26_AI_CASE_TAGS]
+    rule: When a Case is resolved, AI may give it one tag from the administrator's topic list for statistics. A separate switch in Settings → AI i tłumaczenie, off by default, works with the assistant on or off and needs the server's provider key and at least one tag. Tagging runs in the background and never delays or changes resolving. The provider reads the bounded conversation labelled Customer/Team as under DEC-AI-GEMINI-001. Closures of the last 7 days are covered. A tag belongs to one closure - a reopened Case shows none and is tagged again when closed. An answer outside the list is never stored; ignored (spam) Cases and Cases without text stay untagged. Turning the switch off stops new tags and keeps existing ones. Statistics show resolved Cases per tag, including untagged ones, filter by tag and export the table.
+    canonical_docs: [PRODUCT_CONTRACT.md, SECURITY.md, OPERATIONS.md]
+  - id: DEC-RICH-TEXT-001
+    status: owner-approved
+    date: '2026-12-28'
+    source: [OWNER_REQUEST_2026_12_28_FORMATTING]
+    rule: 'Messages keep the formatting they were written with. The server stores one form (USI markdown, `messages.body_format`) for bold, italic, underline, strikethrough, inline code, code blocks, quotes, links and mentions, and translates it from and to Slack, Teams, personal Teams, Telegram and WhatsApp. The composer has a formatting bar and suggests people after @; a chosen person is notified on Slack, Teams, personal Teams and Telegram. Mentions of people, groups and whole channels are highlighted in the conversation. E-mail and Discord replies stay plain text. Text written by a customer is never executed as markup, and unsupported formatting falls back to its words.'
+    canonical_docs: [PRODUCT_CONTRACT.md, INTEGRATIONS.md]
+  - id: DEC-MANY-CONNECTIONS-001
+    status: owner-approved
+    date: '2026-12-28'
+    source: [OWNER_REQUEST_2026_12_28_MANY_CONNECTIONS]
+    rule: 'One installation may connect several workspaces, organisations and accounts of the same platform: Slack workspaces, Teams teams and tenants (a connection may carry its own Microsoft application), Telegram bots and Telegram accounts, WhatsApp numbers, Discord servers, mailboxes and personal Teams accounts. For every Slack and Teams connection the administrator chooses separately whether the bot or its own shared account answers. The choice, its version, the plan and the encrypted account credential belong to that connection only. The choice made in the wizard applies to the next connection. A Telegram account can be connected once. One api_id/api_hash pair serves all Telegram accounts of a server.'
+    canonical_docs: [PRODUCT_CONTRACT.md, INTEGRATIONS.md, SECURITY.md]
+  - id: DEC-ACCOUNT-FILES-001
+    status: owner-approved
+    date: '2026-12-28'
+    source: [OWNER_REQUEST_2026_12_28_TEAMS_FILES]
+    rule: 'The shared Teams account also starts new posts in channel-based channels, deletes them, and sends any file: images up to 2.9 MB inside the message, other files through the channel folder (delegated Files.ReadWrite.All; without it the reply is refused with SENDER_ACCOUNT_FILES_NOT_AUTHORIZED). A document attached in a channel is received through the same permission, only from the folder of that channel. A personal Teams account sends documents as separate messages after the text; a file a customer shares from OneDrive is shown with its name and link and is not copied. Teams group chats stay out of scope of the business connection.'
+    canonical_docs: [PRODUCT_CONTRACT.md, INTEGRATIONS.md]
+  - id: DEC-SETUP-GUIDES-001
+    status: owner-approved
+    date: '2026-12-28'
+    source: [OWNER_REQUEST_2026_12_28_GUIDES]
+    rule: 'Every channel has illustrated step-by-step instructions, the same in the connection wizard and in the guide tab, in Polish and English, in both looks and themes.'
+    canonical_docs: [PRODUCT_CONTRACT.md, PROVIDER_ONBOARDING.md]
+  - id: DEC-MANDATORY-TWO-FACTOR-001
+    status: owner-approved
+    date: '2026-12-29'
+    source: [OWNER_REQUEST_2026_12_29_TWO_FACTOR]
+    rule: 'Two-factor sign-in uses an authenticator app and has no recovery codes; an administrator resets a lost phone. An administrator with manage_users may require it for administrators or for everyone. The requirement applies at each person''s next sign-in and never interrupts people already working: after the password one screen shows the QR code and asks for the password and the code, and the server refuses everything else until both are right. Settings show only the sections the account''s permissions open.'
+    canonical_docs: [SECURITY.md, AUTHENTICATION.md]
+  - id: DEC-PRODUCT-NAME-001
+    status: owner-approved
+    date: '2026-12-30'
+    source: [OWNER_REQUEST_2026_12_30_PRODUCT_NAME]
+    rule: 'The product is called HDInbox everywhere people see it: screens, e-mail, installation guides, new Slack and Teams app manifests and the authenticator entry. Internal identifiers stay as they are: package names, USI_ settings, encryption contexts and stored Case numbers such as USI-123. An organization name chosen by an administrator is not changed.'
+    canonical_docs: [PRODUCT_CONTRACT.md]
+  - id: DEC-STAGING-SERVER-001
+    status: owner-approved
+    date: '2026-12-30'
+    source: [OWNER_REQUEST_2026_12_30_TEST_SERVER]
+    rule: 'The test server runs infra/staging in containers and is updated by its operator. GitHub Actions only checks the code: the automatic deployment to the former server is removed and a merge to main reaches no server. The owner''s own test server may run the same connections as the local installation, including the personal Teams test accounts of DEC-TEAMS-PERSONAL-001; the bridge program stays outside this repository.'
+    canonical_docs: [STAGING_SERVER.md, OPERATIONS.md]
 
 technical_resolutions:
   - id: TECH-TEAMS-SELECTED-FILES-001

@@ -1,6 +1,8 @@
 package com.unifiedsupportinbox.messaging.internal;
 
 import com.unifiedsupportinbox.SensitiveDataRedactor;
+import com.unifiedsupportinbox.integration.IntegrationProvider;
+import com.unifiedsupportinbox.messaging.MessageDeliveryProvider.Sender;
 import com.unifiedsupportinbox.messaging.MessageDeliveryProvider;
 import com.unifiedsupportinbox.messaging.MessageDeliveryProvider.DeliveryCommand;
 import com.unifiedsupportinbox.messaging.MessageDeliveryProvider.DeliveryResult;
@@ -50,6 +52,19 @@ class MessageDeliveryWorker {
             return AttemptResult.FAILED;
         }
 
+        // Sender snapshot guard: first send and every retry stop here, before any provider call, never falling back to the bot.
+        if (claim.message().senderVersionChanged()) {
+            deliveries.markPermanentFailure(claim, "SENDER_VERSION_CHANGED");
+            return AttemptResult.FAILED;
+        }
+        boolean supportAccount = claim.message().supportAccountSender();
+        // A lost worker may already have posted to Graph, which has no idempotency key.
+        if (supportAccount && claim.message().provider() == IntegrationProvider.TEAMS
+                && claim.message().previousAttemptAbandoned()) {
+            deliveries.markPermanentFailure(claim, "TEAMS_DELIVERY_UNCONFIRMED");
+            return AttemptResult.FAILED;
+        }
+
         List<MessageDeliveryProvider> matching = providers.orderedStream()
                 .filter(provider -> provider.supports(claim.message().provider()))
                 .toList();
@@ -58,6 +73,11 @@ class MessageDeliveryWorker {
                     claim,
                     matching.isEmpty() ? "PROVIDER_UNAVAILABLE" : "PROVIDER_AMBIGUOUS",
                     null);
+        }
+
+        if (supportAccount && !matching.getFirst().supportsSupportAccount(claim.message().provider())) {
+            deliveries.markPermanentFailure(claim, "SENDER_ACCOUNT_NOT_CONNECTED");
+            return AttemptResult.FAILED;
         }
 
         DeliveryResult result;
@@ -75,7 +95,8 @@ class MessageDeliveryWorker {
                     claim.message().correlationId(),
                     claim.message().externalMessageId(),
                     reference -> deliveries.recordAcceptedBody(claim, reference),
-                    target -> { if(mutations!=null)mutations.recordTarget(claim.message().messageId(),target); }));
+                    target -> { if(mutations!=null)mutations.recordTarget(claim.message().messageId(),target); },
+                    supportAccount ? Sender.SUPPORT_ACCOUNT : Sender.BOT));
         } catch (RuntimeException providerFailure) {
             LOGGER.warn(
                     "Outbound Message provider call failed; messageId={}, provider={}, attempt={}, reason={}",

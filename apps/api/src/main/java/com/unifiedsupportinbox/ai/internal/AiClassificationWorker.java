@@ -97,7 +97,7 @@ class AiClassificationWorker {
         String result;
         try {
             result = provider.generate(new AiTextProvider.Request(AiTextProvider.Task.CLASSIFICATION, instruction(topics), opening,
-                    topics, true, 512));
+                    topics, true, 2048));
         } catch (AiTextProvider.QuotaExhausted exhausted) {
             quota.exhaustedUntil(exhausted.until());
             // Not the Case's fault: hand the attempt back and wait for the quota reset.

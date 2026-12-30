@@ -18,7 +18,8 @@ class MessageMutationWorker {
         var matching=providers.orderedStream().filter(p->p.supports(row.provider())).toList();
         MutationResult result;
         try {
-            result=matching.size()==1?matching.getFirst().mutate(new MutationCommand(id,row.id(),row.integration(),row.provider(),row.channel(),claim.action(),claim.body(),row.format(),row.target()))
+            result=matching.size()==1?matching.getFirst().mutate(new MutationCommand(id,row.id(),row.integration(),row.provider(),row.channel(),claim.action(),claim.body(),claim.format(),row.target(),
+                    row.supportAccount()?Sender.SUPPORT_ACCOUNT:Sender.BOT))
                     :MutationResult.failed("PROVIDER_UNAVAILABLE");
         } catch(RuntimeException failure) {
             // An exception after dispatch is not evidence that nothing happened remotely.

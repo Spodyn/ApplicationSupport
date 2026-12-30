@@ -92,6 +92,7 @@ export const mockAdministrationUsers: AdministrationUser[] = [
 ]
 
 export const mockAdministrationSettings: AdministrationSettings = {
+  twoFactorPolicy: "OFF",
   general: {
     organizationName: "Unified Support",
     interfaceLanguage: "pl",

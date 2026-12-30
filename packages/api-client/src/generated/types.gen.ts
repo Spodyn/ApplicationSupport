@@ -76,6 +76,7 @@ export type ApiAiSettingsServiceAdminView = {
   "translationConfigured": boolean
   "translationUsedThisMonth": number
   "translationWarning": boolean
+  "tagOnClose"?: boolean
 }
 
 export type ApiAiSettingsServiceSettingsInput = {
@@ -84,6 +85,7 @@ export type ApiAiSettingsServiceSettingsInput = {
   "translationMonthlyLimit"?: number
   "topics"?: Array<string>
   "version"?: number
+  "tagOnClose"?: boolean
 }
 
 export type ApiAiSettingsServiceStatus = {
@@ -93,6 +95,7 @@ export type ApiAiSettingsServiceStatus = {
   "translationLimitReached": boolean
   "targetLanguage"?: string
   "topics"?: Array<string>
+  "caseTagsAvailable"?: boolean
 }
 
 export type ApiAnalyticsRecordsControllerDashboardFacts = {
@@ -141,6 +144,11 @@ export type ApiAnalyticsRecordsControllerFact = {
   "firstResponderId"?: string | null
   "firstResponderName"?: string | null
   "firstResponseOutcome"?: "met" | "breached" | "pending" | "unmeasured"
+  "firstResponseWorkingSeconds"?: number | null
+  "channelId"?: string
+  "claimedById"?: string | null
+  "claimedByName"?: string | null
+  "claimWorkingSeconds"?: number | null
 }
 
 export type ApiAnalyticsRecordsControllerUserOption = {
@@ -257,7 +265,7 @@ export type ApiConnectionOnboardingControllerDiscoveryInput = {
 }
 
 export type ApiConnectionOnboardingControllerRuntimeView = {
-  "provider"?: "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL" | "WHATSAPP" | "DISCORD"
+  "provider"?: "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL" | "WHATSAPP" | "DISCORD" | "TEAMS_PERSONAL"
   "callbackUrl"?: string
   "botConfigured": boolean
   "clientId"?: string
@@ -271,11 +279,18 @@ export type ApiConnectionOnboardingControllerSlackInput = {
   "automaticDiscovery"?: boolean
 }
 
+export type ApiConnectionOnboardingControllerTeamsApplicationInput = {
+  "clientId": string
+  "tenantId": string
+  "clientSecret": string
+}
+
 export type ApiConnectionOnboardingControllerTeamsInput = {
   "displayName"?: string
   "team"?: string
   "defaultCustomerId"?: string
   "automaticDiscovery"?: boolean
+  "application"?: ApiConnectionOnboardingControllerTeamsApplicationInput
 }
 
 export type ApiConnectionOnboardingControllerView = {
@@ -389,9 +404,22 @@ export type ApiEmailProviderDetectorDetection = {
   "preset"?: string
 }
 
+export type ApiIntegrationAdminControllerSenderModeChangeRequest = {
+  "mode": "BOT" | "SUPPORT_ACCOUNT"
+  "version": number
+}
+
+export type ApiIntegrationAdminControllerSenderModePlanRequest = {
+  "mode": "BOT" | "SUPPORT_ACCOUNT"
+}
+
+export type ApiIntegrationAdminControllerSupportAccountAuthorizeView = {
+  "authorizeUrl"?: string
+}
+
 export type ApiIntegrationView = {
   "id"?: string
-  "provider"?: "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL" | "WHATSAPP" | "DISCORD"
+  "provider"?: "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL" | "WHATSAPP" | "DISCORD" | "TEAMS_PERSONAL"
   "displayName"?: string
   "status"?: "CONFIGURING" | "ENABLED" | "DISABLED"
   "health"?: "UNKNOWN" | "HEALTHY" | "DEGRADED" | "UNAVAILABLE"
@@ -595,11 +623,16 @@ export type ApiOrganizationSettingsControllerSettingsView = {
   "rolePermissions"?: Array<ApiOrganizationSettingsControllerRolePermissionsView>
   "warningBeforeDeadlineMinutes": number
   "businessHoursOnly": boolean
+  "twoFactorPolicy": "OFF" | "ADMINS" | "EVERYONE"
 }
 
 export type ApiOrganizationSettingsControllerSlaDisplayInput = {
   "warningBeforeDeadlineMinutes": number
   "businessHoursOnly": boolean
+}
+
+export type ApiOrganizationSettingsControllerTwoFactorPolicyInput = {
+  "policy": "OFF" | "ADMINS" | "EVERYONE"
 }
 
 export type ApiOutOfOfficePolicyView = {
@@ -624,6 +657,105 @@ export type ApiOutOfOfficeServiceUpdateInput = {
   "version"?: number
 }
 
+export type ApiPlatformAgentControllerEnvironment = {
+  "slug": string
+  "healthy": boolean
+  "activeUsers"?: number | null
+  "connectedProviders"?: number | null
+}
+
+export type ApiPlatformAgentControllerFinish = {
+  "claimToken": string
+  "succeeded": boolean
+  "errorCode"?: string | null
+  "activationToken"?: string | null
+  "activationExpiresAt"?: string | null
+}
+
+export type ApiPlatformAgentControllerHeartbeat = {
+  "releases": Array<string>
+  "environments": Array<ApiPlatformAgentControllerEnvironment>
+}
+
+export type ApiPlatformAgentControllerProgress = {
+  "claimToken": string
+  "step": string
+}
+
+export type ApiPlatformControllerAdminRequest = {
+  "email": string
+  "fullName": string
+}
+
+export type ApiPlatformControllerCommandRequest = {
+  "command": string
+}
+
+export type ApiPlatformControllerCreateRequest = {
+  "name": string
+  "slug": string
+  "adminEmail": string
+  "adminName": string
+}
+
+export type ApiPlatformControllerLinkRequest = {
+  "email": string
+}
+
+export type ApiPlatformServiceActivationLink = {
+  "url": string
+}
+
+export type ApiPlatformServiceAdminView = {
+  "email": string
+  "fullName": string
+  "invitedAt": string | null
+  "linkReady": boolean
+}
+
+export type ApiPlatformServiceEnvironmentView = {
+  "id": string
+  "slug": string
+  "name": string
+  "url": string
+  "state": string
+  "healthy": boolean | null
+  "release": string | null
+  "previousRelease": string | null
+  "activeUsers": number | null
+  "connectedProviders": number | null
+  "lastBackupAt": string | null
+  "createdAt": string
+  "job": ApiPlatformServiceJobView | null
+  "admins": Array<ApiPlatformServiceAdminView>
+}
+
+export type ApiPlatformServiceJobView = {
+  "kind": string
+  "status": string
+  "step": string | null
+  "errorCode": string | null
+  "createdAt": string
+}
+
+export type ApiPlatformServiceOverview = {
+  "agentOnline": boolean
+  "releases": Array<string>
+  "environments": Array<ApiPlatformServiceEnvironmentView>
+}
+
+export type ApiPlatformServiceWork = {
+  "jobId": string
+  "claimToken": string
+  "kind": string
+  "slug": string
+  "name": string
+  "port": number
+  "publicUrl": string
+  "release": string
+  "payload": Record<string, unknown>
+}
+
 export type ApiProblem = {
   "code": ApiProblemCode
   "title": string
@@ -633,7 +765,17 @@ export type ApiProblem = {
   "fieldErrors"?: Array<FieldError>
 }
 
-export type ApiProblemCode = "VALIDATION_FAILED" | "INVALID_CURSOR" | "AUTHENTICATION_REQUIRED" | "ACCESS_DENIED" | "RESOURCE_NOT_FOUND" | "CONFLICT" | "CASE_ALREADY_CLAIMED" | "RATE_LIMITED" | "PROVIDER_FAILURE" | "APPLICATION_FAILURE" | "INTERNAL_ERROR" | "ATTACHMENT_TYPE_REJECTED" | "ATTACHMENT_TOO_LARGE" | "TEAMS_CONVERSATION_MODE_AMBIGUOUS" | "TEAMS_CONVERSATION_MODE_ACTIVE_CHANNEL_CASE" | "TEAMS_CONVERSATION_MODE_DELIVERY_PENDING"
+export type ApiProblemCode = "VALIDATION_FAILED" | "INVALID_CURSOR" | "AUTHENTICATION_REQUIRED" | "ACCESS_DENIED" | "RESOURCE_NOT_FOUND" | "CONFLICT" | "CASE_ALREADY_CLAIMED" | "RATE_LIMITED" | "PROVIDER_FAILURE" | "APPLICATION_FAILURE" | "INTERNAL_ERROR" | "ATTACHMENT_TYPE_REJECTED" | "ATTACHMENT_TOO_LARGE" | "TEAMS_CONVERSATION_MODE_AMBIGUOUS" | "TEAMS_CONVERSATION_MODE_ACTIVE_CHANNEL_CASE" | "TEAMS_CONVERSATION_MODE_DELIVERY_PENDING" | "TWO_FACTOR_REQUIRED" | "TWO_FACTOR_SETUP_REQUIRED" | "TWO_FACTOR_CODE_INVALID" | "PASSWORD_INCORRECT"
+
+export type ApiProvisioningControllerAdminRequest = {
+  "email": string
+  "fullName": string
+}
+
+export type ApiProvisioningControllerStatus = {
+  "activeUsers": number
+  "connectedProviders": number
+}
 
 export type ApiPushSubscriptionControllerKeys = {
   "p256dh"?: string
@@ -708,6 +850,20 @@ export type ApiSavedReplyServiceSavedReplyView = {
   "updatedAt"?: string
   "version": number
   "editable": boolean
+}
+
+export type ApiSenderDefaultView = {
+  "provider": "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL" | "WHATSAPP" | "DISCORD" | "TEAMS_PERSONAL"
+  "mode": string
+}
+
+export type ApiSenderModeView = {
+  "provider"?: "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL" | "WHATSAPP" | "DISCORD" | "TEAMS_PERSONAL"
+  "mode"?: string
+  "version": number
+  "supportAccountReady": boolean
+  "plannedMode": string
+  "accountName"?: string | null
 }
 
 export type ApiSlaAnalyticsServiceBreakdown = {
@@ -851,6 +1007,48 @@ export type ApiTeamsConversationConfigurationServiceSetting = {
   "channels": Array<ApiTeamsConversationConfigurationServiceChannelSetting>
 }
 
+export type ApiTeamsPersonalServiceAccountInput = {
+  "displayName"?: string
+  "defaultCustomerId"?: string
+  "unofficialAcknowledged"?: boolean
+}
+
+export type ApiTeamsPersonalServiceAccountView = {
+  "integrationId"?: string
+  "displayName"?: string
+  "status"?: string
+  "defaultCustomerId"?: string
+  "available": boolean
+  "state"?: string
+  "accountName"?: string
+  "loginCode"?: string
+  "loginUrl"?: string
+  "loginExpiresAt"?: string
+  "connectedAt"?: string
+  "lastErrorCode"?: string
+}
+
+export type ApiTeamsPersonalServiceChatsResult = {
+  "discoveredChats": number
+}
+
+export type ApiTelegramBotServiceBotInput = {
+  "displayName"?: string | null
+  "defaultCustomerId": string
+  "botToken"?: string | null
+}
+
+export type ApiTelegramBotServiceBotView = {
+  "integrationId": string
+  "displayName": string
+  "status": string
+  "username": string
+  "readsAllGroupMessages": boolean
+  "defaultCustomerId": string
+  "botTokenConfigured": boolean
+  "connectedAt": string
+}
+
 export type ApiTranslationControllerOriginInput = {
   "originalText"?: string
   "targetLanguage"?: string
@@ -876,6 +1074,26 @@ export type ApiTranslationServiceItem = {
   "sourceLanguage"?: string
   "targetLanguage"?: string
   "text"?: string
+}
+
+export type ApiTwoFactorControllerConfirmRequest = {
+  "password": string
+  "code": string
+}
+
+export type ApiTwoFactorControllerDisableRequest = {
+  "password": string
+  "code": string
+}
+
+export type ApiTwoFactorServiceSetup = {
+  "secret": string
+  "uri": string
+}
+
+export type ApiTwoFactorServiceStatus = {
+  "enabled": boolean
+  "required": boolean
 }
 
 export type ApiUserAdministrationControllerResetRequest = {
@@ -918,6 +1136,8 @@ export type ApiWhatsAppNumberServiceNumberInput = {
   "defaultCustomerId": string
   "accessToken"?: string | null
   "appSecret"?: string | null
+  "businessAccountId"?: string | null
+  "registrationPin"?: string | null
 }
 
 export type ApiWhatsAppNumberServiceNumberView = {
@@ -932,6 +1152,8 @@ export type ApiWhatsAppNumberServiceNumberView = {
   "webhookUrl": string
   "verifyToken": string | null
   "connectedAt": string
+  "businessAccountId"?: string | null
+  "webhookRegistered"?: boolean
 }
 
 export type AppearancePreferences = {
@@ -1165,6 +1387,8 @@ export type CaseMessage = {
   "recoverySource"?: "manual" | "automatic" | null
   "mutation"?: MessageMutationView | null
   "replyable"?: boolean
+  "reactions"?: Array<MessageReaction>
+  "canReact"?: boolean
 }
 
 export type CaseMessagePage = {
@@ -1260,14 +1484,14 @@ export type CaseStatus = "NEW" | "VERIFICATION" | "WAITING_FOR_CUSTOMER" | "PART
 
 export type CaseWorkflowStatus = "NEW" | "OPEN" | "WAITING_ON_CUSTOMER" | "RESOLVED"
 
-export type Channel = "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL" | "WHATSAPP" | "DISCORD"
+export type Channel = "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL" | "WHATSAPP" | "DISCORD" | "TEAMS_PERSONAL"
 
 export type ChannelConfigurationRequest = {
   "ignored": boolean
   "customerId"?: string | null
 }
 
-export type ChannelGroupingStrategy = "SLACK_ROOT_THREAD" | "TEAMS_ROOT_REPLIES" | "TELEGRAM_TOPIC" | "TELEGRAM_CHAT_ACTIVE_CASE" | "EMAIL_THREAD" | "WHATSAPP_CONTACT" | "DISCORD_ROOT_THREAD"
+export type ChannelGroupingStrategy = "SLACK_ROOT_THREAD" | "TEAMS_ROOT_REPLIES" | "TELEGRAM_TOPIC" | "TELEGRAM_CHAT_ACTIVE_CASE" | "EMAIL_THREAD" | "WHATSAPP_CONTACT" | "DISCORD_ROOT_THREAD" | "TEAMS_PERSONAL_CHAT"
 
 export type ChannelOperationalStateRequest = {
   "ignored": boolean
@@ -1298,6 +1522,7 @@ export type CurrentSession = {
   "role": UserRole
   "createdAt": string
   "effectivePermissions": Array<EffectivePermission>
+  "twoFactorSetupRequired": boolean
 }
 
 export type CursorDirection = "ASC" | "DESC"
@@ -1500,10 +1725,17 @@ export type IntegrationView = {
 export type LoginRequest = {
   "email": string
   "password": string
+  "code"?: string | null
 }
 
 export type MarkOperationalSlaReminderRead = {
   "deadlineId"?: string | null
+}
+
+export type MentionTarget = {
+  "id": string
+  "name": string
+  "kind": "PERSON" | "GROUP"
 }
 
 export type MessageAttachment = {
@@ -1527,6 +1759,7 @@ export type MessageMutationInput = {
   "action": "EDIT" | "DELETE"
   "body"?: string | null
   "expectedRevision": number
+  "bodyFormat"?: "PLAIN_TEXT" | "MARKDOWN" | null
 }
 
 export type MessageMutationReceipt = {
@@ -1546,6 +1779,18 @@ export type MessageMutationView = {
   "operationId": string | null
   "action": "EDIT" | "DELETE" | null
   "state": "QUEUED" | "RUNNING" | "RETRY" | "CONFIRMED" | "FAILED" | "UNCERTAIN" | null
+}
+
+export type MessageReaction = {
+  "emoji": string
+  "count": number
+  "own": boolean
+  "authors": Array<string>
+}
+
+export type MessageReactionInput = {
+  "emoji": "👍" | "❤️" | "😆" | "😮" | "😢" | "😡"
+  "active": boolean
 }
 
 export type OperationalSlaReminder = {
@@ -1643,6 +1888,7 @@ export type TelegramAccountState = {
   "authorizationIssue"?: string | null
   "codeDelivery"?: string | null
   "resendInSeconds"?: number | null
+  "accountName"?: string | null
 }
 
 export type TelegramApplicationCredentials = {

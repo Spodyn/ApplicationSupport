@@ -188,6 +188,24 @@ class SlackNormalizerTests {
     }
 
     @Test
+    void ignoresMessageChangedThatLeavesTheTextAsItWas() throws Exception {
+        // Slack sends this for a thread root when one of its replies is added or deleted.
+        SlackInboundEvent inbound = inbound("""
+                {
+                  "type":"event_callback",
+                  "event_id":"Ev-thread-root",
+                  "event":{
+                    "type":"message","subtype":"message_changed","channel":"C-support","channel_type":"channel","event_ts":"1720000030.5",
+                    "message":{"type":"message","user":"U-customer","text":"question","ts":"1720000001.000001","thread_ts":"1720000001.000001","reply_count":1},
+                    "previous_message":{"type":"message","user":"U-customer","text":"question","ts":"1720000001.000001","thread_ts":"1720000001.000001","reply_count":2}
+                  }
+                }
+                """);
+
+        assertThat(normalizer.normalize(inbound, channelId)).isInstanceOf(SlackNormalizer.Filtered.class);
+    }
+
+    @Test
     void normalizesMessageDeletedAsDeleteWithoutBody() throws Exception {
         SlackInboundEvent inbound = inbound("""
                 {
@@ -308,5 +326,35 @@ class SlackNormalizerTests {
                 callback,
                 callback.get("event"),
                 "corr-test");
+    }
+
+    @Test
+    void filtersOwnEchoWithoutFilteringHumanWithDifferentUserId() throws Exception {
+        SlackInboundEvent echo = inbound("""
+                {"type":"event_callback","event_id":"Ev-echo",
+                 "authorizations":[{"user_id":"U-usi-bot","is_bot":true}],
+                 "event":{"type":"message","channel":"C-support","channel_type":"channel",
+                          "user":"U-usi-bot","text":"hello","ts":"1720000000.1"}}
+                """);
+        SlackInboundEvent human = inbound("""
+                {"type":"event_callback","event_id":"Ev-human",
+                 "authorizations":[{"user_id":"U-usi-bot","is_bot":true}],
+                 "event":{"type":"message","channel":"C-support","channel_type":"channel",
+                          "user":"U-customer","text":"hello","ts":"1720000000.2"}}
+                """);
+
+        assertThat(normalizer.normalize(echo, channelId))
+                .isInstanceOfSatisfying(SlackNormalizer.Filtered.class, filtered ->
+                        assertThat(filtered.reason())
+                                .isEqualTo(SlackNormalizer.FilterReason.BOT_OR_APP_MESSAGE));
+
+        assertThat(normalizer.normalize(human, channelId))
+                .isInstanceOfSatisfying(SlackNormalizer.Accepted.class, accepted -> {
+                    Command command = accepted.command();
+                    assertThat(command.mutation()).isEqualTo(Mutation.CREATE);
+                    assertThat(command.authorExternalId()).isEqualTo("U-customer");
+                    assertThat(command.externalMessageId()).isEqualTo("1720000000.2");
+                    assertThat(command.body()).isEqualTo("hello");
+                });
     }
 }

@@ -40,6 +40,11 @@ public class InstalledProviderSecrets {
                 """).param("ref", secretRef).param("key", key).param("ciphertext", ciphertext).update();
     }
 
+    public void remove(String secretRef, String key) {
+        jdbc.sql("DELETE FROM provider_installed_secrets WHERE secret_ref = :ref AND credential_key = :key")
+                .param("ref", secretRef).param("key", key).update();
+    }
+
     Optional<byte[]> reveal(String secretRef, String key) {
         Optional<byte[]> stored = jdbc.sql("SELECT ciphertext FROM provider_installed_secrets WHERE secret_ref = :ref AND credential_key = :key")
                 .param("ref", secretRef).param("key", key).query(byte[].class).optional();

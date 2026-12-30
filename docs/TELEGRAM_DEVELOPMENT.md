@@ -94,6 +94,8 @@ second secret file, and configure exactly these `allowed_updates`:
 - `edited_message` for supported customer-message edits;
 - `my_chat_member` to observe the bot being added to or removed from a test
   group/supergroup.
+- `migrate_to_chat_id` / `migrate_from_chat_id`: Telegram gives an upgraded group
+  a new chat id, so USI moves the channel, its Cases and earlier message ids to it.
 
 Do not configure `channel_post` or `edited_channel_post`: broadcast channels
 are outside v1. Do not use `getUpdates` while a webhook is registered; Telegram

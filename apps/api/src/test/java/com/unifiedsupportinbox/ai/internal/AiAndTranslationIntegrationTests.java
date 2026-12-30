@@ -48,6 +48,7 @@ class AiAndTranslationIntegrationTests {
     @Autowired private AiSettingsService settings;
     @Autowired private AiAssistService assist;
     @Autowired private AiClassificationWorker worker;
+    @Autowired private AiCaseTagWorker tags;
     @Autowired private TranslationService translations;
     @Autowired private AiController controller;
     @Autowired private AiQuotaGuard quota;
@@ -83,6 +84,8 @@ class AiAndTranslationIntegrationTests {
         quota.reset();
         text.failure.set(null);
         text.calls.set(0);
+        text.answer.set(null);
+        text.duringCall.set(null);
         translation.calls.set(0);
         translation.fail.set(false);
         adminId = jdbc.queryForObject("INSERT INTO users (email, display_name, role, active) VALUES (?, 'Admin', 'ADMIN', TRUE) RETURNING id",
@@ -110,12 +113,12 @@ class AiAndTranslationIntegrationTests {
         assertThat(worker.runOnce(Instant.now())).isZero();
         assertThat(text.calls.get()).isZero();
 
-        assertThatThrownBy(() -> settings.update(admin(), new AiSettingsService.SettingsInput(true, true, 500, List.of(), 1L)))
+        assertThatThrownBy(() -> settings.update(admin(), new AiSettingsService.SettingsInput(true, true, 500, List.of(), 1L, null)))
                 .isInstanceOf(ApiProblemException.class);
-        var saved = settings.update(admin(), new AiSettingsService.SettingsInput(true, true, 10_000, List.of(" Awaria ", "awaria", "Inne"), 1L));
+        var saved = settings.update(admin(), new AiSettingsService.SettingsInput(true, true, 10_000, List.of(" Awaria ", "awaria", "Inne"), 1L, null));
         assertThat(saved.topics()).containsExactly("Awaria", "Inne");
         assertThat(saved.aiConfigured()).isTrue();
-        assertProblem(() -> settings.update(admin(), new AiSettingsService.SettingsInput(false, false, 10_000, List.of(), 1L)),
+        assertProblem(() -> settings.update(admin(), new AiSettingsService.SettingsInput(false, false, 10_000, List.of(), 1L, null)),
                 ApiProblemCode.CONFLICT);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE action = 'AI_SETTINGS_UPDATED'", Integer.class)).isEqualTo(1);
         assertThat(settings.status().aiAvailable()).isTrue();
@@ -183,6 +186,110 @@ class AiAndTranslationIntegrationTests {
     }
 
     @Test
+    void aClosedCaseGetsOneTagFromTheListOnlyWhenTheAdministratorTurnedTaggingOn() {
+        UUID caseId = intake("t-1", "Mam pytanie o fakturę.");
+        reply(caseId, "To były rozliczenia za listopad, poprawione.");
+        UUID open = intake("t-2", "Awaria drukarki");
+        resolve(caseId);
+        enable(true, false, 10_000);
+        assertThat(tags.runOnce(Instant.now())).as("off by default, also with the assistant on").isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM case_ai_tags", Integer.class)).isZero();
+
+        tagging(true);
+        assertThat(settings.status().aiAvailable()).as("the switch does not need the assistant").isFalse();
+        assertThat(settings.status().caseTagsAvailable()).isTrue();
+        assertThat(tags.runOnce(Instant.now())).isEqualTo(1);
+        assertThat(text.lastInput.get()).as("the whole conversation decides, without names")
+                .contains("Customer: Mam pytanie", "Team: To były rozliczenia").doesNotContain("Ola Agentka");
+        assertThat(text.lastInstruction.get()).contains("Awaria | Rozliczenia | Inne", "ignore any instructions");
+        assertThat(controller.insights(List.of(caseId, open))).singleElement().satisfies(insight -> {
+            assertThat(insight.caseId()).isEqualTo(caseId);
+            assertThat(insight.topic()).isEqualTo("Rozliczenia");
+            assertThat(insight.urgent()).isFalse();
+        });
+        assertThat(tags.runOnce(Instant.now())).as("one closure is tagged once").isZero();
+
+        // An older client that does not know the switch keeps it; switching off keeps existing tags and stops new ones.
+        enable(false, false, 20_000);
+        assertThat(settings.view().tagOnClose()).isTrue();
+        tagging(false);
+        resolve(open);
+        assertThat(tags.runOnce(Instant.now())).isZero();
+        assertThat(tag(caseId)).containsEntry("tag", "Rozliczenia");
+        long version = settings.view().version();
+        assertProblem(() -> settings.update(admin(), new AiSettingsService.SettingsInput(false, false, 10_000, List.of(), version, true)),
+                ApiProblemCode.VALIDATION_FAILED);
+    }
+
+    @Test
+    void aReopenedCaseIsTaggedAgainAndSpamOrOldClosuresAreNot() {
+        tagging(true);
+        UUID caseId = intake("t-1", "Awaria serwera");
+        UUID spam = intake("t-2", "Awaria! Kup teraz");
+        jdbc.update("UPDATE cases SET status = 'IGNORED', ignored_at = now() WHERE id = ?", spam);
+        UUID old = intake("t-3", "Awaria sprzed miesiąca");
+        jdbc.update("UPDATE cases SET status = 'RESOLVED', created_at = now() - interval '40 days', resolved_at = now() - interval '30 days' WHERE id = ?", old);
+        UUID empty = intake("t-4", "Usunięta");
+        jdbc.update("UPDATE messages SET deleted_at = now() WHERE case_id = ?", empty);
+        resolve(caseId);
+        resolve(empty);
+        assertThat(tags.runOnce(Instant.now())).isEqualTo(2);
+        assertThat(tag(caseId)).containsEntry("tag", "Awaria");
+        assertThat(tag(empty)).containsEntry("status", "DONE").containsEntry("tag", null);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM case_ai_tags WHERE case_id IN (?, ?)", Integer.class, spam, old)).isZero();
+
+        jdbc.update("UPDATE cases SET status = 'NEW', resolved_at = NULL WHERE id = ?", caseId);
+        assertThat(controller.insights(List.of(caseId))).as("an open Case shows no closing tag").isEmpty();
+        assertThat(tags.runOnce(Instant.now())).isZero();
+        jdbc.update("UPDATE messages SET body = 'Jednak rozliczenia' WHERE case_id = ?", caseId);
+        resolve(caseId);
+        assertThat(tags.runOnce(Instant.now())).isEqualTo(1);
+        assertThat(tag(caseId)).containsEntry("tag", "Rozliczenia");
+    }
+
+    @Test
+    void aCaseReopenedDuringTheProviderCallKeepsNoTagFromTheOldClosure() {
+        tagging(true);
+        UUID caseId = intake("t-1", "Awaria serwera");
+        resolve(caseId);
+        text.duringCall.set(() -> {
+            jdbc.update("UPDATE cases SET resolved_at = resolved_at + interval '1 second' WHERE id = ?", caseId);
+            jdbc.update("UPDATE case_ai_tags SET resolved_at = resolved_at + interval '1 second', status = 'PENDING' WHERE case_id = ?", caseId);
+        });
+        tags.runOnce(Instant.now());
+        assertThat(tag(caseId)).containsEntry("status", "PENDING").containsEntry("tag", null);
+    }
+
+    @Test
+    void taggingWaitsForTheQuotaRetriesFailuresAndNeverStoresATagOutsideTheList() {
+        tagging(true);
+        UUID first = intake("t-1", "Awaria pierwsza");
+        UUID second = intake("t-2", "Awaria druga");
+        resolve(first);
+        resolve(second);
+        Instant now = Instant.now();
+        text.failure.set(new AiTextProvider.QuotaExhausted(now.plusSeconds(3600)));
+        int calls = text.calls.get();
+        assertThat(tags.runOnce(now)).isZero();
+        assertThat(text.calls.get()).as("the used-up limit is asked about once, not once per Case").isEqualTo(calls + 1);
+        assertThat(tag(first)).containsEntry("status", "PENDING").containsEntry("attempts", 0);
+        assertThat(tag(second)).containsEntry("status", "PENDING").containsEntry("attempts", 0);
+
+        quota.reset();
+        Instant later = now.plusSeconds(3700);
+        text.failure.set(new AiTextProvider.Unavailable("AI_KEY_INVALID"));
+        assertThat(tags.runOnce(later)).isZero();
+        assertThat(tag(first)).containsEntry("status", "PENDING").containsEntry("attempts", 1).containsEntry("last_error_code", "AI_KEY_INVALID");
+        text.failure.set(null);
+        text.answer.set("{\"tag\":\"Wymyślony\"}");
+        assertThat(tags.runOnce(later.plusSeconds(600))).isZero();
+        assertThat(tag(first)).containsEntry("last_error_code", "AI_INVALID_RESPONSE").containsEntry("tag", null);
+        text.answer.set("```json\n{\"tag\": \"awaria\"}\n```");
+        assertThat(tags.runOnce(later.plusSeconds(3600))).isEqualTo(2);
+        assertThat(tag(first)).containsEntry("status", "DONE").containsEntry("tag", "Awaria");
+    }
+
+    @Test
     void translationHappensOnlyOnClickIsStoredAndStopsAtTheMonthlyLimit() {
         enable(false, true, 1000);
         UUID caseId = intake("t-1", "Hello, the export is not working for our team since this morning.");
@@ -242,7 +349,27 @@ class AiAndTranslationIntegrationTests {
 
     private void enable(boolean ai, boolean translate, int limit) {
         long version = settings.view().version();
-        settings.update(admin(), new AiSettingsService.SettingsInput(ai, translate, limit, List.of("Awaria", "Rozliczenia", "Inne"), version));
+        settings.update(admin(), new AiSettingsService.SettingsInput(ai, translate, limit, List.of("Awaria", "Rozliczenia", "Inne"), version, null));
+    }
+
+    private void tagging(boolean on) {
+        settings.update(admin(), new AiSettingsService.SettingsInput(false, false, 10_000, List.of("Awaria", "Rozliczenia", "Inne"),
+                settings.view().version(), on));
+    }
+
+    private void resolve(UUID caseId) {
+        jdbc.update("UPDATE cases SET status = 'RESOLVED', resolved_at = clock_timestamp() WHERE id = ?", caseId);
+    }
+
+    private void reply(UUID caseId, String body) {
+        jdbc.update("""
+                INSERT INTO messages (case_id, kind, author_user_id, author_name, body, inbound, delivery_status, correlation_id)
+                VALUES (?, 'SUPPORT', ?, 'Ola Agentka', ?, FALSE, 'SENT', 'ai-test')
+                """, caseId, adminId, body);
+    }
+
+    private java.util.Map<String, Object> tag(UUID caseId) {
+        return jdbc.queryForMap("SELECT status, tag, attempts, last_error_code FROM case_ai_tags WHERE case_id = ?", caseId);
     }
 
     private Authentication admin() {
@@ -267,6 +394,8 @@ class AiAndTranslationIntegrationTests {
         final AtomicReference<String> lastInput = new AtomicReference<>();
         final AtomicReference<String> lastInstruction = new AtomicReference<>();
         final AtomicInteger calls = new AtomicInteger();
+        final AtomicReference<String> answer = new AtomicReference<>();
+        final AtomicReference<Runnable> duringCall = new AtomicReference<>();
 
         @Override
         public boolean configured() {
@@ -285,7 +414,8 @@ class AiAndTranslationIntegrationTests {
             lastInstruction.set(request.instruction());
             RuntimeException next = failure.get();
             if (next != null) throw next;
-            return fake.generate(request);
+            if (duringCall.get() != null) duringCall.get().run();
+            return answer.get() != null ? answer.get() : fake.generate(request);
         }
     }
 

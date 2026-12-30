@@ -2,7 +2,7 @@
   admin off
 }
 
-{$USI_SITE_ADDRESS:application-support.duckdns.org} {
+{$USI_SITE_ADDRESS} {
   {$USI_TLS_DIRECTIVE}
   encode zstd gzip
   header {
@@ -10,8 +10,12 @@
     Strict-Transport-Security "max-age=31536000"
     -Server
   }
-  @private path /actuator /actuator/*
-  respond @private 404
+  # Service endpoints are for programs inside the server, never for the network.
+  @private path /actuator /actuator/* /api/v1/provisioning /api/v1/provisioning/* /api/v1/platform-agent /api/v1/platform-agent/*
+  # A handle block: a bare respond would run only after the other handle blocks.
+  handle @private {
+    respond 404
+  }
   @backend path /api /api/* /ws /ws/*
   handle @backend {
     header Cache-Control "no-store"

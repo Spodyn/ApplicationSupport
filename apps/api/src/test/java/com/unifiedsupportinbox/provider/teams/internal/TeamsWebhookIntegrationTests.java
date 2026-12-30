@@ -38,8 +38,11 @@ class TeamsWebhookIntegrationTests {
     static class SyntheticKeys {
         @org.springframework.context.annotation.Bean
         @org.springframework.context.annotation.Primary
-        TeamsJwtAuthenticator syntheticAuthenticator() {
-            return new TeamsJwtAuthenticator(CLIENT,TENANT,()->new TeamsJwtAuthenticator.SigningKeys(
+        TeamsApplications syntheticApplications(JdbcTemplate database) {return new TeamsApplications(database,CLIENT,TENANT);}
+        @org.springframework.context.annotation.Bean
+        @org.springframework.context.annotation.Primary
+        TeamsJwtAuthenticator syntheticAuthenticator(TeamsApplications applications) {
+            return new TeamsJwtAuthenticator(applications,()->new TeamsJwtAuthenticator.SigningKeys(
                     new JWKSet(TeamsSecurityTests.KEY.toPublicJWK()),Map.of()),Clock.systemUTC());
         }
     }
@@ -51,9 +54,10 @@ class TeamsWebhookIntegrationTests {
     String payload(String id,String type,String conversation) {
         return "{\"id\":\""+id+"\",\"type\":\""+type+"\",\"channelId\":\"msteams\",\"timestamp\":\"2026-11-19T12:00:00Z\",\"serviceUrl\":\"https://smba.trafficmanager.net/emea/\",\"recipient\":{\"id\":\"28:"+CLIENT+"\"},\"channelData\":{\"team\":{\"aadGroupId\":\""+TEAM+"\"},\"tenant\":{\"id\":\""+TENANT+"\"}},\"conversation\":{\"id\":\""+conversation+"\"}}";
     }
-    String token() throws Exception {
+    String token() throws Exception {return token(CLIENT);}
+    String token(String audience) throws Exception {
         var jwt=new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(TeamsSecurityTests.KEY.getKeyID()).build(),
-                new JWTClaimsSet.Builder().issuer("https://api.botframework.com").audience(CLIENT)
+                new JWTClaimsSet.Builder().issuer("https://api.botframework.com").audience(audience)
                         .expirationTime(Date.from(Instant.now().plusSeconds(300))).notBeforeTime(Date.from(Instant.now().minusSeconds(60)))
                         .claim("serviceurl","https://smba.trafficmanager.net/emea/").build());
         jwt.sign(new RSASSASigner(TeamsSecurityTests.KEY));return "Bearer "+jwt.serialize();
@@ -62,6 +66,27 @@ class TeamsWebhookIntegrationTests {
         var request=HttpRequest.newBuilder(endpoint).header("Content-Type","application/json");
         if(token!=null) request.header("Authorization",token);
         return HTTP.send(request.POST(HttpRequest.BodyPublishers.ofString(body)).build(),HttpResponse.BodyHandlers.ofString());
+    }
+    @Test void severalTeamsAndOrganisationsShareOneAddressAndEveryEventReachesItsOwnConnection() throws Exception {
+        String otherTeam=UUID.randomUUID().toString(),otherTenant=UUID.randomUUID().toString(),otherClient=UUID.randomUUID().toString();
+        UUID first=jdbc.queryForObject("SELECT integration_id FROM teams_instance_binding",UUID.class);
+        UUID second=connection(TENANT,otherTeam),third=connection(otherTenant,TEAM);
+        jdbc.update("INSERT INTO teams_applications(integration_id,client_id,tenant_id) VALUES (?,?::uuid,?::uuid)",third,otherClient,otherTenant);
+        assertThat(post(payload("1","message","chat-1"),token()).statusCode()).isEqualTo(200);
+        assertThat(post(payload("2","message","chat-2").replace("aadGroupId\":\""+TEAM,"aadGroupId\":\""+otherTeam),token()).statusCode()).isEqualTo(200);
+        String foreign=payload("3","message","chat-3").replace(TENANT,otherTenant).replace("28:"+CLIENT,"28:"+otherClient);
+        // The bot of this server may not speak for the other organisation.
+        assertThat(post(foreign,token()).statusCode()).isEqualTo(401);
+        assertThat(post(payload("3","message","chat-3").replace(TENANT,otherTenant),token()).statusCode()).isEqualTo(401);
+        assertThat(post(foreign,token(otherClient)).statusCode()).isEqualTo(200);
+        assertThat(post(payload("4","message","chat-4").replace("aadGroupId\":\""+TEAM,"aadGroupId\":\""+UUID.randomUUID()),token()).statusCode()).isEqualTo(401);
+        for(UUID connection:java.util.List.of(first,second,third))
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM inbound_events WHERE integration_id=?",Integer.class,connection)).isEqualTo(1);
+    }
+    UUID connection(String tenant,String team) {
+        UUID id=jdbc.queryForObject("INSERT INTO integrations(provider,display_name,status,health,workspace_external_id,secret_ref) VALUES ('TEAMS','Another Teams','ENABLED','UNKNOWN',?,'synthetic/teams') RETURNING id",UUID.class,tenant);
+        jdbc.update("INSERT INTO teams_instance_binding(integration_id,team_id) VALUES (?,?::uuid)",id,team);
+        return id;
     }
     @Test void signedIntakeDeduplicatesRetriesButNotOtherConversationsOrEdits() throws Exception {
         String body=payload("1","message","chat-1");

@@ -120,7 +120,10 @@ class TeamsHistoryRecoveryAdapter implements HistoryRecoveryAdapter {
         String thread=task.thread().isEmpty()?id:task.thread();
         ObjectNode activity=json.createObjectNode().put("type","message").put("id",id).put("channelId","msteams")
                 .put("timestamp",message.path("createdDateTime").asText()).put("serviceUrl",route.serviceUrl())
-                .put("text",message.path("body").path("content").asText("")).put("textFormat","xml");
+                .put("text",message.path("body").path("content").asText("")).put("textFormat","text".equals(message.path("body").path("contentType").asText())?"plain":"xml");
+        var entities=activity.putArray("entities");
+        for(var mention:message.path("mentions"))entities.addObject().put("type","mention").putObject("mentioned")
+                .put("id",mention.path("mentioned").path("user").path("id").asText("")).put("name",mention.path("mentionText").asText(""));
         activity.putObject("from").put("id",message.path("from").path("user").path("id").asText())
                 .put("name",message.path("from").path("user").path("displayName").asText());
         activity.putObject("recipient").put("id",route.botId());

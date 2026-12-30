@@ -21,11 +21,11 @@ import org.testcontainers.utility.DockerImageName;
  */
 public final class TestInfrastructure {
 
-    private static final DockerImageName POSTGRES_IMAGE = DockerImageName.parse("postgres:18.6");
-    private static final DockerImageName RABBITMQ_IMAGE = DockerImageName.parse("rabbitmq:4.3.5-management");
+    private static final DockerImageName POSTGRES_IMAGE = DockerImageName.parse("postgres:18.7");
+    private static final DockerImageName RABBITMQ_IMAGE = DockerImageName.parse("rabbitmq:4.3.9-management");
     private static final DockerImageName MAILPIT_IMAGE = DockerImageName.parse(
             "axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d");
-    private static final DockerImageName MINIO_IMAGE = DockerImageName.parse("usi/minio:RELEASE.2025-09-07T16-13-09Z");
+    private static final DockerImageName MINIO_IMAGE = DockerImageName.parse("usi/minio:RELEASE.2025-10-15T17-29-55Z-usi1");
 
     private TestInfrastructure() {
     }

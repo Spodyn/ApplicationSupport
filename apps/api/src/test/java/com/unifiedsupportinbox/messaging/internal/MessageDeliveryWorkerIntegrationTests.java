@@ -54,6 +54,11 @@ class MessageDeliveryWorkerIntegrationTests {
     private static final PostgreSQLContainer POSTGRES = TestInfrastructure.postgres();
     private static final String TEAMS_TENANT = "11111111-1111-4111-8111-111111111112";
     private static final String TEAMS_BOT = "11111111-1111-4111-8111-111111111113";
+    private static final String GRAPH_TEAM = "22222222-2222-4222-8222-222222222222";
+    private static final String GRAPH_CHANNEL = "19:synthetic-channel@thread.tacv2";
+    private static final String FIRST_ROOT = "1700000000001";
+    private static final String SECOND_ROOT = "1700000000002";
+    private static final GraphStub GRAPH = new GraphStub();
 
     @Autowired private JdbcTemplate jdbc;
     @Autowired private SupportSendMessageService send;
@@ -93,6 +98,13 @@ class MessageDeliveryWorkerIntegrationTests {
         registry.add("usi.providers.teams.client-id", () -> TEAMS_BOT);
         registry.add("usi.providers.teams.tenant-id", () -> TEAMS_TENANT);
         registry.add("usi.bootstrap-admin.enabled", () -> false);
+        registry.add("usi.providers.teams.graph-base-url", GRAPH::baseUrl);
+        registry.add("usi.providers.teams.oauth-token-url", () -> GRAPH.baseUrl() + "token");
+    }
+
+    @AfterAll
+    static void stopGraphStub() {
+        GRAPH.stop();
     }
 
     @AfterAll
@@ -105,6 +117,7 @@ class MessageDeliveryWorkerIntegrationTests {
         TestInfrastructure.resetPostgres(POSTGRES);
         provider.reset();
         teams.reset();
+        GRAPH.reset();
     }
 
     @Test
@@ -653,6 +666,362 @@ class MessageDeliveryWorkerIntegrationTests {
                     'TRANSIENT', ?, NULL, NULL
                 )
                 """, messageId, attemptNo, age, age, errorCode);
+    }
+
+    @Test
+    void queuedReplyAuditsSenderModeVersionAndIdentityReferenceWithoutTokens() {
+        Fixture fixture = createFixture("ENABLED");
+        createMessage(fixture, "sender-audit");
+
+        var audits = senderAudits(fixture);
+
+        assertThat(audits).hasSize(1);
+        assertThat(audits.getFirst().get("mode")).isEqualTo("BOT");
+        assertThat(audits.getFirst().get("version")).isEqualTo("1");
+        assertThat((String) audits.getFirst().get("identity")).isNotBlank();
+        assertThat((String) audits.getFirst().get("raw")).doesNotContainIgnoringCase("token")
+                .doesNotContainIgnoringCase("secret").doesNotContain("xox");
+    }
+
+    @Test
+    void senderVersionChangedAfterQueueingStopsDeliveryBeforeAnyProviderCall() {
+        Fixture fixture = createFixture("ENABLED");
+        UUID messageId = createMessage(fixture, "version-changed");
+        changeSenderMode(IntegrationProvider.SLACK, "BOT");
+        provider.steps(DeliveryResult.sent("must-not-be-sent"));
+
+        assertThat(worker.process(messageId)).isEqualTo(MessageDeliveryWorker.AttemptResult.FAILED);
+
+        assertThat(status(messageId)).isEqualTo("FAILED");
+        assertThat(provider.calls()).isZero();
+    }
+
+    @Test
+    void supportAccountWithoutConnectionStopsDeliveryInsteadOfFallingBackToTheBot() {
+        Fixture fixture = createFixture("ENABLED");
+        changeSenderMode(IntegrationProvider.SLACK, "SUPPORT_ACCOUNT");
+        UUID messageId = createMessage(fixture, "no-connection");
+        provider.steps(DeliveryResult.sent("must-not-be-sent"));
+
+        assertThat(worker.process(messageId)).isEqualTo(MessageDeliveryWorker.AttemptResult.FAILED);
+
+        assertThat(status(messageId)).isEqualTo("FAILED");
+        assertThat(provider.calls()).isZero();
+    }
+
+    @Test
+    void automaticRetryStopsWhenSenderVersionChangedAndKeepsTheOriginalSnapshot() {
+        Fixture fixture = createFixture("ENABLED");
+        UUID messageId = createMessage(fixture, "retry-version");
+        provider.steps(DeliveryResult.transientFailure("RATE_LIMITED", Duration.ofMillis(50)));
+        assertThat(worker.process(messageId)).isEqualTo(MessageDeliveryWorker.AttemptResult.RETRY_SCHEDULED);
+        changeSenderMode(IntegrationProvider.SLACK, "SUPPORT_ACCOUNT");
+        provider.steps(DeliveryResult.sent("must-not-be-sent"));
+        makeRetryDue(messageId);
+        assertThat(deliveries.redispatchDue()).isEqualTo(1);
+
+        assertThat(worker.process(messageId)).isEqualTo(MessageDeliveryWorker.AttemptResult.FAILED);
+
+        assertThat(provider.calls()).isEqualTo(1);
+        assertThat(status(messageId)).isEqualTo("FAILED");
+        var audits = senderAudits(fixture);
+        assertThat(audits).hasSize(1);
+        assertThat(audits.getFirst().get("mode")).isEqualTo("BOT");
+        assertThat(audits.getFirst().get("version")).isEqualTo("1");
+    }
+
+    @Test
+    void manualRetryAfterSenderModeChangeDoesNotReplaceTheSnapshotOrSendWithTheNewSender() {
+        Fixture fixture = createFixture("DISABLED");
+        UUID messageId = createMessage(fixture, "manual-substitution");
+        assertThat(worker.process(messageId)).isEqualTo(MessageDeliveryWorker.AttemptResult.FAILED);
+        jdbc.update("UPDATE integrations SET status = 'ENABLED' WHERE id = ?", fixture.integrationId());
+        changeSenderMode(IntegrationProvider.SLACK, "SUPPORT_ACCOUNT");
+        deliveries.retry(messageId, fixture.ownerId(), "retry-substitution", "corr-substitution");
+        provider.steps(DeliveryResult.sent("must-not-be-sent"));
+
+        assertThat(worker.process(messageId)).isEqualTo(MessageDeliveryWorker.AttemptResult.FAILED);
+
+        assertThat(provider.calls()).isZero();
+        var audits = senderAudits(fixture);
+        assertThat(audits).hasSize(1);
+        assertThat(audits.getFirst().get("mode")).isEqualTo("BOT");
+        assertThat(audits.getFirst().get("version")).isEqualTo("1");
+    }
+
+    @Test
+    void twoThreadsKeepTheirOwnSnapshotAndOnlyTheThreadSentAfterTheChangeStops() {
+        Fixture first = createFixture("ENABLED");
+        Fixture second = createFixture("ENABLED");
+        UUID firstMessage = createMessage(first, "thread-one");
+        UUID secondMessage = createMessage(second, "thread-two");
+        provider.steps(DeliveryResult.sent("thread-one-sent"), DeliveryResult.sent("must-not-be-sent"));
+        assertThat(worker.process(firstMessage)).isEqualTo(MessageDeliveryWorker.AttemptResult.SENT);
+        changeSenderMode(IntegrationProvider.SLACK, "BOT");
+
+        assertThat(worker.process(secondMessage)).isEqualTo(MessageDeliveryWorker.AttemptResult.FAILED);
+
+        assertThat(status(firstMessage)).isEqualTo("SENT");
+        assertThat(status(secondMessage)).isEqualTo("FAILED");
+        assertThat(provider.calls()).isEqualTo(1);
+        assertThat(senderAudits(first)).hasSize(1);
+        assertThat(senderAudits(first).getFirst().get("version")).isEqualTo("1");
+        assertThat(senderAudits(second)).hasSize(1);
+        assertThat(senderAudits(second).getFirst().get("version")).isEqualTo("1");
+    }
+
+    @Test
+    void teamsSupportAccountPostsGraphRepliesUnderEachRootEvenWhenReplyingToAReply() {
+        Fixture first = createGraphFixture();
+        Fixture second = addSecondRoot(first);
+        UUID customerReply = deliverGraphReply(second, SECOND_ROOT, "1700000000003");
+        claimGraphCase(first, "graph-first");
+        claimGraphCase(second, "graph-second");
+        changeSenderMode(IntegrationProvider.TEAMS, "SUPPORT_ACCOUNT");
+        connectTeamsSupportAccount(TEAMS_TENANT);
+
+        UUID toRoot = createMessage(first, "graph-root");
+        UUID toReply = UUID.fromString(send.send(second.caseId(), second.ownerId(), "send-graph-nested",
+                "Support reply graph-nested", null, java.util.List.of(), customerReply, "corr-graph-nested")
+                .body().get("messageId").asText());
+
+        assertThat(worker.process(toRoot)).isEqualTo(MessageDeliveryWorker.AttemptResult.SENT);
+        assertThat(worker.process(toReply)).isEqualTo(MessageDeliveryWorker.AttemptResult.SENT);
+        assertThat(worker.process(toReply)).isEqualTo(MessageDeliveryWorker.AttemptResult.NOT_CLAIMED);
+
+        assertThat(GRAPH.requests()).extracting(GraphRequest::method, GraphRequest::path, GraphRequest::authorization)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("POST", repliesPath(FIRST_ROOT), "Bearer test-only-graph-access"),
+                        org.assertj.core.groups.Tuple.tuple("POST", repliesPath(SECOND_ROOT), "Bearer test-only-graph-access"));
+        assertThat(GRAPH.requests()).extracting(request -> request.body().path("body").path("content").asText())
+                .containsExactly("Support reply graph-root", "Support reply graph-nested");
+        assertThat(externalMessageId(toRoot)).isEqualTo("1700000000101");
+        assertThat(externalMessageId(toReply)).isEqualTo("1700000000102");
+        assertThat(teams.posts()).isEmpty();
+    }
+
+    @Test
+    void teamsSupportAccountGraphResultWithoutMessageIdIsNeitherConfirmedNorRetriedAsBot() {
+        Fixture fixture = createGraphFixture();
+        claimGraphCase(fixture, "graph-unknown");
+        changeSenderMode(IntegrationProvider.TEAMS, "SUPPORT_ACCOUNT");
+        connectTeamsSupportAccount(TEAMS_TENANT);
+        GRAPH.omitMessageId();
+        UUID reply = createMessage(fixture, "graph-unknown");
+
+        assertThat(worker.process(reply)).isEqualTo(MessageDeliveryWorker.AttemptResult.FAILED);
+
+        assertThat(GRAPH.requests()).extracting(GraphRequest::path).containsExactly(repliesPath(FIRST_ROOT));
+        assertThat(status(reply)).isEqualTo("FAILED");
+        assertThat(externalMessageId(reply)).isNull();
+        makeRetryDue(reply);
+        assertThat(deliveries.redispatchDue()).isZero();
+        assertThat(teams.posts()).isEmpty();
+    }
+
+    @Test
+    void teamsSupportAccountFromAnotherTenantSendsNothing() {
+        Fixture fixture = createGraphFixture();
+        claimGraphCase(fixture, "graph-tenant");
+        changeSenderMode(IntegrationProvider.TEAMS, "SUPPORT_ACCOUNT");
+        connectTeamsSupportAccount("33333333-3333-4333-8333-333333333333");
+        UUID reply = createMessage(fixture, "graph-tenant");
+
+        assertThat(worker.process(reply)).isEqualTo(MessageDeliveryWorker.AttemptResult.FAILED);
+
+        assertThat(GRAPH.requests()).isEmpty();
+        assertThat(teams.posts()).isEmpty();
+    }
+
+    @Test
+    void teamsEchoArrivingBeforeTheSendResultWaitsInsteadOfBecomingACustomerMessage() {
+        Fixture fixture = createGraphFixture();
+        claimGraphCase(fixture, "graph-early-echo");
+        changeSenderMode(IntegrationProvider.TEAMS, "SUPPORT_ACCOUNT");
+        connectTeamsSupportAccount(TEAMS_TENANT);
+        UUID reply = createMessage(fixture, "graph-early-echo");
+        jdbc.update("UPDATE messages SET delivery_status = 'SENDING' WHERE id = ?", reply);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> deliverGraphReply(fixture, FIRST_ROOT, "1700000000101"))
+                .isInstanceOf(com.unifiedsupportinbox.messaging.InboundMessageMutationPendingException.class);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM messages WHERE case_id = ? AND external_message_id = ?",
+                Integer.class, fixture.caseId(), "1700000000101")).isZero();
+
+        jdbc.update("UPDATE messages SET delivery_status = 'SENT', external_message_id = ? WHERE id = ?",
+                "1700000000101", reply);
+        assertThat(deliverGraphReply(fixture, FIRST_ROOT, "1700000000101")).isEqualTo(reply);
+    }
+
+    @Test
+    void teamsSupportAccountRenewsAnExpiredAccessTokenBeforeReplying() {
+        Fixture fixture = createGraphFixture();
+        claimGraphCase(fixture, "graph-refresh");
+        changeSenderMode(IntegrationProvider.TEAMS, "SUPPORT_ACCOUNT");
+        connectTeamsSupportAccount(TEAMS_TENANT, Instant.now().minusSeconds(60));
+        UUID reply = createMessage(fixture, "graph-refresh");
+
+        assertThat(worker.process(reply)).isEqualTo(MessageDeliveryWorker.AttemptResult.SENT);
+
+        assertThat(GRAPH.requests()).extracting(GraphRequest::authorization)
+                .containsExactly("Bearer synthetic-refreshed-access");
+    }
+
+    /** Teams standard channel Case whose team, channel and root message carry Graph-shaped identifiers. */
+    private Fixture createGraphFixture() {
+        Fixture fixture = createFixture("ENABLED", IntegrationProvider.TEAMS);
+        jdbc.update("""
+                UPDATE channels SET external_channel_id = ?,
+                    metadata_json = metadata_json || jsonb_build_object('teamsTeamId', ?::text)
+                WHERE integration_id = ?
+                """, GRAPH_CHANNEL, GRAPH_TEAM, fixture.integrationId());
+        jdbc.update("UPDATE cases SET external_conversation_id = ?, external_thread_key = ? WHERE id = ?",
+                GRAPH_CHANNEL, FIRST_ROOT, fixture.caseId());
+        jdbc.update("UPDATE teams_conversation_routes SET external_channel_id = ?, thread_key = ? WHERE integration_id = ?",
+                GRAPH_CHANNEL, FIRST_ROOT, fixture.integrationId());
+        return fixture;
+    }
+
+    private Fixture addSecondRoot(Fixture first) {
+        jdbc.update("""
+                INSERT INTO teams_conversation_routes (integration_id, external_channel_id, thread_key,
+                    connector_conversation_id, service_url, bot_id, context_type)
+                SELECT integration_id, external_channel_id, ?, connector_conversation_id, service_url, bot_id, context_type
+                FROM teams_conversation_routes WHERE integration_id = ?
+                """, SECOND_ROOT, first.integrationId());
+        UUID caseId = jdbc.queryForObject("""
+                INSERT INTO cases (customer_id, integration_id, channel_id, provider,
+                    external_conversation_id, external_thread_key, status)
+                SELECT customer_id, integration_id, channel_id, provider, external_conversation_id, ?, 'NEW'
+                FROM cases WHERE id = ?
+                RETURNING id
+                """, UUID.class, SECOND_ROOT, first.caseId());
+        return new Fixture(first.ownerId(), first.integrationId(), caseId);
+    }
+
+    private UUID deliverGraphReply(Fixture fixture, String root, String externalMessageId) {
+        UUID channel = jdbc.queryForObject("SELECT channel_id FROM cases WHERE id = ?", UUID.class, fixture.caseId());
+        var event = inboundEvents.persistAuthenticated("TEAMS", fixture.integrationId(), "event-" + externalMessageId,
+                "{}", "graph-reply");
+        return inboundMessages.handle(new InboundMessageCommandHandler.Command(
+                event.id(), fixture.integrationId(), channel, IntegrationProvider.TEAMS, "event-" + externalMessageId,
+                GRAPH_CHANNEL, externalMessageId, root, "customer", "Customer reply",
+                InboundMessageCommandHandler.Mutation.CREATE, Instant.now(), "graph-reply")).messageId();
+    }
+
+    private void claimGraphCase(Fixture fixture, String key) {
+        assertThat(claims.claim(fixture.caseId(), fixture.ownerId(), "claim-" + key, key).status()).isEqualTo(200);
+    }
+
+    /** Same credential document that TeamsSupportAccountOAuth stores after a successful connection. */
+    private void connectTeamsSupportAccount(String tenant) {
+        connectTeamsSupportAccount(tenant, Instant.now().plusSeconds(3600));
+    }
+
+    private void connectTeamsSupportAccount(String tenant, Instant expiresAt) {
+        when(secrets.resolve("teams/default", "teams-client-secret"))
+                .thenAnswer(ignored -> Optional.of("synthetic-test-credential".getBytes(StandardCharsets.UTF_8)));
+        String credential = """
+                {"accessToken":"test-only-graph-access","refreshToken":"test-only-graph-refresh","expiresAt":%d,
+                 "identity":"44444444-4444-4444-8444-444444444444","workspace":"%s","scope":"ChannelMessage.Send"}
+                """.formatted(expiresAt.getEpochSecond(), tenant);
+        when(secrets.resolve(org.mockito.ArgumentMatchers.startsWith("installed/support-account/"), org.mockito.ArgumentMatchers.eq("support-account")))
+                .thenAnswer(ignored -> Optional.of(credential.getBytes(StandardCharsets.UTF_8)));
+        when(secrets.resolve("synthetic-teams", "teams-client-secret"))
+                .thenAnswer(ignored -> Optional.of("synthetic-test-credential".getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private static String repliesPath(String root) {
+        return "/v1.0/teams/" + GRAPH_TEAM + "/channels/" + GRAPH_CHANNEL + "/messages/" + root + "/replies";
+    }
+
+    private String externalMessageId(UUID messageId) {
+        return jdbc.queryForObject("SELECT external_message_id FROM messages WHERE id = ?", String.class, messageId);
+    }
+
+    private record GraphRequest(String method, String path, String authorization, tools.jackson.databind.JsonNode body) {
+    }
+
+    /** Loopback-only Microsoft Graph stand-in on a dynamic port. */
+    private static final class GraphStub {
+        private final java.util.List<GraphRequest> requests = new java.util.concurrent.CopyOnWriteArrayList<>();
+        private final com.sun.net.httpserver.HttpServer server;
+        private volatile boolean messageIdOmitted;
+
+        GraphStub() {
+            try {
+                server = com.sun.net.httpserver.HttpServer.create(
+                        new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
+            } catch (java.io.IOException failure) {
+                throw new java.io.UncheckedIOException(failure);
+            }
+            server.createContext("/", this::handle);
+            server.start();
+        }
+
+        private void handle(com.sun.net.httpserver.HttpExchange exchange) throws java.io.IOException {
+            try {
+                if (exchange.getRequestURI().getPath().endsWith("/token")) {
+                    byte[] token = "{\"access_token\":\"synthetic-refreshed-access\",\"refresh_token\":\"synthetic-next-refresh\",\"expires_in\":3600}"
+                            .getBytes(StandardCharsets.UTF_8);
+                    exchange.sendResponseHeaders(200, token.length);
+                    exchange.getResponseBody().write(token);
+                    return;
+                }
+                requests.add(new GraphRequest(exchange.getRequestMethod(), exchange.getRequestURI().getPath(),
+                        exchange.getRequestHeaders().getFirst("Authorization"),
+                        new tools.jackson.databind.ObjectMapper().readTree(exchange.getRequestBody().readAllBytes())));
+                String response = messageIdOmitted ? "{}" : "{\"id\":\"" + (1700000000100L + requests.size()) + "\"}";
+                byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(201, bytes.length);
+                exchange.getResponseBody().write(bytes);
+            } finally {
+                exchange.close();
+            }
+        }
+
+        String baseUrl() {
+            String host = server.getAddress().getAddress() instanceof java.net.Inet6Address ? "[::1]" : "127.0.0.1";
+            return "http://" + host + ":" + server.getAddress().getPort() + "/v1.0/";
+        }
+
+        java.util.List<GraphRequest> requests() {
+            return java.util.List.copyOf(requests);
+        }
+
+        void omitMessageId() {
+            messageIdOmitted = true;
+        }
+
+        void reset() {
+            requests.clear();
+            messageIdOmitted = false;
+        }
+
+        void stop() {
+            server.stop(0);
+        }
+    }
+
+    private java.util.List<java.util.Map<String, Object>> senderAudits(Fixture fixture) {
+        return jdbc.queryForList("""
+                SELECT metadata_json->>'senderMode' AS mode,
+                       metadata_json->>'senderVersion' AS version,
+                       metadata_json->>'senderIdentityRef' AS identity,
+                       metadata_json::text AS raw
+                FROM audit_events
+                WHERE case_id = ? AND actor_user_id = ? AND metadata_json->>'senderMode' IS NOT NULL
+                ORDER BY occurred_at, id
+                """, fixture.caseId(), fixture.ownerId());
+    }
+
+    private void changeSenderMode(IntegrationProvider provider, String mode) {
+        assertThat(jdbc.update("""
+                UPDATE integration_senders
+                SET mode = ?, version = version + 1, updated_at = now()
+                WHERE integration_id IN (SELECT id FROM integrations WHERE provider = ?)
+                """, mode, provider.name())).isPositive();
     }
 
     private record Fixture(UUID ownerId, UUID integrationId, UUID caseId) {

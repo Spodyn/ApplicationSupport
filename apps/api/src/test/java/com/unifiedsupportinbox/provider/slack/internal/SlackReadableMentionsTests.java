@@ -37,23 +37,23 @@ class SlackReadableMentionsTests {
 
     @Test
     void slackMarkupBecomesReadableText() {
-        assertThat(SlackText.readable(
+        assertThat(SlackText.mrkdwn(
                 "<@U1> see <#C9|support-test> <!here> <https://example.test/a?b=1|docs> <https://example.test> "
                         + "<mailto:a@example.test|a@example.test> <@U2|legacy> <!subteam^S1|@team> &lt;tag&gt; &amp;",
-                id -> id.equals("U1") ? Optional.of("Jan Kowalski") : Optional.empty()))
-                .isEqualTo("@Jan Kowalski see #support-test @here [docs](https://example.test/a?b=1) "
-                        + "[https://example.test](https://example.test) a@example.test @legacy @team <tag> &");
-        // Links the UI Markdown parser cannot represent keep a readable plain-text fallback.
-        assertThat(SlackText.readable("<https://example.test/wiki/A_(b)|wiki> <https://example.test/x|a]b>",
-                id -> Optional.empty()))
-                .isEqualTo("wiki (https://example.test/wiki/A_(b)) a]b (https://example.test/x)");
-        assertThat(SlackText.readable("<@U0C7NPD2HS4> hi", id -> Optional.empty())).isEqualTo("@U0C7NPD2HS4 hi");
+                id -> id.equals("U1") ? Optional.of("Jan Kowalski") : Optional.empty()).body().text())
+                .isEqualTo("[@Jan Kowalski](mention:U1) see [#support-test](mention:%23C9) [@here](mention:%21here) "
+                        + "[docs](https://example.test/a?b=1) https://example.test "
+                        + "[a@example.test](mailto:a@example.test) [@legacy](mention:U2) [@team](mention:%21subteam%5ES1) <tag> &");
+        assertThat(SlackText.mrkdwn("<https://example.test/wiki/A_(b)|wiki> <https://example.test/x|a]b>",
+                id -> Optional.empty()).body().text())
+                .isEqualTo("[wiki](https://example.test/wiki/A_%28b%29) [a\\]b](https://example.test/x)");
+        assertThat(SlackText.mrkdwn("<@U0C7NPD2HS4> hi", id -> Optional.empty()).text()).isEqualTo("@U0C7NPD2HS4 hi");
     }
 
     @Test
     void mentionsAndMissingAuthorProfilesUseDirectoryNamesResolvedBeforeTheTransaction() throws Exception {
         stubToken();
-        when(lookup.displayName(any(), eq("UAUTHOR1"))).thenReturn(Optional.of("Hubert Spodynek"));
+        when(lookup.displayName(any(), eq("UAUTHOR1"))).thenReturn(Optional.of("Jan Kowalski"));
         when(lookup.displayName(any(), eq("UMENTION1"))).thenReturn(Optional.of("Damian Gorsky"));
         SlackInboundEvent inbound = inbound("""
                 {"type":"event_callback","event_id":"Ev-mention",
@@ -65,8 +65,8 @@ class SlackReadableMentionsTests {
         directory.prefetch(integrationId, inbound.event());
         var command = ((SlackNormalizer.Accepted) new SlackNormalizer(directory).normalize(inbound, UUID.randomUUID())).command();
 
-        assertThat(command.body()).isEqualTo("@Damian Gorsky please look");
-        assertThat(command.authorName()).isEqualTo("Hubert Spodynek");
+        assertThat(command.body()).isEqualTo("[@Damian Gorsky](mention:UMENTION1) please look");
+        assertThat(command.authorName()).isEqualTo("Jan Kowalski");
         verify(lookup, times(1)).displayName(any(), eq("UAUTHOR1"));
         verify(lookup, times(1)).displayName(any(), eq("UMENTION1"));
     }

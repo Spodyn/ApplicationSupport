@@ -92,7 +92,7 @@ class CredentialRehashIntegrationTests {
         assertThat(encoder.matches(raw, oldHash)).isTrue();
         assertThat(encoder.upgradeEncoding(oldHash)).isTrue();
 
-        authenticationService.authenticate("rehash@example.com", raw);
+        authenticationService.authenticate("rehash@example.com", raw, null);
 
         UserAccount refreshed = users.findById(user.id()).orElseThrow();
         String newHash = refreshed.passwordHash();
@@ -122,7 +122,7 @@ class CredentialRehashIntegrationTests {
 
         assertThatThrownBy(() -> authenticationService.authenticate(
                 "inactive-rehash@example.com",
-                raw))
+                raw, null))
                 .isInstanceOf(ApiProblemException.class);
 
         UserAccount refreshed = users.findById(user.id()).orElseThrow();

@@ -33,7 +33,12 @@ class ChannelRepository {
                    c.ignored,
                    c.grouping_strategy,
                    c.active,
-                   c.last_message_at,
+                   GREATEST(c.last_message_at, (
+                       SELECT max(latest.at) FROM cases k CROSS JOIN LATERAL (
+                           SELECT COALESCE(m.provider_created_at, m.created_at) AS at FROM messages m
+                           WHERE m.case_id = k.id AND m.kind IN ('CUSTOMER', 'SUPPORT')
+                           ORDER BY m.created_at DESC, m.id DESC LIMIT 1) latest
+                       WHERE k.channel_id = c.id)) AS last_message_at,
                    c.metadata_json::text AS metadata_json,
                    CASE WHEN i.provider = 'TELEGRAM' THEN c.metadata_json ->> 'telegramChatType' END AS telegram_chat_type
             FROM channels c
@@ -93,6 +98,12 @@ class ChannelRepository {
                 """, Map.of("integration", integrationId, "channels", channelIds), ROW_MAPPER);
     }
 
+    /** The trigger stamps "now" when monitoring starts; the second update moves it back to the first message. */
+    void startMonitoring(UUID channelId, java.time.Instant since) {
+        jdbc.update("UPDATE channels SET ignored = FALSE WHERE id = ?", channelId);
+        jdbc.update("UPDATE channels SET monitoring_since = ? WHERE id = ?", OffsetDateTime.ofInstant(since, ZoneOffset.UTC), channelId);
+    }
+
     int setIgnored(List<UUID> channelIds, boolean ignored) {
         return new NamedParameterJdbcTemplate(jdbc).update("""
                 UPDATE channels SET ignored = :ignored
@@ -123,7 +134,7 @@ class ChannelRepository {
                     last_message_at,
                     metadata_json
                 )
-                VALUES (?, ?, ?, ?, ? IN ('TELEGRAM_TOPIC', 'TELEGRAM_CHAT_ACTIVE_CASE', 'DISCORD_ROOT_THREAD'), ?, ?, ?, CAST(? AS jsonb))
+                VALUES (?, ?, ?, ?, ? IN ('TELEGRAM_TOPIC', 'TELEGRAM_CHAT_ACTIVE_CASE', 'DISCORD_ROOT_THREAD', 'TEAMS_PERSONAL_CHAT'), ?, ?, ?, CAST(? AS jsonb))
                 ON CONFLICT (integration_id, external_channel_id)
                 DO UPDATE SET
                     name = EXCLUDED.name,
@@ -248,7 +259,7 @@ class ChannelRepository {
 
     void markAllInactive(UUID integrationId) {
         Objects.requireNonNull(integrationId, "integrationId");
-        jdbc.update("UPDATE channels SET active = FALSE WHERE integration_id = ?", integrationId);
+        jdbc.update("UPDATE channels SET active = FALSE WHERE integration_id = ? AND active", integrationId);
     }
 
     private static ChannelRecord map(ResultSet resultSet, int rowNumber) throws SQLException {

@@ -59,6 +59,12 @@ export function analyticsExportSheets(data: AnalyticsResult, t: Translate, custo
         item.notApplicable, item.spam, item.slaPercentage, item.averageResponseMinutes, item.averageResolutionMinutes]),
     },
     {
+      name: t("Tagi"),
+      header: [t("Tag"), t("Rozwiązane"), t("Udział"), t("Poprzedni okres"), t("SLA – pierwsza odpowiedź"), t("Śr. rozwiązanie")],
+      rows: data.tagPerformance.map((item) => [item.tag ?? t("Bez tagu"), item.resolved, item.share, item.previousResolved ?? null,
+        item.slaPercentage, item.averageResolutionMinutes]),
+    },
+    {
       name: t("Użytkownicy"),
       header: [t("Użytkownik"), t("Aktualnie przypisane"), t("Przejęte"), t("Rozwiązane"), t("Nie dotyczy"), "Spam", t("Śr. przejęcie"), t("Mediana odpowiedzi"), t("P90 odpowiedzi"), t("Śr. rozwiązanie"), t("SLA – pierwsza odpowiedź")],
       rows: data.userPerformance.map((item) => [item.userName, item.currentlyAssigned, item.claimed, item.resolved, item.notApplicable,

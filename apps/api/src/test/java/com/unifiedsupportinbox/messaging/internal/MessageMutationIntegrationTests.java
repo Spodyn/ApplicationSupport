@@ -69,6 +69,15 @@ class MessageMutationIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT metadata_json::text FROM audit_events WHERE entity_id=? AND action='SUPPORT_MESSAGE_EDITED'",String.class,f.message)).doesNotContain("before","after");
     }
 
+    @Test void mutationsCarryTheSenderThatWroteTheMessage() {
+        Fixture f=fixture(IntegrationProvider.SLACK);
+        worker.process(id(mutations.request(f.message,f.actor,"bot-sender","EDIT","after",0,"test")));
+        assertThat(provider.sender).isEqualTo(MessageDeliveryProvider.Sender.BOT);
+        jdbc.update("UPDATE messages SET sender_mode='SUPPORT_ACCOUNT' WHERE id=?",f.message);
+        worker.process(id(mutations.request(f.message,f.actor,"account-sender","EDIT","newer",1,"test")));
+        assertThat(provider.sender).isEqualTo(MessageDeliveryProvider.Sender.SUPPORT_ACCOUNT);
+    }
+
     @Test void transientRetryHonorsDueTimeAndKeepsOneLogicalOperation() {
         Fixture f=fixture(IntegrationProvider.SLACK);
         provider.result=MutationResult.retry("SLACK_RATE_LIMITED",Duration.ofMinutes(2));
@@ -121,7 +130,7 @@ class MessageMutationIntegrationTests {
         UUID next=id(mutations.request(f.message,f.actor,"next","EDIT","newer",1,"test"));worker.process(next);
         mutations.observe(type,f.integration,"channel",conversation(type),reference(type),"BOT_TEST","after",false,originalEditTime);
         assertThat(body(f)).isEqualTo("newer");
-        mutations.observe(type,f.integration,"channel",conversation(type),reference(type),"MODERATOR",null,true,clock.instant().plusSeconds(2));
+        mutations.observe(type,f.integration,"channel",conversation(type),reference(type),"MODERATOR",(String)null,true,clock.instant().plusSeconds(2));
         assertThat(deleted(f)).isNotNull();
         mutations.observe(type,f.integration,"channel",conversation(type),reference(type),"BOT_TEST","bad resurrection",false,clock.instant().plusSeconds(3));
         assertThat(body(f)).isEqualTo("newer");assertThat(provider.calls.get()).isEqualTo(2);
@@ -180,7 +189,7 @@ class MessageMutationIntegrationTests {
     @Test void deletionCallbackWinsAgainstAnInFlightEdit() {
         Fixture f=fixture(IntegrationProvider.SLACK);
         UUID op=id(mutations.request(f.message,f.actor,"race-delete","EDIT","after",0,"test"));
-        provider.before=()->mutations.observe(IntegrationProvider.SLACK,f.integration,"channel","channel",reference(IntegrationProvider.SLACK),"BOT_TEST",null,true,clock.instant());
+        provider.before=()->mutations.observe(IntegrationProvider.SLACK,f.integration,"channel","channel",reference(IntegrationProvider.SLACK),"BOT_TEST",(String)null,true,clock.instant());
         worker.process(op);assertThat(deleted(f)).isNotNull();assertThat(body(f)).isEqualTo("before");assertThat(state(op)).isEqualTo("FAILED");
     }
 
@@ -198,6 +207,21 @@ class MessageMutationIntegrationTests {
         Fixture telegram=fixture(IntegrationProvider.TELEGRAM);
         assertThat(mutations.views(List.of(telegram.message),telegram.actor).get(telegram.message).canEdit()).isFalse();
         assertThatThrownBy(()->mutations.request(telegram.message,telegram.actor,"unsupported","EDIT","after",0,"test")).isInstanceOf(ApiProblemException.class);
+    }
+
+    @Test void aSharedTeamsAccountReplyIsDeletedByItsGraphIdAndItsLateCallbackIsRecognised() {
+        Fixture f=fixture(IntegrationProvider.TEAMS);
+        jdbc.update("DELETE FROM message_mutation_targets WHERE message_id=?",f.message);
+        jdbc.update("UPDATE messages SET sender_mode='SUPPORT_ACCOUNT',external_message_id='1700000000101' WHERE id=?",f.message);
+        assertThat(mutations.observe(IntegrationProvider.TEAMS,f.integration,"channel","channel;messageid=1700000000001","1700000000101","human","changed",false,clock.instant())).isFalse();
+        provider.result=MutationResult.uncertain("TEAMS_MUTATION_UNCONFIRMED");
+        UUID op=id(mutations.request(f.message,f.actor,"graph-delete","DELETE",null,0,"test"));worker.process(op);
+        assertThat(provider.sender).isEqualTo(MessageDeliveryProvider.Sender.SUPPORT_ACCOUNT);
+        assertThat(provider.capabilitySender).isEqualTo(MessageDeliveryProvider.Sender.SUPPORT_ACCOUNT);
+        assertThat(state(op)).isEqualTo("UNCERTAIN");assertThat(deleted(f)).isNull();
+        assertThat(mutations.observe(IntegrationProvider.TEAMS,f.integration,"other","other;messageid=1","1700000000101","human",(String)null,true,clock.instant())).isFalse();
+        assertThat(mutations.observe(IntegrationProvider.TEAMS,f.integration,"channel","channel;messageid=1700000000001","1700000000101","human",(String)null,true,clock.instant())).isTrue();
+        assertThat(state(op)).isEqualTo("CONFIRMED");assertThat(deleted(f)).isNotNull();
     }
 
     @Test void deliveryAndMissingTeamsIdentitiesAreNotMutationTargets() {
@@ -262,6 +286,34 @@ class MessageMutationIntegrationTests {
         assertThat(state(op)).isEqualTo("FAILED");assertThat(provider.calls.get()).isZero();assertThat(deleted(enabled)).isNull();
     }
 
+    @Test void formattedMessagesAreMatchedByTheirWordsAndOfferPeopleToMention() {
+        Fixture f=fixture(IntegrationProvider.SLACK);
+        String quoted="> **Ada**\n> the invoice?\npay**ment** for [@Jan \\[ext\\]](mention:U7) and [docs](https://example.test/a_b) snake_case _soon_\n```\nx = 1\n```";
+        jdbc.update("INSERT INTO messages(case_id,external_message_id,external_thread_key,kind,author_external_id,author_name,body,body_format,inbound,provider_created_at,correlation_id) VALUES (?,'in-1','root','CUSTOMER','U1','Ada',?,'MARKDOWN',true,now(),'t')",f.caseId,quoted);
+        assertThat(jdbc.queryForObject("SELECT words FROM messages WHERE external_message_id='in-1'",String.class))
+                .isEqualTo("Ada\nthe invoice?\npayment for @Jan [ext] and docs snake_case soon\nx = 1");
+        assertThat(jdbc.queryForObject("SELECT message_preview(body,body_format) FROM messages WHERE external_message_id='in-1'",String.class))
+                .isEqualTo("payment for @Jan [ext] and docs snake_case soon\nx = 1");
+        assertThat(jdbc.queryForObject("SELECT message_preview('**a** [b','PLAIN_TEXT')",String.class)).isEqualTo("**a** [b");
+        assertThat(context.getBean(CaseMentionService.class).targets(f.caseId)).extracting(MentionDirectory.Target::id,MentionDirectory.Target::name)
+                .containsExactly(tuple("U1","Ada"),tuple("U7","Jan [ext]"),tuple("!here","here"),tuple("!channel","channel"));
+    }
+
+    @Test void aTeamsPersonIsOfferedOnceUnderTheDirectoryIdBothSendersCanMention() {
+        Fixture f=fixture(IntegrationProvider.TEAMS);
+        jdbc.update("INSERT INTO teams_user_ids(integration_id,user_id,aad_object_id) VALUES (?,'29:ada','a3a1a980-0000-4000-8000-000000000001')",f.integration);
+        jdbc.update("INSERT INTO messages(case_id,external_message_id,external_thread_key,kind,author_external_id,author_name,body,body_format,inbound,provider_created_at,correlation_id) VALUES (?,'in-t','root','CUSTOMER','29:ada','Ada','for [@Ada](mention:29%3Aada)','MARKDOWN',true,now(),'t')",f.caseId);
+        assertThat(context.getBean(CaseMentionService.class).targets(f.caseId)).extracting(MentionDirectory.Target::id,MentionDirectory.Target::name)
+                .containsExactly(tuple("a3a1a980-0000-4000-8000-000000000001","Ada"));
+    }
+
+    @Test void anEditMayAddFormattingToAPlainMessage() {
+        Fixture f=fixture(IntegrationProvider.SLACK);
+        UUID edit=id(mutations.request(f.message,f.actor,"formatted","EDIT","now **bold**",MessageBodyFormat.MARKDOWN,0,"test"));worker.process(edit);
+        assertThat(body(f)).isEqualTo("now **bold**");
+        assertThat(jdbc.queryForObject("SELECT body_format FROM messages WHERE id=?",String.class,f.message)).isEqualTo("MARKDOWN");
+    }
+
     private static Fixture fixture(IntegrationProvider type) {
         UUID actor=user("author");String namespace=UUID.randomUUID().toString();
         UUID customer=jdbc.queryForObject("INSERT INTO customers(name) VALUES (?) RETURNING id",UUID.class,namespace);
@@ -303,12 +355,13 @@ class MessageMutationIntegrationTests {
         @Bean MutableClock mutationClock(){return new MutableClock();}
     }
     static class FakeProvider implements MessageDeliveryProvider {
-        MutationResult result=MutationResult.confirmed();AtomicInteger calls=new AtomicInteger();boolean transactionSeen;Runnable before=()->{};
+        MutationResult result=MutationResult.confirmed();AtomicInteger calls=new AtomicInteger();boolean transactionSeen;Sender sender,capabilitySender;Runnable before=()->{};
         void reset(){result=MutationResult.confirmed();calls.set(0);transactionSeen=false;before=()->{};}
         public boolean supports(IntegrationProvider type){return type!=IntegrationProvider.TELEGRAM;}
         public DeliveryResult deliver(DeliveryCommand command){throw new AssertionError("Mutation must never send a new message");}
         public MutationCapability mutationCapability(MutationTarget target,boolean attachments,boolean text){boolean edit=text||(attachments&&"provider-id".equals(target.providerMessageRef())&&!"[]".equals(target.attachmentPayload()));return new MutationCapability(edit,!attachments,edit?null:"NO_TEXT_RESOURCE",attachments?"MULTIPLE_PROVIDER_RESOURCES":null);}
-        public MutationResult mutate(MutationCommand command){calls.incrementAndGet();transactionSeen|=TransactionSynchronizationManager.isActualTransactionActive();before.run();return result;}
+        public MutationCapability mutationCapability(MutationTarget target,boolean attachments,boolean text,Sender author,UUID integrationId){capabilitySender=author;return mutationCapability(target,attachments,text);}
+        public MutationResult mutate(MutationCommand command){sender=command.sender();calls.incrementAndGet();transactionSeen|=TransactionSynchronizationManager.isActualTransactionActive();before.run();return result;}
     }
     static class MutableClock extends Clock {
         Instant time=Instant.parse("2026-12-07T10:00:00Z");void advance(Duration duration){time=time.plus(duration);}
