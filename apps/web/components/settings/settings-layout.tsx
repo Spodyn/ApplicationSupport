@@ -1,12 +1,13 @@
 "use client"
 
 import { createContext, useContext, useState, type ReactNode } from "react"
-import { Inbox, MessageSquareText, PanelLeft, Palette, ShieldCheck, type LucideIcon } from "lucide-react"
+import { Inbox, MessageSquareText, PanelLeft, Palette, ShieldCheck, UserRound, type LucideIcon } from "lucide-react"
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs"
 import { useShell } from "@/components/layout/shell-context"
 import { Button } from "@/components/ui/button"
 import { useT } from "@/lib/i18n/provider"
 import { TwoFactorPanel } from "./two-factor-panel"
+import { ProfilePanel } from "./profile-panel"
 import { PersonalizationPanel } from "./personalization-panel"
 import { InboxPreferencesPanel } from "./inbox-preferences-panel"
 import { SavedRepliesPanel } from "./saved-replies-panel"
@@ -37,6 +38,7 @@ function personalGroup(): SettingsGroup {
   return {
     label: "Osobiste",
     entries: [
+      { value: "profile", label: "Mój profil", icon: UserRound, content: <ProfilePanel /> },
       { value: "personalization", label: "Personalizacja", icon: Palette, content: <PersonalizationPanel /> },
       { value: "security", label: "Bezpieczeństwo konta", icon: ShieldCheck, content: <TwoFactorPanel /> },
       { value: "inbox", label: "Preferencje skrzynki", icon: Inbox, content: <InboxPreferencesPanel /> },

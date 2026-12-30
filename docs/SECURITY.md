@@ -38,7 +38,7 @@ Production security headers include restrictive CSP, `frame-ancestors 'none'` (t
 - Login abuse baseline: 10 attempts/account/15m + 50/IP/15m, progressive backoff, no permanent account lockout.
 - Password-reset abuse: max 5 requests/e-mail/hour + 20/IP/hour, neutral external response.
 
-Invitation/reset tokens use at least 256-bit CSPRNG entropy, store only a hash, are one-time-use, and expire after 24h/30m respectively.
+Invitation/reset tokens use at least 256-bit CSPRNG entropy, store only a hash, are one-time-use, and expire after 24h/5m respectively. An account with two-factor sign-in also needs a current authenticator code to complete a reset (DEC-PASSWORD-RESET-001).
 
 ## 4. Authorization
 
@@ -231,3 +231,7 @@ The trusted-main workflow only qualifies (read-only token). Complete protected m
 - App-level values (client secret, signing secret) stay in the server secret directory under the provider's default reference; an `installed/` reference falls back to that reference only for keys the install flow did not issue.
 - A rotated instance key makes stored install tokens unreadable; the integration then reports `Wymaga uwagi` and the administrator repeats "Add to Slack".
 - E-mail provider detection looks up only the public MX records of a syntactically valid domain, stores nothing and never contacts the mailbox.
+
+## Profile pictures
+
+Uploads are PNG or JPEG up to 2 MB and 4096 pixels a side. The dimensions are checked in the header before decoding, and the server stores only its own 256 x 256 JPEG, so metadata and foreign bytes are dropped. Pictures need a session (`GET /api/v1/users/{userId}/picture`) and are cached privately (DEC-USER-PROFILE-001).

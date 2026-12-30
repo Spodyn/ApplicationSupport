@@ -25,7 +25,7 @@ final class FakeTextProvider implements AiTextProvider {
         return switch (request.task()) {
             case SUMMARY -> "• (atrapa) Rozmowa ma " + request.input().lines().filter(line -> line.contains(": ")).count()
                     + " wiadomości.\n• Ostatnia: " + lastLine(request.input());
-            case REPLY_SUGGESTION -> "Dzień dobry, dziękujemy za wiadomość — sprawdzamy to i wrócimy z odpowiedzią. (atrapa)";
+            case REPLY_SUGGESTION -> "Dzień dobry, dziękujemy za wiadomość, sprawdzamy to i wrócimy z odpowiedzią. (atrapa)";
             case CLASSIFICATION -> classification(request.input(), request.topics());
             case TAGGING -> "{\"tag\":\"" + topic(request.input(), request.topics()) + "\"}";
         };

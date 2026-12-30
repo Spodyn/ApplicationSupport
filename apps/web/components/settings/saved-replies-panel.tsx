@@ -34,7 +34,7 @@ const previewContext = {
   agent: "Marek",
   kanał: "Slack",
   numer_sprawy: "USI-1042",
-  godziny_pracy: "pon.–pt. 08:00–16:00",
+  godziny_pracy: "pon.-pt. 08:00-16:00",
 }
 
 /** DEC-SAVED-REPLIES-001: personal templates for everyone, team templates edited by administrators. */
@@ -98,7 +98,7 @@ export function SavedRepliesPanel() {
                       <p className="mt-0.5 line-clamp-2 whitespace-pre-line text-[12.5px] text-muted-foreground">{reply.body}</p>
                       <p className="mt-1 text-[11.5px] text-muted-foreground" data-saved-reply-usage>
                         {reply.usageCount === 0 ? t("Jeszcze nie użyty")
-                          : t("Użyty {{count}} razy · ostatnio {{date}}", { count: reply.usageCount, date: reply.lastUsedAt ? formatDateTime(reply.lastUsedAt) : "—" })}
+                          : t("Użyty {{count}} razy · ostatnio {{date}}", { count: reply.usageCount, date: reply.lastUsedAt ? formatDateTime(reply.lastUsedAt) : "-" })}
                       </p>
                     </div>
                     <div className="flex shrink-0 gap-1">
@@ -205,7 +205,7 @@ function SavedReplyDialog({ draft, admin, categories, onClose }: { draft: Draft;
                 {(Object.keys(channelLabels) as Channel[]).map((channel) => <option key={channel} value={channel}>{channelLabels[channel]}</option>)}
               </select>
             </div>
-            <div data-saved-reply-dialog-preview className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-[var(--usi-r)] border border-border bg-[var(--usi-inp)] p-2.5 text-[13px] text-ink2">{preview ? acceptsFormatting(previewPlatform) ? <div className="usi-body !mt-0"><RichMessage content={preview} /></div> : preview : "—"}</div>
+            <div data-saved-reply-dialog-preview className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-[var(--usi-r)] border border-border bg-[var(--usi-inp)] p-2.5 text-[13px] text-ink2">{preview ? acceptsFormatting(previewPlatform) ? <div className="usi-body !mt-0"><RichMessage content={preview} /></div> : preview : "-"}</div>
           </div>
           {save.isError && <p role="alert" className="text-[13px] text-destructive">{userError(save.error)}</p>}
           <DialogFooter>

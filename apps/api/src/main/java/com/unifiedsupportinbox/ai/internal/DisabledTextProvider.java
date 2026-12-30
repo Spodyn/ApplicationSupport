@@ -10,7 +10,7 @@ final class DisabledTextProvider implements AiTextProvider {
 
     @Override
     public String displayName() {
-        return "—";
+        return "-";
     }
 
     @Override

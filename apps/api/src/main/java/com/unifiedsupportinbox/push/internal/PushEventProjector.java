@@ -86,7 +86,7 @@ class PushEventProjector {
         int created = 0;
         for (UUID user : recipients("customer_reply", owned ? info.ownerId() : null)) {
             created += enqueue("reply:" + messageId + (owned ? "" : ":" + user), user, "CUSTOMER_REPLY", info,
-                    pl ? "Nowa odpowiedź klienta — " + info.reference() : "New customer reply — " + info.reference(),
+                    pl ? "Nowa odpowiedź klienta: " + info.reference() : "New customer reply: " + info.reference(),
                     info.who() + " · " + info.provider());
         }
         return created;
@@ -115,7 +115,7 @@ class PushEventProjector {
             List<UUID> people = info.ownerId() != null && eligibleOwner(info.ownerId()) ? owner : recipients("sla_warning", null);
             for (UUID user : people) {
                 created += enqueue("sla:" + warning[0] + ":" + user, user, "SLA_WARNING", info,
-                        (pl ? "SLA za " + minutes + " min — " : "SLA due in " + minutes + " min — ") + info.reference(),
+                        (pl ? "SLA za " + minutes + " min: " : "SLA due in " + minutes + " min: ") + info.reference(),
                         info.who() + " · " + info.provider());
             }
         }

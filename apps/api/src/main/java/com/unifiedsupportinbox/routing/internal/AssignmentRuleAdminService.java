@@ -106,7 +106,7 @@ class AssignmentRuleAdminService {
     private AssignmentRuleRepository.Input validate(RuleInput input) {
         if (input == null) throw ApiProblemException.validationFailed("A routing rule is required.");
         String name = input.name() == null ? "" : input.name().strip();
-        if (name.isEmpty() || name.length() > 120) throw ApiProblemException.validationFailed("name must be 1–120 characters.");
+        if (name.isEmpty() || name.length() > 120) throw ApiProblemException.validationFailed("name must be 1-120 characters.");
         if (input.targetType() == null) throw ApiProblemException.validationFailed("targetType is required.");
         List<UUID> targets = distinct(input.targetUserIds());
         if (targets.isEmpty()) throw ApiProblemException.validationFailed("At least one person is required.");

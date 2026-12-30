@@ -22,7 +22,7 @@ The system must always retain at least one active ADMIN with `manage_users`. Sel
 
 Users authenticate with normalized lower-case e-mail and password. Sessions are server-side and use the secure HttpOnly `USI_SESSION` cookie with 12-hour idle timeout and CSRF protection. There is no remember-me in v1.
 
-Invitations are one-time hashed high-entropy tokens valid for 24 hours. Password reset uses separate one-time hashed tokens valid for 30 minutes; successful reset invalidates all existing sessions.
+Invitations are one-time hashed high-entropy tokens valid for 24 hours. Password reset uses separate one-time hashed tokens valid for 5 minutes (an account with two-factor sign-in also gives its code); successful reset invalidates all existing sessions.
 
 Hard-delete of a user is allowed only when no historical data refers to the account. Otherwise normal administration uses Deactivate; privacy/legal erasure is a controlled retention/compliance process.
 

@@ -347,7 +347,7 @@ function CaseWorkspace({
               <PanelLeft />
             </Button>
             <h1 className="usi-h1">{t("Sprawy")}</h1>
-            <span aria-label={t("Liczba spraw")} className="h-[21px] rounded-[11px] border border-border bg-surface2 px-2 text-[11.5px] font-semibold leading-[19px] text-ink2 tabular-nums" data-header-count>{totalCount(quickFilter) ?? "—"}</span>
+            <span aria-label={t("Liczba spraw")} className="h-[21px] rounded-[11px] border border-border bg-surface2 px-2 text-[11.5px] font-semibold leading-[19px] text-ink2 tabular-nums" data-header-count>{totalCount(quickFilter) ?? "-"}</span>
             <NotificationBell onSelect={onOpenCase} />
             <button
               type="button"
@@ -366,7 +366,7 @@ function CaseWorkspace({
               return <QuickFilterButton key={provider} active={provider === activeProvider} label={providerLabel(provider)}
                 descriptionId={`inbox-platform-${provider}-count`}
                 onClick={() => onProviderChange(provider)}>
-                {providerLabel(provider)}<span data-count id={`inbox-platform-${provider}-count`} title={t("Liczba spraw")}>{total ?? "—"}</span>
+                {providerLabel(provider)}<span data-count id={`inbox-platform-${provider}-count`} title={t("Liczba spraw")}>{total ?? "-"}</span>
               </QuickFilterButton>
             })}
             {!providers.length && <p className="text-[13px] text-muted-foreground">{t("Brak skonfigurowanych platform.")}</p>}
@@ -437,7 +437,7 @@ function CaseWorkspace({
           <div className="grid grid-cols-2 gap-1.5" role="group" aria-label={separated && activeProvider ? t("Szybkie filtry · {{platform}}", { platform: providerLabel(activeProvider) }) : t("Szybkie filtry")}>
             {quickViews.map(([view, label]) => (
               <QuickFilterButton key={view} label={t(label)} descriptionId={"quick-view-count-" + view} active={quickFilter === view} onClick={() => setQuickFilter(view)}>
-                {t(label)} <span data-count data-count-tone={view === "sla" && counts?.sla ? "bad" : undefined} id={"quick-view-count-" + view} data-quick-view-count={view}>{counts?.[view] ?? "—"}</span>
+                {t(label)} <span data-count data-count-tone={view === "sla" && counts?.sla ? "bad" : undefined} id={"quick-view-count-" + view} data-quick-view-count={view}>{counts?.[view] ?? "-"}</span>
               </QuickFilterButton>
             ))}
           </div>

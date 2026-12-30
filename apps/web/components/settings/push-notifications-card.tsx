@@ -54,7 +54,7 @@ export function PushNotificationsCard() {
   return (
     <section data-push-notifications aria-labelledby="push-notifications-title" className="usi-card mt-3 grid max-w-2xl gap-2.5 p-4">
       <p id="push-notifications-title" className="font-medium">{t("Powiadomienia push")}</p>
-      <p className="text-[12.5px] text-muted-foreground">{t("Powiadomienie pokazuje tylko numer sprawy, kanał i nadawcę — bez treści wiadomości. Kliknięcie otwiera sprawę.")}</p>
+      <p className="text-[12.5px] text-muted-foreground">{t("Powiadomienie pokazuje tylko numer sprawy, kanał i nadawcę, bez treści wiadomości. Kliknięcie otwiera sprawę.")}</p>
       {status.isPending && accountId ? <p role="status" className="text-[13px]">{t("Wczytywanie…")}</p> : status.isError ? (
         <div role="alert" className="grid justify-items-start gap-2 text-[13px]">
           <p>{t("Nie udało się wczytać ustawień powiadomień push.")}</p>

@@ -206,7 +206,7 @@ class DiscordServerService {
 
     private static String snowflake(String value, String label) {
         String id = value == null ? null : DiscordGatewayProtocol.snowflake(value.strip());
-        if (id == null) throw ApiProblemException.validationFailed(label + " must be a Discord ID (17–20 digits).");
+        if (id == null) throw ApiProblemException.validationFailed(label + " must be a Discord ID (17-20 digits).");
         return id;
     }
 

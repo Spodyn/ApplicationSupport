@@ -266,11 +266,11 @@ function calculateUserPerformance(
 
 function calculateBacklogAge(records: AnalyticsRecord[], endMs: number): BacklogAgePoint[] {
   const buckets: BacklogAgePoint[] = [
-    { bucket: "0_1h", label: "0–1 godz.", value: 0 },
-    { bucket: "1_4h", label: "1–4 godz.", value: 0 },
-    { bucket: "4_8h", label: "4–8 godz.", value: 0 },
-    { bucket: "8_24h", label: "8–24 godz.", value: 0 },
-    { bucket: "1_3d", label: "1–3 dni", value: 0 },
+    { bucket: "0_1h", label: "0-1 godz.", value: 0 },
+    { bucket: "1_4h", label: "1-4 godz.", value: 0 },
+    { bucket: "4_8h", label: "4-8 godz.", value: 0 },
+    { bucket: "8_24h", label: "8-24 godz.", value: 0 },
+    { bucket: "1_3d", label: "1-3 dni", value: 0 },
     { bucket: "over_3d", label: "> 3 dni", value: 0 },
   ]
   for (const record of records) {
@@ -484,7 +484,7 @@ export function buildAnalyticsResult(
       comparison: comparisonFilters && comparisonPeriod
         ? {
             filters: comparisonFilters,
-            label: `${comparisonFilters.dateFrom}–${comparisonFilters.dateTo}`,
+            label: `${comparisonFilters.dateFrom}-${comparisonFilters.dateTo}`,
             kpis: comparisonPeriod.kpis,
           }
         : undefined,

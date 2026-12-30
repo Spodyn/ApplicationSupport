@@ -70,7 +70,7 @@ const caseDetail = {
   customer: { id: id(2548), name: "Northstar Retail", externalRef: null },
   owner: { id: admin.id, displayName: admin.displayName },
   channel: { id: id(2748), name: "rozliczenia-premium", externalChannelId: "C07RZL2K9QF", groupingStrategy: "SLACK_ROOT_THREAD" },
-  integration: { id: id(8001), provider: "SLACK", displayName: "Slack — Support", workspaceExternalId: "T01", workspaceName: "Firma" },
+  integration: { id: id(8001), provider: "SLACK", displayName: "Slack Support", workspaceExternalId: "T01", workspaceName: "Firma" },
   relatedCase: { id: id(1982), reference: "CASE-00001982" },
   personalState: { lastReadMessageId: null, lastReadAt: null, snoozedUntil: null, snoozedAt: null },
   sla: null, ignoreScore: 0, currentUserHasActiveIgnoreVote: false,
@@ -126,7 +126,7 @@ const conversations = people.map((person) => ({
 }))
 const directMessages = [
   { id: id(7104), senderId: id(4), body: "Can you take #rozliczenia-premium after 15:00?", createdAt: at("14:41") },
-  { id: id(7203), senderId: id(4), body: "Great. I’m in a call 15:00–16:00.", createdAt: at("14:40") },
+  { id: id(7203), senderId: id(4), body: "Great. I’m in a call 15:00-16:00.", createdAt: at("14:40") },
   { id: id(7202), senderId: admin.id, body: "I’ve got it — waiting for the capture log from billing.", createdAt: at("13:53") },
   { id: id(7201), senderId: id(4), body: "Morning! Northstar is asking about the double charge again.", createdAt: at("13:51") },
 ]
@@ -182,7 +182,7 @@ function statisticsFacts() {
 }
 
 const integrations = [
-  { id: id(8001), provider: "SLACK", displayName: "Slack — Support", status: "ENABLED", health: "HEALTHY", workspaceName: "Firma", workspaceExternalId: "T012ABCDEF", secretConfigured: true, lastEventAt: at("00:39") },
+  { id: id(8001), provider: "SLACK", displayName: "Slack Support", status: "ENABLED", health: "HEALTHY", workspaceName: "Firma", workspaceExternalId: "T012ABCDEF", secretConfigured: true, lastEventAt: at("00:39") },
   { id: id(8002), provider: "TEAMS", displayName: "Microsoft Teams", status: "CONFIGURING", health: "DEGRADED", workspaceName: "firma.onmicrosoft.com", workspaceExternalId: "tenant", secretConfigured: true, lastEventAt: at("22:14", 28) },
   { id: id(8003), provider: "TELEGRAM", displayName: "Telegram", status: "DISABLED", health: "UNAVAILABLE", workspaceName: "@firma_support_bot", workspaceExternalId: "bot", secretConfigured: true, lastEventAt: at("11:02", 27) },
 ]
@@ -214,6 +214,7 @@ export async function prepareDesign(page: Page, options: Options = {}) {
       for (const account of accounts) localStorage.setItem("usi-language:" + account, "pl")
     }, [admin.id, agent.id])
   }
+  const profile = { firstName: "Test", lastName: "User", fullName: "Test User", email: "test@example.invalid", role: "ADMIN", jobTitle: null as string | null, pictureUrl: null as string | null }
   await page.route("**/*", async (route: Route) => {
     const request = route.request()
     const url = new URL(request.url())
@@ -242,6 +243,14 @@ export async function prepareDesign(page: Page, options: Options = {}) {
       return json(saved ? { ...saved, saved: true } : { look: "VIOLET", mode: "DARK", saved: false })
     }
     if (path === "/users/me/two-factor") return json({ enabled: false })
+    if (path === "/users/me/profile" || path === "/users/me/profile/picture") {
+      if (request.method() === "PUT" && path.endsWith("/picture")) profile.pictureUrl = "/e2e-picture.svg"
+      else if (request.method() === "PUT") {
+        const input = request.postDataJSON() as { firstName: string; lastName: string; jobTitle: string | null }
+        Object.assign(profile, input, { fullName: `${input.firstName} ${input.lastName}`.trim() })
+      } else if (request.method() === "DELETE") profile.pictureUrl = null
+      return json(profile)
+    }
     if (path === "/users/me/inbox-preferences") return json({ mode: "UNIFIED" })
     // Roadmap 2026-12: AI stays off in the reference screens and the customer has no team note yet.
     if (path === "/ai/status") return json({ aiAvailable: false, aiQuotaExhausted: false, translationAvailable: false, translationLimitReached: false, targetLanguage: "en", topics: [] })

@@ -77,6 +77,8 @@ Wszystkie ścieżki pod `/api/v1`.
 - `/admin/cases/{id}/force-resolve`: `force_resolve`.
 - `/admin/audit/**`, `/admin/logs/**`: `view_audit`.
 
+Każdy zmienia własne imię, nazwisko, stanowisko i zdjęcie; e-mail i rolę zmienia tylko administrator (DEC-USER-PROFILE-001). Zdjęcie widzą zalogowane osoby z tej samej firmy.
+
 ## Administrative invariants
 
 - `ADMIN` ma zawsze komplet dziewięciu permissions; kto ma mieć mniej, dostaje rolę `CUSTOM`.

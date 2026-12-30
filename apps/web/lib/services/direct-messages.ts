@@ -1,4 +1,4 @@
-export type DirectRecipient = { id: string; displayName: string }
+export type DirectRecipient = { id: string; displayName: string; jobTitle?: string; pictureUrl?: string }
 export type DirectConversation = {
   id: string
   recipient: DirectRecipient

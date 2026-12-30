@@ -29,8 +29,8 @@ export function IntegrationResyncPanel({ id, disabled }: { id: string; disabled:
     <Label className="usi-tg text-[12.5px] font-normal">{t("Interwał (minuty)")}<Input type="number" min={1} max={10080} className="usi-mono-p h-7 w-20 !text-xs" value={settings.intervalMinutes} onChange={(e) => update({ intervalMinutes: Number(e.target.value) })} /></Label>
     <Label className="usi-tg text-[12.5px] font-normal">{t("Zakres historii (minuty)")}<Input type="number" min={1} max={5256000} className="usi-mono-p h-7 w-20 !text-xs" value={settings.lookbackMinutes} onChange={(e) => update({ lookbackMinutes: Number(e.target.value) })} /></Label>
     <dl className="grid gap-1 text-[12.5px] text-muted-foreground">
-      <div className="usi-tg"><dt>{t("Ostatnie uruchomienie")}</dt><dd className="usi-mono-p text-right">{query.data?.settings.lastRunAt ? new Date(query.data.settings.lastRunAt).toLocaleString(locale()) : "—"}</dd></div>
-      <div className="usi-tg"><dt>{t("Następne uruchomienie")}</dt><dd className="usi-mono-p text-right">{query.data?.settings.nextRunAt ? new Date(query.data.settings.nextRunAt).toLocaleString(locale()) : "—"}</dd></div>
+      <div className="usi-tg"><dt>{t("Ostatnie uruchomienie")}</dt><dd className="usi-mono-p text-right">{query.data?.settings.lastRunAt ? new Date(query.data.settings.lastRunAt).toLocaleString(locale()) : "-"}</dd></div>
+      <div className="usi-tg"><dt>{t("Następne uruchomienie")}</dt><dd className="usi-mono-p text-right">{query.data?.settings.nextRunAt ? new Date(query.data.settings.nextRunAt).toLocaleString(locale()) : "-"}</dd></div>
     </dl>
     <Button variant="outline" size="sm" className="h-7 self-start" disabled={busy || !draft} onClick={async () => {
       try { setError(""); await actions.save.mutateAsync(settings); setDraft(undefined) } catch (e) { setError(e instanceof Error ? e.message : t("Nie udało się zapisać ustawień resyncu.")) }

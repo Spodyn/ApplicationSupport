@@ -228,7 +228,7 @@ function RoutingRuleDialog({ draft, channels, customers, people, onClose }: {
                     </label>
                   ))}
                 </div>
-                <span className="text-xs text-muted-foreground">{t("Sprawdzany po nadaniu tematu przez AI, zwykle kilkanaście sekund po utworzeniu sprawy — jeśli nikt jej jeszcze nie przejął.")}</span>
+                <span className="text-xs text-muted-foreground">{t("Sprawdzany po nadaniu tematu przez AI, zwykle kilkanaście sekund po utworzeniu sprawy, jeśli nikt jej jeszcze nie przejął.")}</span>
               </div>
             )}
           </fieldset>

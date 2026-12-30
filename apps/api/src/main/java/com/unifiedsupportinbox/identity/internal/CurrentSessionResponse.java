@@ -12,12 +12,14 @@ record CurrentSessionResponse(
         UserRole role,
         Instant createdAt,
         List<String> effectivePermissions,
-        boolean twoFactorSetupRequired) {
+        boolean twoFactorSetupRequired,
+        String pictureUrl) {
 
     static CurrentSessionResponse from(
             UsiSessionPrincipal principal,
             List<String> effectivePermissions,
-            boolean twoFactorSetupRequired) {
+            boolean twoFactorSetupRequired,
+            String pictureUrl) {
         return new CurrentSessionResponse(
                 principal.userId(),
                 principal.email(),
@@ -25,6 +27,7 @@ record CurrentSessionResponse(
                 principal.role(),
                 principal.createdAt(),
                 List.copyOf(effectivePermissions),
-                twoFactorSetupRequired);
+                twoFactorSetupRequired,
+                pictureUrl);
     }
 }

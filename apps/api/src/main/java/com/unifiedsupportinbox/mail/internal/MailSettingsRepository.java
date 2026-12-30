@@ -57,9 +57,10 @@ class MailSettingsRepository {
     }
 
     Organization organization() {
-        return jdbc.query("SELECT organization_name, interface_language FROM organization_settings LIMIT 1",
-                        (rs, row) -> new Organization(rs.getString(1), MailLocale.of(rs.getString(2))))
-                .stream().findFirst().orElse(new Organization("HDInbox", MailLocale.PL));
+        // Every e-mail is in English for now, whatever language the interface uses.
+        return jdbc.query("SELECT organization_name FROM organization_settings LIMIT 1",
+                        (rs, row) -> new Organization(rs.getString(1), MailLocale.EN))
+                .stream().findFirst().orElse(new Organization("HDInbox", MailLocale.EN));
     }
 
     private static MailSettings map(ResultSet rs) throws SQLException {

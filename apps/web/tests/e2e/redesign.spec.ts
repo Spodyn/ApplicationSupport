@@ -38,7 +38,7 @@ async function expectTheme(page: Page, look: Look, mode: Mode) {
 
 const screens = [
   { name: "02-chats", path: "/cases", ready: (page: Page) => page.getByText("Same pattern as CASE-00001982", { exact: false }) },
-  { name: "03-direct-messages", path: `/direct-messages?conversation=${selectedConversationId}`, ready: (page: Page) => page.getByRole("region", { name: "Conversation Magdalena Wiśniewska" }).getByText("Great. I’m in a call 15:00–16:00.") },
+  { name: "03-direct-messages", path: `/direct-messages?conversation=${selectedConversationId}`, ready: (page: Page) => page.getByRole("region", { name: "Conversation Magdalena Wiśniewska" }).getByText("Great. I’m in a call 15:00-16:00.") },
   { name: "04-statistics", path: "/statistics", ready: (page: Page) => page.getByRole("heading", { name: "Current work" }) },
   { name: "05-users", path: "/users", ready: (page: Page) => page.getByRole("row").filter({ hasText: "Rafał Wójcik" }) },
   { name: "06-settings-integrations", path: "/settings?tab=integrations", ready: (page: Page) => page.getByText("Integration is ready", { exact: true }) },
@@ -190,11 +190,11 @@ test("a standard user reaches Personalization without any administrative setting
   await page.getByRole("link", { name: "Settings", exact: true }).click()
   await expect(page.getByRole("heading", { name: "Personalization" })).toBeVisible()
   // Every user protects their account and manages personal saved replies; still no administrative tab.
-  await expect(page.getByRole("tab")).toHaveText(["Personalization", "Account security", "Inbox preferences", "Saved replies"])
+  await expect(page.getByRole("tab")).toHaveText(["My profile", "Personalization", "Account security", "Inbox preferences", "Saved replies"])
   await page.getByRole("radio", { name: "Azure Precision" }).check()
   await expect.poll(() => store.get(agent.id)).toEqual({ look: "PRECISION", mode: "DARK" })
   await page.goto("/settings?tab=integrations")
-  await expect(page.getByRole("heading", { name: "Personalization" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "My profile" })).toBeVisible()
   expect(state.requests.filter((request) => request.includes("/admin/"))).toEqual([])
 })
 
@@ -298,6 +298,35 @@ test("the N shortcut opens notifications and typing keeps the letter", async ({ 
   await page.getByRole("heading", { name: "Cases", exact: true }).click()
   await page.keyboard.press("n")
   await expect(page.getByText("Support response is overdue")).toBeVisible()
+})
+
+test("my profile changes the name and picture, and only a square of the photo is sent", async ({ page }, testInfo) => {
+  await prepareDesign(page)
+  await page.route("**/e2e-picture.svg", (route) => route.fulfill({ contentType: "image/svg+xml", body: "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'><rect width='9' height='9' fill='teal'/></svg>" }))
+  await page.goto("/settings?tab=profile")
+  await expect(page.getByRole("heading", { name: "My profile" })).toBeVisible()
+  await expect(page.getByLabel("E-mail")).toBeDisabled()
+  await page.getByLabel("First name").fill("Test Maria")
+  await page.getByLabel("Job title").fill("Technical support")
+  await page.getByRole("button", { name: "Save changes" }).click()
+  await expect(page.getByText("Profile saved")).toBeVisible()
+  await expect(page.getByLabel("First name")).toHaveValue("Test Maria")
+
+  const upload = page.waitForRequest((request) => request.url().endsWith("/users/me/profile/picture") && request.method() === "PUT")
+  const photo = await page.evaluate(() => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 900, height: 300 })
+    canvas.getContext("2d")!.fillRect(0, 0, 900, 300)
+    return canvas.toDataURL("image/png").split(",")[1]
+  })
+  await page.getByLabel("Profile picture").setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: Buffer.from(photo, "base64") })
+  expect((await upload).headers()["content-type"]).toContain("multipart/form-data")
+  await expect(page.getByRole("button", { name: "Change picture" })).toBeVisible()
+  await expect(page.locator("main img[src='/e2e-picture.svg']")).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath("profile.png"), animations: "disabled" })
+  await page.getByLabel("Profile picture").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("x") })
+  await expect(page.getByText("This file cannot be read")).toBeVisible()
+  await page.getByRole("button", { name: "Remove picture" }).click()
+  await expect(page.getByRole("button", { name: "Add picture" })).toBeVisible()
 })
 
 for (const width of [1920, 1280, 1024, 768, 390, 320]) {

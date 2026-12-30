@@ -397,9 +397,9 @@ function SchedulePanel({ data, actions }: { data: WorkScheduleSettings; actions:
                     <SelectTrigger className="w-56" aria-label={t("{{value0}}: tryb dnia", { value0: t(day.label) })}><SelectValue>{t(!day.enabled ? "Zamknięte" : day.start === "00:00" && day.end === "24:00" ? "Cały dzień" : "Własne godziny pracy")}</SelectValue></SelectTrigger>
                     <SelectContent><SelectItem value="closed">{t("Zamknięte")}</SelectItem><SelectItem value="custom">{t("Własne godziny pracy")}</SelectItem><SelectItem value="all_day">{t("Cały dzień")}</SelectItem></SelectContent>
                   </Select></TableCell>
-                  <TableCell>{day.enabled && day.start === "00:00" && day.end === "24:00" ? <span className="whitespace-nowrap text-sm">00:00–24:00</span> : <div className="flex items-center gap-1.5"><Input type="time" value={day.start} disabled={!day.enabled} onChange={(event) => updateDay(index, { start: event.target.value })} className="w-28" aria-label={t("{{value0}}: początek", { value0: t(day.label) })} /><span className="text-muted-foreground">–</span><Input type={day.end === "24:00" ? "text" : "time"} value={day.end} disabled={!day.enabled} onChange={(event) => updateDay(index, { end: event.target.value })} className="w-28" aria-label={t("{{value0}}: koniec", { value0: t(day.label) })} /></div>}</TableCell>
+                  <TableCell>{day.enabled && day.start === "00:00" && day.end === "24:00" ? <span className="whitespace-nowrap text-sm">00:00-24:00</span> : <div className="flex items-center gap-1.5"><Input type="time" value={day.start} disabled={!day.enabled} onChange={(event) => updateDay(index, { start: event.target.value })} className="w-28" aria-label={t("{{value0}}: początek", { value0: t(day.label) })} /><span className="text-muted-foreground">-</span><Input type={day.end === "24:00" ? "text" : "time"} value={day.end} disabled={!day.enabled} onChange={(event) => updateDay(index, { end: event.target.value })} className="w-28" aria-label={t("{{value0}}: koniec", { value0: t(day.label) })} /></div>}</TableCell>
                   <TableCell><Switch checked={day.breakEnabled} disabled={!day.enabled} onCheckedChange={(checked) => updateDay(index, { breakEnabled: checked })} aria-label={t("{{value0}}: przerwa", { value0: t(day.label) })} /></TableCell>
-                  <TableCell><div className="flex items-center gap-1.5"><Input type="time" value={day.breakStart} disabled={!day.enabled || !day.breakEnabled} onChange={(event) => updateDay(index, { breakStart: event.target.value })} className="w-28" /><span className="text-muted-foreground">–</span><Input type="time" value={day.breakEnd} disabled={!day.enabled || !day.breakEnabled} onChange={(event) => updateDay(index, { breakEnd: event.target.value })} className="w-28" /></div></TableCell>
+                  <TableCell><div className="flex items-center gap-1.5"><Input type="time" value={day.breakStart} disabled={!day.enabled || !day.breakEnabled} onChange={(event) => updateDay(index, { breakStart: event.target.value })} className="w-28" /><span className="text-muted-foreground">-</span><Input type="time" value={day.breakEnd} disabled={!day.enabled || !day.breakEnabled} onChange={(event) => updateDay(index, { breakEnd: event.target.value })} className="w-28" /></div></TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -413,7 +413,7 @@ function SchedulePanel({ data, actions }: { data: WorkScheduleSettings; actions:
           {form.exceptions.map((item) => (
             <div key={item.id} className="flex items-center gap-3 rounded-lg border p-3">
               <div className="flex size-9 items-center justify-center rounded-lg bg-muted"><CalendarClock className="size-4" /></div>
-              <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{item.nameIsDefault ? t(item.name) : item.name}</p><p className="text-xs text-muted-foreground">{formatDate(item.date)} · {item.closed ? t("zamknięte") : `${item.start}–${item.end}`}</p></div>
+              <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{item.nameIsDefault ? t(item.name) : item.name}</p><p className="text-xs text-muted-foreground">{formatDate(item.date)} · {item.closed ? t("zamknięte") : `${item.start}-${item.end}`}</p></div>
               <Button variant="ghost" size="icon-sm" aria-label={t("Usuń {{value0}}", { value0: item.name })} disabled={actions.saveSection.isPending} onClick={() => void saveExceptions(data.exceptions.filter((entry) => entry.id !== item.id), t("Usunięto wyjątek"))}><Trash2 /></Button>
             </div>
           ))}
@@ -677,7 +677,7 @@ function IntegrationsPanel({ data, customers, actions, adding, added }: { data: 
               </span>
             </div>
             <dl>
-              <div className="usi-dl"><dt>{t(workspaceLabels[integration.platform])}</dt><dd className="usi-mono truncate text-xs">{integration.workspace || "—"}</dd></div>
+              <div className="usi-dl"><dt>{t(workspaceLabels[integration.platform])}</dt><dd className="usi-mono truncate text-xs">{integration.workspace || "-"}</dd></div>
               <div className="usi-dl"><dt>{t("Ostatnie zdarzenie")}</dt><dd className="usi-mono-p">{integration.lastEventAt ? formatDateTime(integration.lastEventAt) : t("Brak")}</dd></div>
               <div className="usi-dl">
                 <dt>{t("Stan połączenia")}</dt>
@@ -772,7 +772,7 @@ function IntegrationsPanel({ data, customers, actions, adding, added }: { data: 
             </> : <>
               <ol className="grid list-decimal gap-1 rounded-lg bg-muted/60 p-3 pl-7 text-xs text-muted-foreground">
                 <li>{t("Utwórz aplikację Slack i zainstaluj ją w obszarze roboczym (linki powyżej).")}</li>
-                <li>{t("Otwórz Slacka w przeglądarce. Adres ma postać app.slack.com/client/T012ABCDEF/… — część zaczynająca się od T to identyfikator obszaru roboczego.")}</li>
+                <li>{t("Otwórz Slacka w przeglądarce. Adres ma postać app.slack.com/client/T012ABCDEF/…, a część zaczynająca się od T to identyfikator obszaru roboczego.")}</li>
                 <li>{t("Wpisz go poniżej i zapisz połączenie.")}</li>
                 <li>{t("W każdym kanale, który ma trafiać do skrzynki, wpisz /invite @nazwa-aplikacji.")}</li>
               </ol>
@@ -913,7 +913,7 @@ function CustomersPanel({ data, actions }: { data: ManagedCustomer[]; actions: S
       <div className="overflow-x-auto rounded-[var(--usi-r)] border border-border">
         <Table>
           <TableHeader><TableRow className="hover:bg-transparent"><TableHead>{t("Nazwa")}</TableHead><TableHead>{t("Identyfikator zewnętrzny")}</TableHead><TableHead className="text-right">{t("Kanały")}</TableHead><TableHead className="text-right">{t("Otwarte sprawy")}</TableHead><TableHead>{t("Status")}</TableHead><TableHead><span className="sr-only">{t("Akcje")}</span></TableHead></TableRow></TableHeader>
-          <TableBody>{data.length === 0 && <TableRow className="hover:bg-transparent"><TableCell colSpan={6} className="py-6 text-center text-sm text-muted-foreground">{t("Brak klientów. Dodaj pierwszego klienta, aby przypisać do niego kanały.")}</TableCell></TableRow>}{data.map((customer) => <TableRow key={customer.id}><TableCell className="font-medium">{customer.name}</TableCell><TableCell className="font-mono text-xs">{customer.externalRef ?? "—"}</TableCell><TableCell data-customer-channels className="text-right tabular-nums">{usageOf(customer.id)?.channelCount ?? "—"}</TableCell><TableCell data-customer-open-cases className="text-right tabular-nums">{usageOf(customer.id) ? <a className="text-link hover:underline" href={`/cases?customerId=${encodeURIComponent(customer.id)}`}>{usageOf(customer.id)!.openCaseCount}</a> : "—"}</TableCell><TableCell><EnabledState enabled={customer.active} /></TableCell><TableCell className="text-right"><Button variant="ghost" size="icon-sm" aria-label={t("Edytuj {{name}}", { name: customer.name })} onClick={() => open(customer)}><Pencil /></Button>{customer.active && <Button variant="ghost" size="icon-sm" aria-label={t("Dezaktywuj {{name}}", { name: customer.name })} onClick={() => setDeactivated(customer)}><Unplug /></Button>}</TableCell></TableRow>)}</TableBody>
+          <TableBody>{data.length === 0 && <TableRow className="hover:bg-transparent"><TableCell colSpan={6} className="py-6 text-center text-sm text-muted-foreground">{t("Brak klientów. Dodaj pierwszego klienta, aby przypisać do niego kanały.")}</TableCell></TableRow>}{data.map((customer) => <TableRow key={customer.id}><TableCell className="font-medium">{customer.name}</TableCell><TableCell className="font-mono text-xs">{customer.externalRef ?? "-"}</TableCell><TableCell data-customer-channels className="text-right tabular-nums">{usageOf(customer.id)?.channelCount ?? "-"}</TableCell><TableCell data-customer-open-cases className="text-right tabular-nums">{usageOf(customer.id) ? <a className="text-link hover:underline" href={`/cases?customerId=${encodeURIComponent(customer.id)}`}>{usageOf(customer.id)!.openCaseCount}</a> : "-"}</TableCell><TableCell><EnabledState enabled={customer.active} /></TableCell><TableCell className="text-right"><Button variant="ghost" size="icon-sm" aria-label={t("Edytuj {{name}}", { name: customer.name })} onClick={() => open(customer)}><Pencil /></Button>{customer.active && <Button variant="ghost" size="icon-sm" aria-label={t("Dezaktywuj {{name}}", { name: customer.name })} onClick={() => setDeactivated(customer)}><Unplug /></Button>}</TableCell></TableRow>)}</TableBody>
         </Table>
       </div>
       <Dialog open={Boolean(edited)} onOpenChange={(value) => !value && setEdited(null)}>
@@ -1177,7 +1177,7 @@ function NotificationsPanel({ data, deliveries, integrations, channels, actions 
               <TableRow key={item.id}>
                 <TableCell className="font-medium">{item.name}</TableCell>
                 <TableCell><div className="flex items-center gap-2"><PlatformMark channel={item.provider} /> {channelLabels[item.provider]}</div></TableCell>
-                <TableCell className="font-mono text-xs">{integrations.find((integration) => integration.id === item.integrationId)?.workspace ?? "—"}</TableCell>
+                <TableCell className="font-mono text-xs">{integrations.find((integration) => integration.id === item.integrationId)?.workspace ?? "-"}</TableCell>
                 <TableCell>{targetLabel(item)}</TableCell>
                 <TableCell><div className="flex max-w-96 flex-wrap gap-1">{item.types.map((type) => <Badge key={type} variant="secondary">{t(notificationTypeLabels[type])}</Badge>)}</div></TableCell>
                 <TableCell><div className="flex items-center gap-2"><Switch checked={item.enabled} onCheckedChange={(checked) => void toggle(item, checked)} aria-label={`${item.name}: ${item.enabled ? t("włączone") : t("wyłączone")}`} /><EnabledState enabled={item.enabled} /></div></TableCell>
@@ -1209,7 +1209,7 @@ function NotificationsPanel({ data, deliveries, integrations, channels, actions 
                   className="h-9 w-full rounded-md border border-line2 bg-[var(--usi-inp)] px-2 text-sm">
                   <option value="">{t("Wybierz kanał")}</option>
                   {targetChannels.map((channel) => <option key={channel.id} value={channel.externalChannelId}>{channel.channelName}</option>)}
-                  <option value="__manual">{t("Inny kanał — wpisz identyfikator…")}</option>
+                  <option value="__manual">{t("Inny kanał (wpisz identyfikator)")}</option>
                 </select>
               ) : (
                 <div className="grid gap-1">
@@ -1238,7 +1238,7 @@ function NotificationsPanel({ data, deliveries, integrations, channels, actions 
               <TableCell><Badge variant={delivery.status === "SENT" ? "secondary" : delivery.status === "DLQ" ? "destructive" : "outline"}>{t(delivery.status)}</Badge></TableCell>
               <TableCell className="tabular-nums">{delivery.attempts}</TableCell>
               <TableCell className="text-xs text-muted-foreground">{formatDateTime(delivery.createdAt)}</TableCell>
-              <TableCell className="font-mono text-xs">{delivery.lastErrorCode ?? delivery.terminalReason ?? "—"}</TableCell>
+              <TableCell className="font-mono text-xs">{delivery.lastErrorCode ?? delivery.terminalReason ?? "-"}</TableCell>
               <TableCell><Button size="sm" variant="outline" disabled={delivery.status !== "DLQ" || actions.replayNotificationDelivery.isPending} onClick={() => void replay(delivery)}><RefreshCw /> {t("Ponów")}</Button></TableCell>
             </TableRow>)}</TableBody>
           </Table>
@@ -1258,7 +1258,7 @@ function TwoFactorPolicyPanel({ policy, administratorsRequired, actions }: { pol
         checked={administratorsRequired || policy !== "OFF"} disabled={administratorsRequired || policy === "EVERYONE" || actions.saveSection.isPending} onChange={(checked) => save(checked ? "ADMINS" : "OFF")} />
       <SettingSwitch label={t("Obowiązkowe dla wszystkich")} description={t("Każda osoba w zespole ustawi drugi krok przy najbliższym logowaniu.")}
         checked={policy === "EVERYONE"} disabled={actions.saveSection.isPending} onChange={(checked) => save(checked ? "EVERYONE" : "ADMINS")} />
-      <Notice tone="info" icon={Smartphone} title={t("Jak to działa")}>{t("Nikogo to teraz nie wyloguje. Przy następnym logowaniu pojawi się ekran z kodem QR, którego nie da się pominąć. Gdy ktoś zgubi telefon, wyłącz mu drugi krok na stronie Użytkownicy — ustawi go od nowa.")}</Notice>
+      <Notice tone="info" icon={Smartphone} title={t("Jak to działa")}>{t("Nikogo to teraz nie wyloguje. Przy następnym logowaniu pojawi się ekran z kodem QR, którego nie da się pominąć. Gdy ktoś zgubi telefon, wyłącz mu drugi krok na stronie Użytkownicy, a ustawi go od nowa.")}</Notice>
     </SettingsCard>
   )
 }

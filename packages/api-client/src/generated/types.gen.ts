@@ -43,6 +43,8 @@ export type AdminUserItem = {
   "activeAssignedCases": number
   "createdAt": string
   "permissions"?: Array<string>
+  "jobTitle"?: string | null
+  "pictureUrl"?: string | null
 }
 
 export type AdminUserPage = {
@@ -1605,6 +1607,7 @@ export type CreateCustomerRequest = {
 export type CredentialRequest = {
   "token": string
   "password": string
+  "twoFactorCode"?: string | null
 }
 
 export type CurrentSession = {
@@ -1615,6 +1618,7 @@ export type CurrentSession = {
   "createdAt": string
   "effectivePermissions": Array<EffectivePermission>
   "twoFactorSetupRequired"?: boolean
+  "pictureUrl"?: string | null
 }
 
 export type CursorDirection = "ASC" | "DESC"
@@ -1681,6 +1685,8 @@ export type DirectReadPositionRequest = {
 export type DirectRecipient = {
   "id": string
   "displayName": string
+  "jobTitle"?: string | null
+  "pictureUrl"?: string | null
 }
 
 export type DirectRecipientPage = {
@@ -2020,6 +2026,22 @@ export type UserPermissions = {
   "userId": string
   "explicitPermissions": Array<PermissionCode>
   "effectivePermissions": Array<EffectivePermission>
+}
+
+export type UserProfile = {
+  "firstName": string
+  "lastName": string
+  "fullName": string
+  "email": string
+  "role": UserRole
+  "jobTitle"?: string | null
+  "pictureUrl"?: string | null
+}
+
+export type UserProfileRequest = {
+  "firstName": string
+  "lastName": string
+  "jobTitle"?: string | null
 }
 
 export type UserRole = "USER" | "CUSTOM" | "ADMIN" | "SUPERADMIN"

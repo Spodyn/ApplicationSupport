@@ -59,7 +59,7 @@ function AiSettingsForm({ settings }: { settings: AiAdminSettings }) {
           description={settings.aiConfigured ? t("Dostawca: {{provider}}", { provider: settings.aiProvider ?? "Gemini" }) : t("Wymaga klucza na serwerze.")} />
         <SettingSwitch label={t("Taguj sprawy po zamknięciu")} checked={tagOnClose} onChange={setTagOnClose}
           description={t("Po rozwiązaniu sprawy AI czyta całą rozmowę i nadaje jeden tag z listy poniżej. Tagi są widoczne przy sprawie i w statystykach. Działa także przy wyłączonym asystencie i obejmuje sprawy zamknięte w ostatnich 7 dniach.")} />
-        <p className="text-xs text-muted-foreground">{t("Do dostawcy trafia treść rozmowy z etykietami „Klient” i „Zespół” — bez imion, nazwisk i notatek wewnętrznych.")}</p>
+        <p className="text-xs text-muted-foreground">{t("Do dostawcy trafia treść rozmowy z etykietami „Klient” i „Zespół”, bez imion, nazwisk i notatek wewnętrznych.")}</p>
         <Field label={t("Tagi spraw")} hint={t("Jeden tag w wierszu, najwyżej {{max}} tagów po {{length}} znaków. AI wybiera jeden z nich; tagu można też użyć jako tematu w regułach przydziału.", { max: maxTopics, length: maxTopicLength })}>
           <textarea data-ai-topics value={topicsText} onChange={(event) => setTopicsText(event.target.value)} className="usi-textarea h-36" />
         </Field>

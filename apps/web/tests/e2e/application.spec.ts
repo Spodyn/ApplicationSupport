@@ -496,7 +496,7 @@ test("a unified provider filter clears a selected conversation from another plat
   expect(fixture.requests.some(url => url.searchParams.get("provider") === "TEAMS")).toBe(true)
 })
 
-test("an administrator reactivates an inactive account and copies a one-time token", async ({ page, context }) => {
+test("an administrator reactivates an inactive account and copies a one-time link", async ({ page, context }) => {
   await preparePage(page, true, { english: true })
   await context.grantPermissions(["clipboard-read", "clipboard-write"])
   await page.route("**/api/v1/auth/me", (route) => route.fulfill({ json: { ...authenticatedSession, role: "ADMIN", effectivePermissions: ["manage_users", "manage_integrations", "manage_sla", "manage_schedule", "manage_notifications"] } }))
@@ -532,7 +532,7 @@ test("an administrator reactivates an inactive account and copies a one-time tok
   const dialog = page.getByRole("dialog")
   await dialog.getByRole("button", { name: "Copy", exact: true }).click()
   await expect(dialog.getByRole("button", { name: "Copied", exact: true })).toBeVisible()
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("test-only-one-time-token")
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(new URL("/activate#invitation=test-only-one-time-token", page.url()).href)
 })
 
 for (const english of [true, false]) {
@@ -2308,7 +2308,7 @@ test("resolved Case indicators use neutral gray without changing the workflow en
   await page.goto("/cases")
   const list = page.locator(`button[data-case-id="${caseId}"]`)
   await expect(list).toHaveAttribute("data-tone", "terminal")
-  await expect(list.getByText("SLA —", {exact: true})).toHaveAttribute("data-sla-tone", "paused")
+  await expect(list.getByText("SLA -", {exact: true})).toHaveAttribute("data-sla-tone", "paused")
   const status = page.getByRole("region", { name: /Rozmowa Slack Test Customer/ })
     .getByText("Rozwiązane", {exact: true})
   await expect(status).toHaveAttribute("data-status-tone", "terminal")
@@ -2645,7 +2645,11 @@ test("forgot password sends a neutral request and an e-mailed link prefills the 
   // The single credential endpoint (QA decision) completes both invitation and reset tokens.
   await page.route(/\/api\/v1\/auth\/(password-reset\/request|credentials\/complete)$/, async (route) => {
     expect(route.request().headers()["x-xsrf-token"]).toBe("e2e-csrf")
-    requests.push({ path: new URL(route.request().url()).pathname, body: route.request().postDataJSON() })
+    const body = route.request().postDataJSON()
+    requests.push({ path: new URL(route.request().url()).pathname, body })
+    // The account has two-factor sign-in on: the link alone is not enough, and a wrong code keeps it usable.
+    if (body.token && body.twoFactorCode !== "654321") return route.fulfill({ status: body.twoFactorCode ? 400 : 401,
+      contentType: "application/problem+json", json: { code: body.twoFactorCode ? "TWO_FACTOR_CODE_INVALID" : "TWO_FACTOR_REQUIRED", title: "Code", status: body.twoFactorCode ? 400 : 401 } })
     await route.fulfill({ status: new URL(route.request().url()).pathname.endsWith("/request") ? 202 : 204 })
   })
   await page.goto("/login")
@@ -2657,15 +2661,23 @@ test("forgot password sends a neutral request and an e-mailed link prefills the 
 
   const token = "test-only-reset-link-0123456789"
   await page.goto("/activate#reset=" + token)
-  await expect(page.getByLabel("One-time token")).toHaveValue(token)
+  await expect(page.getByText("Type a new password for your account.")).toBeVisible()
+  await expect(page.getByLabel("One-time token")).toHaveCount(0)
   expect(new URL(page.url()).hash).toBe("")
   await page.getByLabel("New password", { exact: true }).fill("test-only-credential-123")
   await page.getByLabel("Confirm password").fill("test-only-credential-123")
+  await page.getByRole("button", { name: "Set password" }).click()
+  await page.getByLabel("Code from the app").fill("111111")
+  await page.getByRole("button", { name: "Set password" }).click()
+  await expect(page.getByRole("alert").filter({ hasText: "code" })).toBeVisible()
+  await page.getByLabel("Code from the app").fill("654321")
   await page.getByRole("button", { name: "Set password" }).click()
   await expect(page.getByRole("heading", { name: "Password set" })).toBeVisible()
   expect(requests).toEqual([
     { path: "/api/v1/auth/password-reset/request", body: { email: "anna.kowalska@firma.pl" } },
     { path: "/api/v1/auth/credentials/complete", body: { token, password: "test-only-credential-123" } },
+    { path: "/api/v1/auth/credentials/complete", body: { token, password: "test-only-credential-123", twoFactorCode: "111111" } },
+    { path: "/api/v1/auth/credentials/complete", body: { token, password: "test-only-credential-123", twoFactorCode: "654321" } },
   ])
   expect(externalRequests).toEqual([])
 })

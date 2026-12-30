@@ -18,7 +18,7 @@ describe("work schedule helpers (DEC-SCREEN-REVIEW-P2-001)", () => {
     expect(zones.length).toBeGreaterThan(100)
   })
 
-  it("copies Monday's hours and break to Tuesday–Friday but leaves the weekend alone", () => {
+  it("copies Monday's hours and break to Tuesday-Friday but leaves the weekend alone", () => {
     const schedule: WorkScheduleSettings = { timezone: "Europe/Warsaw", exceptions: [], days: [
       { ...day("mon", true), start: "08:00", end: "16:00", breakEnabled: true },
       day("tue"), day("wed"), day("thu"), day("fri"), day("sat"), day("sun"),

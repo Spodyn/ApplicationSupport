@@ -31,7 +31,7 @@ class UserAdministrationService {
 
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final Duration INVITATION_TTL = Duration.ofHours(24);
-    private static final Duration RESET_TTL = Duration.ofMinutes(30);
+    private static final Duration RESET_TTL = Duration.ofMinutes(5);
 
     private final UserAccountRepository users;
     private final PermissionStore permissionStore;
@@ -42,6 +42,7 @@ class UserAdministrationService {
     private final AccountMailer mailer;
     private final PlatformOperators operators;
     private final StepUpVerification stepUp;
+    private final TwoFactorService twoFactor;
 
     UserAdministrationService(
             UserAccountRepository users,
@@ -52,7 +53,8 @@ class UserAdministrationService {
             AuditEventStore audit,
             AccountMailer mailer,
             PlatformOperators operators,
-            StepUpVerification stepUp) {
+            StepUpVerification stepUp,
+            TwoFactorService twoFactor) {
         this.users = users;
         this.permissionStore = permissionStore;
         this.permissionService = permissionService;
@@ -62,6 +64,7 @@ class UserAdministrationService {
         this.mailer = mailer;
         this.operators = operators;
         this.stepUp = stepUp;
+        this.twoFactor = twoFactor;
     }
 
     @Transactional(readOnly = true)
@@ -201,8 +204,9 @@ class UserAdministrationService {
         } else if (!target.role().administrator() || !target.active()) {
             throw ApiProblemException.conflict("This account exists and is not an active administrator.");
         }
-        return issueToken(null, target, target.passwordHash() == null ? "INVITATION" : "PASSWORD_RESET",
-                INVITATION_TTL, "ADMIN_INVITED_BY_PLATFORM");
+        boolean first = target.passwordHash() == null;
+        return issueToken(null, target, first ? "INVITATION" : "PASSWORD_RESET",
+                first ? INVITATION_TTL : RESET_TTL, "ADMIN_INVITED_BY_PLATFORM");
     }
 
     @Transactional
@@ -225,9 +229,12 @@ class UserAdministrationService {
         });
     }
 
+    /**
+     * {@code expectedType} null accepts either one-time credential token type. Whoever has two-factor sign-in on also
+     * proves it here, so a stolen mailbox alone never opens the account; a missing or wrong code leaves the link usable.
+     */
     @Transactional
-    /** {@code expectedType} null accepts either one-time credential token type. */
-    void consumeToken(String rawToken, String rawPassword, String expectedType) {
+    void consumeToken(String rawToken, String rawPassword, String expectedType, String twoFactorCode) {
         if (rawToken == null || rawToken.isBlank()) throw ApiProblemException.validationFailed("The action token is invalid.");
         char[] password = rawPassword == null ? new char[0] : rawPassword.toCharArray();
         try {
@@ -243,8 +250,11 @@ class UserAdministrationService {
                     .orElseThrow(() -> ApiProblemException.validationFailed("The action token is invalid or expired."));
             UserAccount user = requireUser(token.userId());
             if (!user.active()) throw ApiProblemException.validationFailed("The action token is invalid or expired.");
+            if (twoFactor.enabled(user.id())) stepUp.require(user.id(), twoFactorCode);
             user.setPasswordHash(encoder.encode(CharBuffer.wrap(password)));
             users.saveAndFlush(user);
+            audit.append(user.role().administrator() ? AuditActorType.ADMIN : AuditActorType.USER, user.id(),
+                    "USER_PASSWORD_CHANGED", "USER", user.id(), null, Map.of());
             jdbc.update("UPDATE account_action_tokens SET used_at = now() WHERE user_id = ? AND used_at IS NULL", user.id());
             invalidateSessions(user.id());
         } catch (IllegalArgumentException exception) {

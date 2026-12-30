@@ -6,6 +6,7 @@ import { queryOptions, useInfiniteQuery, useIsMutating, useMutation, useQueries,
 import type { InboxMode } from "./inbox-preferences"
 import { LOG_EXPORT_LIMIT, type LogEntry, type LogFilters, type LogKind } from "@/lib/domain/logs"
 import type { AccountAppearance, Appearance } from "@/lib/domain/appearance"
+import type { Profile, ProfileInput } from "@/lib/domain/profile"
 import { useRealtimeCase } from "@/lib/realtime/realtime-context"
 import { currentUserQueryKey } from "@/lib/services/current-user"
 import { serviceRegistry } from "./registry"
@@ -83,6 +84,7 @@ export const queryKeys = {
   directRecipients: (accountId: string, search: string) => ["direct-recipients", accountId, search] as const,
   currentUser: () => ["current-user"] as const,
   inboxPreferences: (accountId: string) => ["inbox-preferences", accountId] as const,
+  profile: ["user-profile"] as const,
   appearance: (accountId: string) => ["appearance-preferences", accountId] as const,
   inboxCases: (query?: InboxListQuery) => query
     ? ["support-inbox", "cases", query] as const
@@ -135,6 +137,27 @@ export function useSaveInboxPreferences(accountId: string) {
     onSuccess: (mode) => client.setQueryData(queryKeys.inboxPreferences(accountId), mode),
     onSettled: () => client.invalidateQueries({ queryKey: queryKeys.inboxPreferences(accountId) }),
   })
+}
+
+export function useProfile() {
+  return useQuery({ queryKey: queryKeys.profile, queryFn: () => serviceRegistry.profile.get() })
+}
+
+/** The name and picture also show in the menu, private messages and the user list. */
+export function useProfileActions() {
+  const client = useQueryClient()
+  const done = {
+    onSuccess: (profile: Profile) => {
+      client.setQueryData(queryKeys.profile, profile)
+      void client.invalidateQueries({ queryKey: currentUserQueryKey })
+      void client.invalidateQueries({ queryKey: ["administration", "users"] })
+    },
+  }
+  return {
+    save: useMutation({ mutationFn: (input: ProfileInput) => serviceRegistry.profile.save(input), ...done }),
+    savePicture: useMutation({ mutationFn: (picture: Blob) => serviceRegistry.profile.savePicture(picture), ...done }),
+    removePicture: useMutation({ mutationFn: () => serviceRegistry.profile.removePicture(), ...done }),
+  }
 }
 
 export function useAppearancePreference(accountId: string) {

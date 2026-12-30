@@ -3,7 +3,8 @@ import type { DirectMessagesRepository } from "../direct-messages"
 import { browserApiTransport } from "./http-transport"
 
 const api = createApiClient(browserApiTransport)
-const recipient = ({ id, displayName }: DirectRecipient) => ({ id, displayName })
+const recipient = ({ id, displayName, jobTitle, pictureUrl }: DirectRecipient) =>
+  ({ id, displayName, ...(jobTitle ? { jobTitle } : {}), ...(pictureUrl ? { pictureUrl } : {}) })
 const message = ({ id, senderId, body, createdAt }: DirectMessage) => ({ id, senderId, body, createdAt })
 const conversation = (item: DirectConversation) => ({
   id: item.id,

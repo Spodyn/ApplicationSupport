@@ -97,7 +97,7 @@ class TeamsPersonalInbound {
         }));
     }
 
-    private static final String ATTACHMENT_NOTE = "[Attachment — only images are imported from personal Teams]";
+    private static final String ATTACHMENT_NOTE = "[Attachment: only images are imported from personal Teams]";
 
     void accept(Account account, JsonNode event) {
         String chat = event.path("chat").asText("");

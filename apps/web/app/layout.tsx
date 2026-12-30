@@ -31,7 +31,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const origin = `${protocol}://${host}`
 
   return {
-    title: process.env.USI_DEPLOYMENT_PROFILE === 'staging' ? 'STAGING — HDInbox' : 'HDInbox',
+    title: 'HDInbox',
     description: t(description),
     applicationName: 'HDInbox',
     manifest: `/pwa/manifest/${selectedLanguage}`,
@@ -51,7 +51,7 @@ export async function generateMetadata(): Promise<Metadata> {
           url: `${origin}/og.png`,
           width: 1734,
           height: 907,
-          alt: t('HDInbox — jedna skrzynka, wszystkie kanały'),
+          alt: t('HDInbox: jedna skrzynka, wszystkie kanały'),
         },
       ],
     },

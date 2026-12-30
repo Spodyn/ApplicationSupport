@@ -15,7 +15,7 @@ export const guidesOf: Record<Channel, SetupGuideKey[]> = {
 export const setupGuides: Record<SetupGuideKey, SetupStep[]> = {
   slack: [
     { id: "create", title: "Utwórz aplikację Slack",
-      text: "Utwórz aplikację Slack z gotowego manifestu. Slack otworzy formularz z uzupełnionymi uprawnieniami i adresami tej instancji — wybierz obszar roboczy i zatwierdź.",
+      text: "Utwórz aplikację Slack z gotowego manifestu. Slack otworzy formularz z uzupełnionymi uprawnieniami i adresami tej instancji. Wybierz obszar roboczy i zatwierdź.",
       screen: { title: "api.slack.com/apps", rows: [
         { kind: "field", label: "Pick a workspace", value: "Acme" },
         { kind: "menu", label: "From a manifest" },
@@ -29,7 +29,7 @@ export const setupGuides: Record<SetupGuideKey, SetupStep[]> = {
         { kind: "field", label: "Signing Secret", value: "••••••••", focus: true },
       ] } },
     { id: "install", title: "Zainstaluj w obszarze roboczym",
-      text: "Kliknij Dodaj do Slacka i zatwierdź uprawnienia. Token bota zapisze się zaszyfrowany na serwerze — nie musisz go nigdzie kopiować.",
+      text: "Kliknij Dodaj do Slacka i zatwierdź uprawnienia. Token bota zapisze się zaszyfrowany na serwerze i nie musisz go nigdzie kopiować.",
       screen: { title: "slack.com/oauth", rows: [
         { kind: "menu", label: "HDInbox → Acme" },
         { kind: "button", label: "Allow", focus: true },
@@ -175,7 +175,7 @@ export const setupGuides: Record<SetupGuideKey, SetupStep[]> = {
         { kind: "button", label: "Generate access token" },
       ] } },
     { id: "secret", title: "Skopiuj App secret",
-      text: "W ustawieniach aplikacji (Podstawowe) skopiuj App secret — serwer sprawdza nim podpis każdego webhooka.",
+      text: "W ustawieniach aplikacji (Podstawowe) skopiuj App secret. Serwer sprawdza nim podpis każdego webhooka.",
       screen: { title: "App settings → Basic", rows: [
         { kind: "field", label: "App secret", value: "••••••••", focus: true },
       ] } },
@@ -220,7 +220,7 @@ export const setupGuides: Record<SetupGuideKey, SetupStep[]> = {
         { kind: "field", label: "Application ID", value: "000000000000000000" },
       ] } },
     { id: "bot", title: "Włącz bota",
-      text: "W sekcji Bot kliknij Reset Token i skopiuj token. W Privileged Gateway Intents włącz Message Content Intent — bez tego bot nie widzi treści wiadomości.",
+      text: "W sekcji Bot kliknij Reset Token i skopiuj token. W Privileged Gateway Intents włącz Message Content Intent, bez tego bot nie widzi treści wiadomości.",
       screen: { title: "Bot", rows: [
         { kind: "button", label: "Reset Token" },
         { kind: "toggle", label: "Message Content Intent", value: "on", focus: true },
@@ -232,7 +232,7 @@ export const setupGuides: Record<SetupGuideKey, SetupStep[]> = {
         { kind: "menu", label: "Copy Server ID", focus: true },
       ] } },
     { id: "enter", title: "Zaproś bota",
-      text: "W następnym kroku wpisz te dane i dodaj bota do serwera linkiem zaproszenia. Kanały tekstowe pojawią się w zakładce Kanały jako wyłączone — włącz te, które mają trafiać do skrzynki.",
+      text: "W następnym kroku wpisz te dane i dodaj bota do serwera linkiem zaproszenia. Kanały tekstowe pojawią się w zakładce Kanały jako wyłączone. Włącz te, które mają trafiać do skrzynki.",
       screen: { title: "discord.com/oauth2", rows: [
         { kind: "field", label: "Add to server", value: "Acme" },
         { kind: "button", label: "Authorize", focus: true },

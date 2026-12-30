@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/auth")
 class AuthController {
 
+    private final ProfileService profiles;
     private final SessionAuthenticationService authentication;
     private final SecurityContextRepository securityContexts;
     private final PlatformOperators permissions;
@@ -35,7 +36,9 @@ class AuthController {
             SessionAuthenticationService authentication,
             SecurityContextRepository securityContexts,
             PlatformOperators permissions, AuthenticationAbuseGuard abuse, TwoFactorService twoFactor,
-            SignInLog signIns) {
+            SignInLog signIns,
+            ProfileService profiles) {
+        this.profiles = profiles;
         this.authentication = authentication;
         this.securityContexts = securityContexts;
         this.permissions = permissions;
@@ -87,7 +90,8 @@ class AuthController {
         securityContexts.saveContext(context, request, response);
 
         signIns.signedIn(principal, request.getRemoteAddr());
-        return ResponseEntity.ok(CurrentSessionResponse.from(principal, effectivePermissions, setupRequired));
+        return ResponseEntity.ok(CurrentSessionResponse.from(principal, effectivePermissions, setupRequired,
+                profiles.pictureUrl(principal.userId())));
     }
 
     @GetMapping("/me")
@@ -101,7 +105,8 @@ class AuthController {
         return CurrentSessionResponse.from(
                 principal,
                 locked ? List.of() : permissions.sessionPermissions(principal.userId()),
-                locked);
+                locked,
+                profiles.pictureUrl(principal.userId()));
     }
 
     record LoginRequest(@NotNull String email, @NotNull String password,

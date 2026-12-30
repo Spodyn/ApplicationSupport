@@ -168,7 +168,7 @@
         },
         {
           "source": "apps/web/tests/e2e/application.spec.ts",
-          "identifier": "an administrator reactivates an inactive account and copies a one-time token",
+          "identifier": "an administrator reactivates an inactive account and copies a one-time link",
           "layer": "browser",
           "ci": "web",
           "kind": "test"
@@ -5864,6 +5864,71 @@
         {
           "source": "apps/web/tests/unit/log-view.test.tsx",
           "identifier": "apps/web/tests/unit/log-view.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/e2e/redesign.spec.ts",
+          "identifier": "apps/web/tests/e2e/redesign.spec.ts",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "a4f564aab6c8c157f95cff2042da16e39972b4b8",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "Tested locally on 2026-12-30; no server check is claimed here."
+      }
+    },
+    {
+      "id": "USER_PROFILE",
+      "feature": "Own profile and password reset",
+      "status": "IMPLEMENTED",
+      "risk": "HIGH",
+      "expected": "A person edits the own name, job title and picture; colleagues see them in direct messages and on the user list; a password reset link works once for 5 minutes and asks for the two-factor code",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+        "apps/web/tests/unit/profile.test.tsx",
+        "apps/web/tests/e2e/redesign.spec.ts"
+      ],
+      "gap": "A name is split into first and last name at the last space",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/identity/internal/ProfileService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/identity/internal/ProfilePicture.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/identity/internal/UserAdministrationService.java",
+        "apps/web/components/settings/profile-panel.tsx",
+        "apps/web/components/auth/credential-form.tsx"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "USER_PROFILE-POSITIVE",
+          "expected": "A new name and picture appear in direct messages; a reset with the right code sets the password"
+        },
+        "negative": {
+          "id": "USER_PROFILE-NEGATIVE",
+          "expected": "Files other than pictures, a reset without the code and visitors without a session are refused"
+        },
+        "boundary": {
+          "id": "USER_PROFILE-BOUNDARY",
+          "expected": "A link after 5 minutes or after its first use no longer works; pictures end at 2 MB and 4096 pixels"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/profile.test.tsx",
+          "identifier": "apps/web/tests/unit/profile.test.tsx",
           "layer": "frontend",
           "ci": "web",
           "kind": "suite"

@@ -53,13 +53,14 @@ Plaintext password nie trafia do DB, logów, audit, events ani command line.
 - nowy invite unieważnia wcześniejsze aktywne invite tego usera,
 - user nie loguje się przed ustawieniem pierwszego hasła.
 
-Gdy administrator skonfiguruje pocztę systemową (DEC-SYSTEM-MAIL-001, [SYSTEM_MAIL.md](SYSTEM_MAIL.md)), link zaproszenia i resetu jest dodatkowo wysyłany e-mailem, a użytkownik może sam poprosić o reset na stronie `/forgot-password`. Bez skonfigurowanej poczty administrator nadal przekazuje jednorazowy token bezpiecznym kanałem; samodzielny reset nie tworzy wtedy tokenu, a odpowiedź pozostaje neutralna.
+Gdy administrator skonfiguruje pocztę systemową (DEC-SYSTEM-MAIL-001, [SYSTEM_MAIL.md](SYSTEM_MAIL.md)), link zaproszenia i resetu jest dodatkowo wysyłany e-mailem, a użytkownik może sam poprosić o reset na stronie `/forgot-password`. Bez skonfigurowanej poczty administrator nadal przekazuje jednorazowy link bezpiecznym kanałem; samodzielny reset nie tworzy wtedy tokenu, a odpowiedź pozostaje neutralna.
 
 ## Password reset
 
 - minimum 256-bit CSPRNG entropy,
 - hash-only persistence,
-- TTL: 30 minut,
+- link w adresie (`/activate#reset=…`), TTL: 5 minut,
+- konto z włączonym 2FA podaje przy resecie także kod z aplikacji; brak lub zły kod nie zużywa linku, próby liczy wspólny limit 2FA,
 - nowy reset invaliduje wcześniejsze aktywne reset tokens,
 - request endpoint zwraca neutralną odpowiedź,
 - sukces invaliduje wszystkie reset tokens i wszystkie istniejące sessions tego usera.

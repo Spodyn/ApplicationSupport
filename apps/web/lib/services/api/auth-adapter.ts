@@ -32,6 +32,7 @@ function mapCurrentSession(session: CurrentSession): AuthenticatedUser {
     id: session.id,
     fullName: session.displayName,
     email: session.email,
+    avatarUrl: session.pictureUrl ?? undefined,
     role: mapRole(session.role),
     presence: "online",
     createdAt: session.createdAt,
@@ -81,7 +82,12 @@ export const apiCurrentUserRepository: CurrentUserRepository = {
 
   async completeCredential(action: CredentialAction) {
     await prepareCsrfCookie()
-    await authClient.completeCredentialToken({ body: action })
+    try {
+      await authClient.completeCredentialToken({ body: action })
+    } catch (error) {
+      if (isUnauthorizedApiError(error) && error.problem?.code === "TWO_FACTOR_REQUIRED") throw new TwoFactorRequiredError()
+      throw error
+    }
   },
 
   async requestPasswordReset(email: string) {

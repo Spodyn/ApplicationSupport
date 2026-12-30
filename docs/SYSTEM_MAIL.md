@@ -12,7 +12,7 @@
 
 | E-mail | Trigger | Recipient | Contains |
 |---|---|---|---|
-| Password reset | `POST /api/v1/auth/password-reset/request`, or an administrator issues a reset | Account owner | One-time link, valid 30 minutes |
+| Password reset | `POST /api/v1/auth/password-reset/request`, or an administrator issues a reset | Account owner | One-time link, valid 5 minutes |
 | Invitation | Administrator issues an invitation | Invited account | One-time link, valid 24 hours |
 | SLA and operational alert | A notification intent (`sla_breached`, `sla_warning`, `unclaimed_too_long`, `in_progress_too_long`, `integration_disconnected`) matches an enabled e-mail rule | Case owner, all active administrators and/or fixed addresses | Event, Case reference, customer name, severity and a deep link |
 | Company deletion code | A superadmin deletes a removed company before 30 days have passed | The fixed address `usi.platform.deletion-email`, never shown | Six digits, valid 5 minutes |

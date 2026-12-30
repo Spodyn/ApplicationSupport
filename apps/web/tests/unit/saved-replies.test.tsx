@@ -46,7 +46,7 @@ describe("saved reply helpers", () => {
     expect(formatBusinessHours({ timezone: "Europe/Warsaw", intervals: [
       ...[1, 2, 3, 4, 5].map((day) => ({ dayOfWeek: day, start: "08:00:00", end: "16:00:00" })),
       { dayOfWeek: 6, start: "09:00", end: "12:00" },
-    ] }, "pl")).toBe("pon.–pt. 08:00–16:00, sob. 09:00–12:00")
+    ] }, "pl")).toBe("pon.-pt. 08:00-16:00, sob. 09:00-12:00")
     expect(formatBusinessHours(undefined, "pl")).toBeUndefined()
   })
 
@@ -98,7 +98,7 @@ describe("composer saved replies", () => {
     expect(screen.getByRole("listbox", { name: "Gotowe odpowiedzi" })).toBeInTheDocument()
     expect(screen.getAllByRole("option")).toHaveLength(1)
     fireEvent.keyDown(editor, { key: "Enter" })
-    expect(onInsert).toHaveBeenCalledWith("Pracujemy pon.–pt. 08:00–16:00.")
+    expect(onInsert).toHaveBeenCalledWith("Pracujemy pon.-pt. 08:00-16:00.")
     expect(catalog.recordUse).toHaveBeenCalledWith("r2")
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument()
   })

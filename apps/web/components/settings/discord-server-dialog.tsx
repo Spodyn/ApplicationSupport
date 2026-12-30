@@ -59,7 +59,7 @@ function ServerForm({ server, customers, close }: { server?: DiscordServer; cust
       if (server) await actions.update.mutateAsync({ integrationId: server.integrationId, input: form })
       else await actions.create.mutateAsync(form)
       notify.success(server ? t("Zapisano ustawienia serwera Discord") : t("Serwer Discord podłączony"),
-        server ? undefined : t("Kanały tekstowe są w zakładce Kanały — włącz te, które mają trafiać do skrzynki."))
+        server ? undefined : t("Kanały tekstowe są w zakładce Kanały. Włącz te, które mają trafiać do skrzynki."))
       close()
     } catch (error) {
       notify.error(t("Nie udało się zapisać serwera Discord"), describeProviderError(error, t))

@@ -227,7 +227,7 @@ class WhatsAppChannelIntegrationTests {
         assertThat(created.get("grouping_strategy")).isEqualTo("WHATSAPP_CONTACT");
         List<String> bodies = jdbc.queryForList("SELECT body FROM messages WHERE case_id = ? ORDER BY created_at, id", String.class, created.get("id"));
         assertThat(bodies).containsExactly("Dzień dobry, faktura się nie zgadza",
-                "[Image — attachments are not imported from WhatsApp]\nzdjęcie faktury");
+                "[Image, attachments are not imported from WhatsApp]\nzdjęcie faktury");
     }
 
     @Test

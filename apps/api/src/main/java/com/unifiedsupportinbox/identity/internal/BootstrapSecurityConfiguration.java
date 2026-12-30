@@ -195,6 +195,9 @@ class BootstrapSecurityConfiguration {
                         .requestMatchers(HttpMethod.PUT, "/api/v1/users/me/inbox-preferences").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/users/me/appearance-preferences").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/v1/users/me/appearance-preferences").authenticated()
+                        // DEC-USER-PROFILE-001: everyone edits only their own profile and sees colleagues' pictures.
+                        .requestMatchers("/api/v1/users/me/profile", "/api/v1/users/me/profile/picture").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/users/*/picture").authenticated()
                         // DEC-ROUTING-RULES-001: personal "away until" read by round-robin routing.
                         .requestMatchers(HttpMethod.GET, "/api/v1/users/me/away").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/v1/users/me/away").authenticated()

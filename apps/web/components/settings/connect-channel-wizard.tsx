@@ -144,7 +144,7 @@ function SlackSteps({ onManual }: { onManual: () => void }) {
           </Button>
         </div>,
         keys: data && (data.oauthReady
-          ? <p role="status" className="flex items-center gap-1.5 text-xs text-[var(--usi-okt)]"><CheckCircle2 aria-hidden="true" className="size-3.5" />{t("Serwer ma dane aplikacji — możesz instalować.")}</p>
+          ? <p role="status" className="flex items-center gap-1.5 text-xs text-[var(--usi-okt)]"><CheckCircle2 aria-hidden="true" className="size-3.5" />{t("Serwer ma dane aplikacji, możesz instalować.")}</p>
           : <p role="status" className="usi-alert usi-a-warn text-xs"><TriangleAlert aria-hidden="true" className="size-4 shrink-0" />{t("Serwer nie ma jeszcze Client ID lub Client Secret. Po ich zapisaniu odśwież to okno.")}</p>),
         install: <Button size="sm" className="justify-self-start" disabled={!data?.oauthReady || start.isPending} onClick={() => void install()}>
           <ShieldCheck /> {start.isPending ? t("Przekierowanie…") : t("Dodaj do Slacka")}

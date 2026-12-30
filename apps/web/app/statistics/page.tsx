@@ -420,7 +420,7 @@ function AnalyticsDashboard({ data, preset, onSelect, view, onViewChange: setVie
     { metricKey: "ignored", label: t("Zignorowane"), value: formatNumber(data.kpis.ignored), icon: Activity, tone: "neutral", definition: t(metricDefinitions.ignored), direction: "neutral" },
     { metricKey: "claimed", label: t("Przejęte"), value: formatNumber(data.kpis.claimed), icon: Inbox, tone: "info", definition: t(metricDefinitions.claimed), direction: "higher" },
     { metricKey: "backlog", label: t("Aktualny backlog"), value: formatNumber(data.kpis.backlog), icon: Activity, tone: "info", definition: t(metricDefinitions.backlog), direction: "lower" },
-    { metricKey: "slaFirstResponsePercentage", label: t("SLA – pierwsza odpowiedź"), value: formatMaybePercent(data.kpis.slaFirstResponsePercentage), icon: Gauge, tone: "success", definition: t(metricDefinitions.sla), direction: "higher", percentagePoints: true },
+    { metricKey: "slaFirstResponsePercentage", label: t("SLA: pierwsza odpowiedź"), value: formatMaybePercent(data.kpis.slaFirstResponsePercentage), icon: Gauge, tone: "success", definition: t(metricDefinitions.sla), direction: "higher", percentagePoints: true },
     { metricKey: "breachedSla", label: t("Przekroczony SLA pierwszej odpowiedzi"), value: formatNumber(data.kpis.breachedSla), icon: AlertTriangle, tone: "danger", definition: t(metricDefinitions.breached), direction: "lower" },
     { metricKey: "averageClaimMinutes", label: t("Śr. czas przejęcia"), value: formatMaybeDuration(data.kpis.averageClaimMinutes), icon: Clock3, tone: "warning", definition: t(metricDefinitions.claim), direction: "lower" },
     { metricKey: "averageFirstResponseMinutes", label: t("Śr. pierwsza odpowiedź"), value: formatMaybeDuration(data.kpis.averageFirstResponseMinutes), icon: TimerReset, tone: "violet", definition: t(metricDefinitions.response), direction: "lower" },
@@ -492,7 +492,7 @@ function AnalyticsDashboard({ data, preset, onSelect, view, onViewChange: setVie
           </ResponsiveContainer>
         </ChartCard>
 
-        <ChartCard title={t("SLA – pierwsza odpowiedź w czasie")} description={t("Rozstrzygnięte wyniki SLA pierwszej odpowiedzi według daty utworzenia sprawy.")}
+        <ChartCard title={t("SLA: pierwsza odpowiedź w czasie")} description={t("Rozstrzygnięte wyniki SLA pierwszej odpowiedzi według daty utworzenia sprawy.")}
           legend={[[t("W terminie"), "var(--usi-okl)"], [t("Przekroczony termin"), "var(--usi-brl)"]]}>
           <ResponsiveContainer key={locale()} width="100%" height="100%" minWidth={0}>
             <BarChart data={data.slaTimeSeries} stackOffset="expand" margin={{ top: 8, right: 8, bottom: 0, left: 0 }} accessibilityLayer>
@@ -607,7 +607,7 @@ function CurrentWorkTable({ data }: { data: NonNullable<AnalyticsResult["current
                 ? t(item.operationalDeadlineState === "FOLLOW_UP_DUE" ? "Kontakt z klientem wymagany" : "Oczekuje na klienta")
                 : `${item.operationalDeadlineKind} · ${t(item.operationalDeadlineState === "BREACHED" ? "Po terminie" : item.operationalDeadlineState === "WARNING" ? "Zagrożone" : "W normie")}`}
             </span>
-          ) : "—"}</TableCell>
+          ) : "-"}</TableCell>
           <TableCell className="usi-mono-p text-right text-muted-foreground">{new Intl.DateTimeFormat(locale(), { dateStyle: "short", timeStyle: "short" }).format(new Date(item.createdAt))}</TableCell>
         </TableRow>)}</TableBody>
       </EdgeTable>
@@ -761,7 +761,7 @@ function ClientPerformanceTable({ data, onSelect }: { data: ClientPerformance[];
   return (
     <Section title={t("Case’y według klienta")} description={t("Najaktywniejsi klienci i jakość ich obsługi.")} className="min-w-0">
       <EdgeTable className="[&_td]:px-2.5 [&_th]:px-2.5">
-        <TableHeader><TableRow><TableHead>{t("Klient")}</TableHead><TableHead className="text-right">{t("Utworzone")}</TableHead><TableHead className="text-right">{t("Rozwiązane")}</TableHead><TableHead className="text-right">{t("Nie dotyczy")}</TableHead><TableHead className="text-right">Spam</TableHead><TableHead className="text-right"><span className="inline-flex items-center gap-1">SLA<MetricHint label={t("SLA – pierwsza odpowiedź")} definition={metricDefinitions.sla} /></span></TableHead><TableHead className="text-right">{t("Śr. odpowiedź")}</TableHead><TableHead className="text-right">{t("Śr. rozwiązanie")}</TableHead></TableRow></TableHeader>
+        <TableHeader><TableRow><TableHead>{t("Klient")}</TableHead><TableHead className="text-right">{t("Utworzone")}</TableHead><TableHead className="text-right">{t("Rozwiązane")}</TableHead><TableHead className="text-right">{t("Nie dotyczy")}</TableHead><TableHead className="text-right">Spam</TableHead><TableHead className="text-right"><span className="inline-flex items-center gap-1">SLA<MetricHint label={t("SLA: pierwsza odpowiedź")} definition={metricDefinitions.sla} /></span></TableHead><TableHead className="text-right">{t("Śr. odpowiedź")}</TableHead><TableHead className="text-right">{t("Śr. rozwiązanie")}</TableHead></TableRow></TableHeader>
         <TableBody>
           {(showAll ? data : data.slice(0, 6)).map((item) => (
             <TableRow key={item.customerId}>
@@ -796,7 +796,7 @@ function TagPerformanceCard({ data, onSelect }: { data: TagPerformance[]; onSele
         {enabled ? t("W tym okresie nie ma jeszcze otagowanych spraw. Tag pojawia się zwykle do minuty po zamknięciu.")
           : t("Tagowanie jest wyłączone. Administrator włącza je w Ustawienia → AI i tłumaczenie.")}
       </p> : <EdgeTable className="[&_td]:px-2.5 [&_th]:px-2.5">
-        <TableHeader><TableRow><TableHead>{t("Tag")}</TableHead><TableHead className="w-[28%]">{t("Udział")}</TableHead><TableHead className="text-right">{t("Rozwiązane")}</TableHead>{compared && <TableHead className="text-right">{t("Poprzedni okres")}</TableHead>}<TableHead className="text-right"><span className="inline-flex items-center gap-1">SLA<MetricHint label={t("SLA – pierwsza odpowiedź")} definition={metricDefinitions.sla} /></span></TableHead><TableHead className="text-right">{t("Śr. rozwiązanie")}</TableHead></TableRow></TableHeader>
+        <TableHeader><TableRow><TableHead>{t("Tag")}</TableHead><TableHead className="w-[28%]">{t("Udział")}</TableHead><TableHead className="text-right">{t("Rozwiązane")}</TableHead>{compared && <TableHead className="text-right">{t("Poprzedni okres")}</TableHead>}<TableHead className="text-right"><span className="inline-flex items-center gap-1">SLA<MetricHint label={t("SLA: pierwsza odpowiedź")} definition={metricDefinitions.sla} /></span></TableHead><TableHead className="text-right">{t("Śr. rozwiązanie")}</TableHead></TableRow></TableHeader>
         <TableBody>{data.map((item) => <TableRow key={item.tag ?? ""} data-tag-row={item.tag ?? ""}>
           <TableCell>{item.tag
             ? <button type="button" className="rounded text-left hover:underline" onClick={() => onSelect(item.tag!)} title={t("Filtruj statystyki: {{value0}}", { value0: item.tag })}>{item.tag}</button>
@@ -844,7 +844,7 @@ function HeatmapRow({ day, dayIndex, hours, max, getPoint }: { day: string; dayI
       <span className="text-[11.5px] leading-[26px] text-muted-foreground">{day}</span>
       {hours.map((hour) => {
         const value = getPoint(dayIndex, hour)?.value ?? 0
-        const label = t("{{value0}}, {{value1}}:00–{{value2}}:00 · {{value3}} case’ów", { value0: day, value1: hour, value2: hour + 3, value3: value })
+        const label = t("{{value0}}, {{value1}}:00-{{value2}}:00 · {{value3}} case’ów", { value0: day, value1: hour, value2: hour + 3, value3: value })
         return <span key={`${day}-${hour}`} role="img" aria-label={label} title={label} data-heat={value} className="h-[26px] rounded bg-primary" style={{ opacity: 0.08 + value / max * 0.92 }} />
       })}
     </>
@@ -880,7 +880,7 @@ function PerformanceTable({ data }: { data: UserPerformance[] }) {
             <SortableHead label={t("Mediana odpowiedzi")} sortKey="medianResponseMinutes" sort={sort} onSort={setSorting} align="right" definition={metricDefinitions.median} />
             <SortableHead label={t("P90 odpowiedzi")} sortKey="p90ResponseMinutes" sort={sort} onSort={setSorting} align="right" definition={metricDefinitions.p90} />
             <SortableHead label={t("Śr. rozwiązanie")} sortKey="averageResolutionMinutes" sort={sort} onSort={setSorting} align="right" definition={metricDefinitions.resolution} />
-            <SortableHead label="SLA" hint={t("SLA – pierwsza odpowiedź")} sortKey="slaPercentage" sort={sort} onSort={setSorting} align="right" definition={metricDefinitions.userSla} />
+            <SortableHead label="SLA" hint={t("SLA: pierwsza odpowiedź")} sortKey="slaPercentage" sort={sort} onSort={setSorting} align="right" definition={metricDefinitions.userSla} />
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -921,7 +921,7 @@ function SortableHead({ label, hint, sortKey, sort, onSort, align = "left", defi
 }
 
 function SlaBadge({ value }: { value: number | null }) {
-  if (value === null) return <span className="usi-chip usi-c-pa">—</span>
+  if (value === null) return <span className="usi-chip usi-c-pa">-</span>
   return <span className={cn("usi-chip usi-mono-p tabular-nums", value >= 0.85 ? "usi-c-ok" : value >= 0.7 ? "usi-c-rk" : "usi-c-br")}>{formatPercent(value)}</span>
 }
 
@@ -946,11 +946,11 @@ function DashboardFilterSelect({ value, onChange, options, label, allLabel }: { 
 const axisTick = { fill: "var(--usi-mu)", fontSize: 11 }
 
 function formatMaybeDuration(value: number | null) {
-  return value === null ? "—" : formatDuration(value)
+  return value === null ? "-" : formatDuration(value)
 }
 
 function formatMaybePercent(value: number | null) {
-  return value === null ? "—" : formatPercent(value)
+  return value === null ? "-" : formatPercent(value)
 }
 
 function getComparisonLabel(preset: DatePreset, range?: string) {
@@ -972,6 +972,6 @@ function formatLongDate(value: ReactNode) {
 function formatRange(from: string, to: string) {
   const format = (value: string) => value
     ? new Intl.DateTimeFormat(locale(), { day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(`${value}T12:00:00.000Z`))
-    : "—"
-  return `${format(from)} – ${format(to)}`
+    : "-"
+  return `${format(from)} - ${format(to)}`
 }

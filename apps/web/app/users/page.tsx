@@ -115,7 +115,7 @@ export default function UsersRoute() {
     expiresAt: string
     emailQueued?: boolean
   } | null>(null)
-  const [tokenCopied, setTokenCopied] = useState(false)
+  const [linkCopied, setLinkCopied] = useState(false)
 
   const query = useMemo(
     () => ({
@@ -144,7 +144,7 @@ export default function UsersRoute() {
       const result = kind === "invitation"
         ? await actions.issueInvitation.mutateAsync(user.id)
         : await actions.issuePasswordReset.mutateAsync(user.id)
-      setTokenCopied(false)
+      setLinkCopied(false)
       setCredentialResult({ kind, user, ...result })
     } catch (error) {
       notify.error(t("Nie udało się wygenerować bezpiecznego linku"), getErrorMessage(error))
@@ -163,13 +163,17 @@ export default function UsersRoute() {
     }
   }, [actions.save, t])
 
-  const copyToken = async () => {
+  // The person opens one address; the token sits after "#", which browsers never send to a server.
+  const oneTimeLink = credentialResult
+    ? [window.location.origin, "/activate#", credentialResult.kind, "=", credentialResult.token].join("") : ""
+
+  const copyLink = async () => {
     if (!credentialResult) return
     try {
-      await navigator.clipboard.writeText(credentialResult.token)
-      setTokenCopied(true)
+      await navigator.clipboard.writeText(oneTimeLink)
+      setLinkCopied(true)
     } catch {
-      notify.error(t("Nie udało się skopiować tokenu"), t("Zaznacz token i skopiuj go ręcznie."))
+      notify.error(t("Nie udało się skopiować linku"), t("Zaznacz link i skopiuj go ręcznie."))
     }
   }
 
@@ -190,12 +194,12 @@ export default function UsersRoute() {
         className: "min-w-64",
         cell: (user) => (
           <div className="flex items-center gap-[11px]">
-            <InitialsAvatar name={user.fullName} seed={user.id} size={34} tone={user.id === currentUserId ? "me" : "color"}
+            <InitialsAvatar name={user.fullName} src={user.pictureUrl} seed={user.id} size={34} tone={user.id === currentUserId ? "me" : "color"}
               presence={user.presence} presenceLabel={t("Obecność: {{value0}}", { value0: t(userPresenceLabels[user.presence]) })}
               style={{ "--usi-pres-border": "var(--usi-card)" } as CSSProperties} />
             <div className="min-w-0">
               <p className="truncate font-semibold">{user.fullName}{user.id === currentUserId && <span className="text-xs font-normal text-muted-foreground"> · {t("to Ty")}</span>}</p>
-              <p className="truncate text-[12.5px] text-muted-foreground">{user.email}</p>
+              <p className="truncate text-[12.5px] text-muted-foreground">{user.jobTitle ? `${user.email} · ${user.jobTitle}` : user.email}</p>
             </div>
           </div>
         ),
@@ -476,7 +480,7 @@ export default function UsersRoute() {
           <DialogHeader>
             <DialogTitle>{credentialResult?.kind === "invitation" ? t("Zaproszenie gotowe") : t("Reset hasła gotowy")}</DialogTitle>
             <DialogDescription>
-              {t("Token jest widoczny tylko teraz. Przekaż go użytkownikowi bezpiecznym kanałem i poproś o ustawienie hasła na stronie /activate; wygaśnie")} {credentialResult ? formatDateTime(credentialResult.expiresAt) : ""}.
+              {t("Link jest widoczny tylko teraz i działa jeden raz. Przekaż go tej osobie prywatnie. Wygaśnie")} {credentialResult ? formatDateTime(credentialResult.expiresAt) : ""}.
             </DialogDescription>
           </DialogHeader>
           {credentialResult?.emailQueued ? (
@@ -485,11 +489,11 @@ export default function UsersRoute() {
             </p>
           ) : null}
           <div className="grid gap-2">
-            <Label htmlFor="credential-token">{t("Jednorazowy token dla")} {credentialResult?.user.fullName}</Label>
+            <Label htmlFor="credential-token">{t("Jednorazowy link dla")} {credentialResult?.user.fullName}</Label>
             <div className="flex gap-2">
-              <Input id="credential-token" readOnly value={credentialResult?.token ?? ""} onFocus={(event) => event.currentTarget.select()} />
-              <Button type="button" variant="outline" onClick={() => void copyToken()} aria-live="polite">
-                {tokenCopied ? <><Check /> {t("Skopiowano")}</> : <><Copy /> {t("Kopiuj")}</>}
+              <Input id="credential-token" readOnly value={oneTimeLink} onFocus={(event) => event.currentTarget.select()} />
+              <Button type="button" variant="outline" onClick={() => void copyLink()} aria-live="polite">
+                {linkCopied ? <><Check /> {t("Skopiowano")}</> : <><Copy /> {t("Kopiuj")}</>}
               </Button>
             </div>
           </div>

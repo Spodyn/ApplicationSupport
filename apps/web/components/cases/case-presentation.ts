@@ -127,7 +127,7 @@ export function toPresentation(record: InboxCase, t: Translate, now: number): Ca
     statusTone,
     sla: paused && !terminal ? `SLA · ${t("Wstrzymane")}` : dueAt && !terminal
       ? deadlineLabel(kind, overdue, countdown, clock, t)
-      : t("SLA —"),
+      : t("SLA -"),
     // The industry abbreviation stays available on hover for people who know it.
     slaTitle: dueAt && !terminal ? (kind === "FRT" || kind === "NRT" ? `${kind} · ${timeLabel(dueAt)}` : timeLabel(dueAt)) : undefined,
     slaDueAt: dueAt && !terminal ? dueAt : undefined,

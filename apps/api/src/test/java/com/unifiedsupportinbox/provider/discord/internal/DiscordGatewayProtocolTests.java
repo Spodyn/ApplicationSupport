@@ -44,7 +44,7 @@ class DiscordGatewayProtocolTests {
                 """));
         assertThat(message.authorName()).isEqualTo("Kasia z ACME");
         assertThat(message.referencedMessageId()).isEqualTo("444444444444444440");
-        assertThat(message.content()).isEqualTo("Proszę o pomoc\n[Attachment — attachments are not imported from Discord]");
+        assertThat(message.content()).isEqualTo("Proszę o pomoc\n[Attachment: attachments are not imported from Discord]");
 
         assertThat(DiscordGatewayProtocol.message(JSON.readTree("""
                 {"id":"444444444444444441","channel_id":"333333333333333333","guild_id":"111111111111111111","type":0,

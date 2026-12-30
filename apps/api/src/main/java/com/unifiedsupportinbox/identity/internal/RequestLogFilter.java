@@ -56,10 +56,12 @@ final class RequestLogFilter extends OncePerRequestFilter {
 
     private void record(HttpServletRequest request, int status, UsiSessionPrincipal user, long milliseconds) {
         if (!request.getRequestURI().startsWith("/api/")) return;
+        // The update agent asks for work every two seconds; only its failures are worth a line.
+        boolean poll = request.getRequestURI().startsWith("/api/v1/platform-agent/");
         String route = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE) instanceof String pattern ? pattern : "unmatched";
         String code = request.getAttribute(ApiProblemFactory.PROBLEM_CODE_ATTRIBUTE) instanceof String value ? value : null;
         boolean read = request.getMethod().equals("GET") || request.getMethod().equals("HEAD");
-        if (!read || status >= 400 || milliseconds >= SLOW_MILLISECONDS) {
+        if (!read && !poll || status >= 400 || milliseconds >= SLOW_MILLISECONDS) {
             LOGGER.atLevel(status >= 500 ? org.slf4j.event.Level.ERROR : status >= 400 ? org.slf4j.event.Level.WARN : org.slf4j.event.Level.INFO)
                     .log("{} {} -> {} in {} ms{}", request.getMethod(), route, status, milliseconds, code == null ? "" : " " + code);
         }

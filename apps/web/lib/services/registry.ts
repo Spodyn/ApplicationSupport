@@ -5,6 +5,7 @@ import { apiInboxRepository } from "./api/inbox-adapter"
 import { apiDirectMessagesRepository } from "./api/direct-messages-adapter"
 import { apiAnalyticsRepository } from "./api/analytics-adapter"
 import { apiInboxPreferencesRepository } from "./api/inbox-preferences-adapter"
+import { apiProfileRepository } from "./api/profile-adapter"
 import { apiAppearanceRepository } from "./api/appearance-adapter"
 import { apiMailRepository } from "./api/mail-adapter"
 import { apiLogRepository } from "./api/logs-adapter"
@@ -27,6 +28,7 @@ import { apiTwoFactorRepository } from "./api/two-factor-adapter"
 export const serviceRegistry = {
   currentUser: apiCurrentUserRepository,
   inboxPreferences: apiInboxPreferencesRepository,
+  profile: apiProfileRepository,
   appearance: apiAppearanceRepository,
   inbox: apiInboxRepository,
   directMessages: apiDirectMessagesRepository,

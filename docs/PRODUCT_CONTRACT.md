@@ -49,7 +49,7 @@ Rules:
 - Password hashing uses Argon2id. Password length is 12-128 Unicode characters. No forced composition rules, periodic rotation or security questions.
 - Login failures are generic. Hash parameters are rehashed on successful login when they become outdated.
 - Invitation tokens use at least 256 bits of CSPRNG entropy, are stored only as a hash, expire after 24 hours, are one-time-use, and a new invitation invalidates older active invitations for that user.
-- Password reset tokens use at least 256 bits of CSPRNG entropy, are stored only as a hash, expire after 30 minutes, and a successful reset invalidates all reset tokens and all sessions for that user.
+- Password reset tokens use at least 256 bits of CSPRNG entropy, are stored only as a hash, expire after 5 minutes (DEC-PASSWORD-RESET-001), and a successful reset invalidates all reset tokens and all sessions for that user.
 - The first administrator is created by a controlled local/server bootstrap command, not a public endpoint. It only works when no active ADMIN exists; the password must not be placed on the command line or in logs.
 - Future OIDC/SSO, if introduced, maps to the same canonical user/session model and must not grant permissions from untrusted identity-provider claims by default.
 

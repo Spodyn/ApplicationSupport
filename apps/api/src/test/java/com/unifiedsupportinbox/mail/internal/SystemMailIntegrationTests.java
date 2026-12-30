@@ -200,7 +200,7 @@ class SystemMailIntegrationTests {
         JsonNode list = JSON.readTree(PLAIN.send(HttpRequest.newBuilder(mailpitApi.resolve("/api/v1/messages")).build(),
                 HttpResponse.BodyHandlers.ofString()).body());
         assertThat(list.path("messages").size()).isEqualTo(2);
-        assertThat(list.path("messages").get(0).path("Subject").asString()).contains("Przekroczone SLA");
+        assertThat(list.path("messages").get(0).path("Subject").asString()).contains("SLA breached");
     }
 
     @Test

@@ -242,9 +242,9 @@ function EnvironmentCard({ environment, releases, busy, onAction, onArchive, onI
       <JobStatus job={job} />
 
       <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[13px] sm:grid-cols-4">
-        <Fact label={t("Wersja")} value={environment.release ?? "—"} />
-        <Fact label={t("Aktywne konta")} value={environment.activeUsers ?? "—"} />
-        <Fact label={t("Połączone usługi")} value={environment.connectedProviders ?? "—"} />
+        <Fact label={t("Wersja")} value={environment.release ?? "-"} />
+        <Fact label={t("Aktywne konta")} value={environment.activeUsers ?? "-"} />
+        <Fact label={t("Połączone usługi")} value={environment.connectedProviders ?? "-"} />
         <Fact label={t("Ostatnia kopia")} value={environment.lastBackupAt ? formatDateTime(environment.lastBackupAt) : t("brak")} />
       </dl>
 
@@ -277,7 +277,7 @@ function JobStatus({ job }: { job?: EnvironmentJob }) {
     <>
       {job && jobActive(job) && (
         <p role="status" className="usi-alert usi-a-info text-[13px]"><Loader2 aria-hidden="true" className="size-4 animate-spin" />
-          <span>{t(jobLabels[job.kind] ?? "Operacja w toku")}{job.status === "QUEUED" ? ` — ${t("czeka w kolejce")}` : job.step ? ` — ${t(stepLabels[job.step] ?? "w toku")}` : ""}</span></p>
+          <span>{t(jobLabels[job.kind] ?? "Operacja w toku")}{job.status === "QUEUED" ? `: ${t("czeka w kolejce")}` : job.step ? `: ${t(stepLabels[job.step] ?? "w toku")}` : ""}</span></p>
       )}
       {job?.status === "FAILED" && (
         <p role="alert" className="usi-alert usi-a-warn text-[13px]"><TriangleAlert aria-hidden="true" className="size-4" />
@@ -429,7 +429,7 @@ function CreateDialog({ pending, onClose, onSubmit }: { pending: boolean; onClos
             <DialogDescription>{t("Powstanie osobny HDInbox z własną bazą i hasłami. Zajmie to kilka minut; możesz zamknąć tę stronę.")}</DialogDescription>
           </DialogHeader>
           <LabelledInput label={t("Nazwa firmy")} value={name} onChange={setName} maxLength={120} />
-          <LabelledInput label={t("Adres")} hint={t("3–31 znaków: małe litery, cyfry i myślniki. Później nie można go zmienić.")} value={address} onChange={setSlug} maxLength={31} pattern="[a-z][a-z0-9\-]{1,29}[a-z0-9]" />
+          <LabelledInput label={t("Adres")} hint={t("3-31 znaków: małe litery, cyfry i myślniki. Później nie można go zmienić.")} value={address} onChange={setSlug} maxLength={31} pattern="[a-z][a-z0-9\-]{1,29}[a-z0-9]" />
           <LabelledInput label={t("Imię i nazwisko administratora")} value={adminName} onChange={setAdminName} maxLength={200} />
           <LabelledInput label={t("E-mail administratora")} type="email" value={adminEmail} onChange={setAdminEmail} maxLength={320} />
           <DialogFooter><Button type="button" variant="outline" onClick={onClose}>{t("Anuluj")}</Button><Button type="submit" disabled={pending}>{t("Utwórz")}</Button></DialogFooter>

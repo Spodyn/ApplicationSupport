@@ -335,7 +335,7 @@ export function MailNotificationRules() {
     item.type === "admins" ? t("Administratorzy") : item.type === "case_owner" ? t("Właściciel sprawy") : item.value)
 
   return (
-    <SettingsCard title={t("Powiadomienia e-mail")} description={t("Kto dostaje e-mail przy przekroczeniu SLA i innych alertach. E-mail zawiera tylko numer sprawy, klienta i link — nigdy treść rozmowy.")}
+    <SettingsCard title={t("Powiadomienia e-mail")} description={t("Kto dostaje e-mail przy przekroczeniu SLA i innych alertach. E-mail zawiera tylko numer sprawy, klienta i link, nigdy treść rozmowy.")}
       actions={<Button size="sm" onClick={() => open(blankRule)}><Plus /> {t("Dodaj regułę")}</Button>}>
       {rules.isError ? <ErrorState onRetry={() => void rules.refetch()} /> : (
         <div className="overflow-x-auto rounded-[var(--usi-r)] border border-border">
@@ -445,7 +445,7 @@ function DeliveriesCard() {
                   <TableCell><Badge variant={delivery.status === "sent" ? "secondary" : delivery.status === "failed" ? "destructive" : "outline"}>{t(deliveryStatusLabels[delivery.status])}</Badge></TableCell>
                   <TableCell className="tabular-nums">{delivery.attempts}</TableCell>
                   <TableCell className="text-xs text-muted-foreground">{formatDateTime(delivery.createdAt)}</TableCell>
-                  <TableCell className="text-xs">{delivery.lastErrorCode ? t(mailErrorLabels[delivery.lastErrorCode] ?? "Nie udało się połączyć z serwerem SMTP.") : "—"}</TableCell>
+                  <TableCell className="text-xs">{delivery.lastErrorCode ? t(mailErrorLabels[delivery.lastErrorCode] ?? "Nie udało się połączyć z serwerem SMTP.") : "-"}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

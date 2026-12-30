@@ -160,7 +160,7 @@ class PushNotificationIntegrationTests {
         assertThat(projector.messageCreated(first)).isZero();
         assertThat(projector.messageCreated(reply)).isEqualTo(1);
         assertThat(jdbc.queryForList("SELECT kind || ':' || title FROM push_deliveries WHERE user_id = ? ORDER BY created_at", String.class, owner))
-                .containsExactly("ASSIGNED:Przypisano Ci sprawę " + reference(caseId), "CUSTOMER_REPLY:Nowa odpowiedź klienta — " + reference(caseId));
+                .containsExactly("ASSIGNED:Przypisano Ci sprawę " + reference(caseId), "CUSTOMER_REPLY:Nowa odpowiedź klienta: " + reference(caseId));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM push_deliveries WHERE user_id = ?", Integer.class, admin)).isZero();
     }
 
@@ -203,7 +203,7 @@ class PushNotificationIntegrationTests {
         assertThat(projector.slaWarnings(Instant.now())).isEqualTo(1);
         assertThat(projector.slaWarnings(Instant.now())).isZero();
         assertThat(jdbc.queryForObject("SELECT title FROM push_deliveries WHERE kind = 'SLA_WARNING'", String.class))
-                .matches("SLA za (9|10) min — " + reference(caseId));
+                .matches("SLA za (9|10) min: " + reference(caseId));
     }
 
     @Test

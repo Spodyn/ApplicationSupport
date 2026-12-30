@@ -69,6 +69,7 @@ class PlatformIntegrationTests {
         jdbc.update("UPDATE mail_settings SET enabled = FALSE, password_ciphertext = NULL");
         jdbc.update("DELETE FROM spring_session");
         jdbc.update("UPDATE organization_settings SET two_factor_policy = 'OFF', updated_by = NULL");
+        jdbc.update("DELETE FROM direct_conversations");
         jdbc.update("DELETE FROM users");
         ownerId = user("owner@example.test", UserRole.ADMIN);
         context.getBean(PlatformOperators.class).run(new DefaultApplicationArguments());
@@ -286,6 +287,76 @@ class PlatformIntegrationTests {
         // A new link does not lock out an administrator who already works.
         assertThat(service("/api/v1/provisioning/admins", PROVISIONING_TOKEN, body).statusCode()).isEqualTo(200);
         assertThat(new Browser().login("new-admin@example.test", null).statusCode()).isEqualTo(200);
+    }
+
+    @Test void everyoneEditsTheirOwnProfileAndColleaguesSeeItInDirectMessages() throws Exception {
+        UUID personId = user("person@example.test", UserRole.USER);
+        UUID colleagueId = user("colleague@example.test", UserRole.USER);
+        var person = new Browser();
+        person.login("person@example.test", null);
+        var colleague = new Browser();
+        colleague.login("colleague@example.test", null);
+        String profile = "/api/v1/users/me/profile";
+
+        assertThat(person.send("PUT", profile, "{\"firstName\":\" \",\"lastName\":\"Nowak\"}").statusCode()).isEqualTo(400);
+        var saved = person.send("PUT", profile, "{\"firstName\":\" Anna  Maria \",\"lastName\":\"Nowak\",\"jobTitle\":\"Wsparcie\"}");
+        assertThat(saved.statusCode()).as(saved.body()).isEqualTo(200);
+        var read = JSON.readTree(person.send("GET", profile, null).body());
+        assertThat(read.path("fullName").asString()).isEqualTo("Anna Maria Nowak");
+        assertThat(read.path("firstName").asString()).isEqualTo("Anna Maria");
+        assertThat(jdbc.queryForObject("SELECT role FROM users WHERE id = ?", String.class, personId)).isEqualTo("USER");
+
+        assertThat(person.upload(profile + "/picture", "<svg/>".getBytes(java.nio.charset.StandardCharsets.UTF_8)).statusCode()).isEqualTo(400);
+        var uploaded = person.upload(profile + "/picture", ProfilePictureTests.image("png", 300, 200));
+        assertThat(uploaded.statusCode()).as(uploaded.body()).isEqualTo(200);
+        String url = JSON.readTree(uploaded.body()).path("pictureUrl").asString();
+        assertThat(url).startsWith("/api/v1/users/" + personId + "/picture?v=");
+        assertThat(JSON.readTree(person.send("GET", "/api/v1/auth/me", null).body()).path("pictureUrl").asString()).isEqualTo(url);
+
+        var seen = JSON.readTree(colleague.send("GET", "/api/v1/direct-messages/recipients?search=Anna", null).body()).path("items").get(0);
+        assertThat(seen.path("pictureUrl").asString()).isEqualTo(url);
+        assertThat(seen.path("jobTitle").asString()).isEqualTo("Wsparcie");
+        var conversation = colleague.send("POST", "/api/v1/direct-messages/conversations", "{\"recipientId\":\"" + personId + "\"}");
+        assertThat(JSON.readTree(conversation.body()).path("recipient").path("pictureUrl").asString()).as(conversation.body()).isEqualTo(url);
+        var picture = colleague.send("GET", url, null);
+        assertThat(picture.statusCode()).isEqualTo(200);
+        assertThat(picture.headers().firstValue("Content-Type")).contains("image/jpeg");
+        assertThat(picture.headers().firstValue("Cache-Control").orElse("")).contains("private");
+        assertThat(new Browser().send("GET", url, null).statusCode()).as("signed-out visitor").isEqualTo(401);
+        assertThat(colleague.send("GET", "/api/v1/users/" + colleagueId + "/picture", null).statusCode()).isEqualTo(404);
+
+        assertThat(JSON.readTree(person.send("DELETE", profile + "/picture", null).body()).path("pictureUrl").isString()).isFalse();
+        assertThat(colleague.send("GET", url, null).statusCode()).isEqualTo(404);
+        assertThat(jdbc.queryForList("SELECT action FROM audit_events WHERE entity_id = ? AND action LIKE 'USER_P%'", String.class, personId))
+                .contains("USER_PROFILE_UPDATED", "USER_PICTURE_UPDATED", "USER_PICTURE_REMOVED");
+    }
+
+    @Test void aResetLinkLastsFiveMinutesAndAsksForTheTwoFactorCode() throws Exception {
+        UUID personId = user("person@example.test", UserRole.USER);
+        owner.login("owner@example.test", null);
+        enableTwoFactor(owner);
+        var person = new Browser();
+        person.login("person@example.test", null);
+        byte[] secret = enableTwoFactor(person);
+        var issued = JSON.readTree(owner.send("POST", "/api/v1/admin/users/" + personId + "/password-reset", null).body());
+        assertThat(Instant.parse(issued.path("expiresAt").asString())).isBefore(Instant.now().plusSeconds(301));
+
+        String changed = PASSWORD + "-new";
+        String body = "{\"token\":\"" + issued.path("token").asString() + "\",\"password\":\"" + changed + "\"%s}";
+        String path = "/api/v1/auth/credentials/complete";
+        var visitor = new Browser();
+        assertThat(code(visitor.send("POST", path, body.formatted("")))).isEqualTo("TWO_FACTOR_REQUIRED");
+        assertThat(code(visitor.send("POST", path, body.formatted(",\"twoFactorCode\":\"000000\"")))).isEqualTo("TWO_FACTOR_CODE_INVALID");
+        assertThat(person.send("GET", "/api/v1/auth/me", null).statusCode()).as("nothing changed yet").isEqualTo(200);
+        String next = ",\"twoFactorCode\":\"" + Totp.code(secret, Totp.step(Instant.now()) + 1) + "\"";
+        assertThat(visitor.send("POST", path, body.formatted(next)).statusCode()).isEqualTo(204);
+        assertThat(person.send("GET", "/api/v1/auth/me", null).statusCode()).as("other sessions end").isEqualTo(401);
+        assertThat(visitor.send("POST", path, body.formatted(next)).statusCode()).as("one use").isEqualTo(400);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE action = 'USER_PASSWORD_CHANGED'", Integer.class)).isPositive();
+
+        String expired = JSON.readTree(owner.send("POST", "/api/v1/admin/users/" + personId + "/password-reset", null).body()).path("token").asString();
+        jdbc.update("UPDATE account_action_tokens SET created_at = created_at - INTERVAL '6 minutes', expires_at = expires_at - INTERVAL '6 minutes' WHERE used_at IS NULL");
+        assertThat(visitor.send("POST", path, "{\"token\":\"" + expired + "\",\"password\":\"" + changed + "\"}").statusCode()).isEqualTo(400);
     }
 
     @Test void onlyASuperadminWithAFreshCodeAppointsAnotherAndTheLastOneStays() throws Exception {
@@ -551,6 +622,20 @@ class PlatformIntegrationTests {
                     .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));
             if (headers.length > 0) request.headers(headers);
             return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        }
+
+        HttpResponse<String> upload(String path, byte[] file) throws Exception {
+            send("GET", "/api/v1/auth/me", null);
+            String csrf = cookies.getCookieStore().getCookies().stream().filter(cookie -> cookie.getName().equals("XSRF-TOKEN"))
+                    .map(HttpCookie::getValue).findFirst().orElse("");
+            var body = new java.io.ByteArrayOutputStream();
+            body.writeBytes("--test\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.png\"\r\nContent-Type: image/png\r\n\r\n"
+                    .getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            body.writeBytes(file);
+            body.writeBytes("\r\n--test--\r\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            return http.send(HttpRequest.newBuilder(origin.resolve(path)).header("Content-Type", "multipart/form-data; boundary=test")
+                    .header("X-XSRF-TOKEN", csrf).PUT(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray())).build(),
+                    HttpResponse.BodyHandlers.ofString());
         }
     }
 }

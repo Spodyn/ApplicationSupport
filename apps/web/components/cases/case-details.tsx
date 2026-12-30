@@ -51,7 +51,7 @@ export function CaseDetails({ item, record, activity, items, contactName, curren
           <dt>{t("Tag (AI)")}</dt>
           <dd className="flex flex-wrap items-center justify-end gap-1.5">
             {insight.urgent && <span className="usi-chip usi-c-br h-[18px] text-[10.5px]">{t("Pilne")}</span>}
-            <span>{insight.topic ?? "—"}</span>
+            <span>{insight.topic ?? "-"}</span>
           </dd>
         </div>}
         <div className="usi-row">

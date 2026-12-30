@@ -21,7 +21,7 @@ export function ConversationSummary({ text, pending, error, onClose }: { text?: 
         {pending ? <p role="status" className="text-muted-foreground">{t("Tworzenie podsumowania…")}</p>
           : error ? <p role="alert" className="text-destructive">{aiError(error, "ai")}</p>
           : <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</p>}
-        {!pending && text && <p className="mt-1 text-[11.5px] text-muted-foreground">{t("Wygenerowane automatycznie — sprawdź przed użyciem.")}</p>}
+        {!pending && text && <p className="mt-1 text-[11.5px] text-muted-foreground">{t("Wygenerowane automatycznie, sprawdź przed użyciem.")}</p>}
       </div>
       {!pending && <button type="button" className="usi-btn usi-btn-g usi-btn-i size-7 shrink-0" aria-label={t("Zamknij podsumowanie")} onClick={onClose}>
         <X aria-hidden="true" className="size-4" />

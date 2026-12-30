@@ -111,7 +111,7 @@ export function formatBusinessHours(summary: BusinessHoursSummary | undefined, l
   if (!summary || summary.intervals.length === 0) return undefined
   const byDay = new Map<number, string>()
   for (const interval of [...summary.intervals].sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.start.localeCompare(b.start))) {
-    const hours = `${interval.start.slice(0, 5)}–${interval.end.slice(0, 5)}`
+    const hours = `${interval.start.slice(0, 5)}-${interval.end.slice(0, 5)}`
     byDay.set(interval.dayOfWeek, byDay.has(interval.dayOfWeek) ? `${byDay.get(interval.dayOfWeek)}, ${hours}` : hours)
   }
   const groups: Array<{ from: number; to: number; hours: string }> = []
@@ -123,7 +123,7 @@ export function formatBusinessHours(summary: BusinessHoursSummary | undefined, l
     else groups.push({ from: day, to: day, hours })
   }
   const names = dayNames[language]
-  return groups.map((group) => `${names[group.from - 1]}${group.to > group.from ? `–${names[group.to - 1]}` : ""} ${group.hours}`).join(", ")
+  return groups.map((group) => `${names[group.from - 1]}${group.to > group.from ? `-${names[group.to - 1]}` : ""} ${group.hours}`).join(", ")
 }
 
 /** Ignores case and diacritics; "ł" has no decomposed form, so it is replaced on its own. */

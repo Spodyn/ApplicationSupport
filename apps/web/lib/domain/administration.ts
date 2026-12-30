@@ -31,6 +31,8 @@ export interface AdministrationUser {
   validUntil?: string
   activeAssignedCases: number
   lastLoginAt?: string
+  jobTitle?: string
+  pictureUrl?: string
   permissions: AdministrationPermission[]
 }
 

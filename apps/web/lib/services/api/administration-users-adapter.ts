@@ -15,6 +15,8 @@ type ApiUser = {
   lastLoginAt?: string | null
   presence: "online" | "away" | "offline"
   activeAssignedCases: number
+  jobTitle?: string | null
+  pictureUrl?: string | null
   permissions?: AdministrationPermission[]
 }
 
@@ -25,6 +27,8 @@ function mapUser(user: ApiUser): AdministrationUser {
     validFrom: user.validFrom?.slice(0, 10) ?? "",
     validUntil: user.validUntil?.slice(0, 10),
     lastLoginAt: user.lastLoginAt ?? undefined,
+    jobTitle: user.jobTitle ?? undefined,
+    pictureUrl: user.pictureUrl ?? undefined,
   }
 }
 

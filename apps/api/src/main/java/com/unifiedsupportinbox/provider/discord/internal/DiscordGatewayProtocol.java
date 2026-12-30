@@ -95,9 +95,9 @@ final class DiscordGatewayProtocol {
         if (guildId == null || channelId == null || messageId == null || authorId == null) return null;
         String content = data.path("content").asText("");
         if (content.isBlank() && !data.path("attachments").isEmpty()) {
-            content = "[Attachment — attachments are not imported from Discord]";
+            content = "[Attachment: attachments are not imported from Discord]";
         } else if (!content.isBlank() && !data.path("attachments").isEmpty()) {
-            content = content + "\n[Attachment — attachments are not imported from Discord]";
+            content = content + "\n[Attachment: attachments are not imported from Discord]";
         }
         content = clean(content, MAX_CONTENT);
         if (content.isBlank()) return null;

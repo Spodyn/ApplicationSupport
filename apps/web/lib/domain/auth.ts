@@ -16,4 +16,6 @@ export interface LoginCredentials {
 export interface CredentialAction {
   token: string
   password: string
+  /** Authenticator code, once the server asks for it. */
+  twoFactorCode?: string
 }

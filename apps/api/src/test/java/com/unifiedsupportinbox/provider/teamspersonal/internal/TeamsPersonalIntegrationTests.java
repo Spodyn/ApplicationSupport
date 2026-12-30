@@ -184,7 +184,7 @@ class TeamsPersonalIntegrationTests {
         drain();
         UUID caseId = jdbc.queryForObject("SELECT id FROM cases WHERE provider = 'TEAMS_PERSONAL'", UUID.class);
         assertThat(bodies(caseId)).containsExactly("Dzień dobry",
-                "Zrzut ekranu\n[Attachment — only images are imported from personal Teams]");
+                "Zrzut ekranu\n[Attachment: only images are imported from personal Teams]");
         assertThat(jdbc.queryForObject("SELECT author_name FROM messages WHERE case_id = ? LIMIT 1", String.class, caseId)).isEqualTo("Kasia");
         assertThat(count("SELECT count(*) FROM integrations WHERE provider = 'TEAMS_PERSONAL' AND last_event_at IS NOT NULL")).as("Integrations shows the last event").isOne();
 

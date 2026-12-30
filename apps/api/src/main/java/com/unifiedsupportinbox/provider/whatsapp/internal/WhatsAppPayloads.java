@@ -89,7 +89,7 @@ final class WhatsAppPayloads {
     }
 
     private static String placeholder(String label, String caption) {
-        String marker = "[" + label + " — attachments are not imported from WhatsApp]";
+        String marker = "[" + label + ", attachments are not imported from WhatsApp]";
         return caption == null || caption.isBlank() ? marker : marker + "\n" + caption;
     }
 
