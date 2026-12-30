@@ -2298,7 +2298,7 @@ test('appearance persists on the account across sign-out and another browser wit
 
   await page.getByRole('link', {name: 'Settings', exact: true}).click()
   // Every user manages personal saved replies (DEC-SAVED-REPLIES-001).
-  await expect(page.getByRole('tab')).toHaveText(['Personalization', 'Account security', 'Inbox preferences', 'Saved replies'])
+  await expect(page.getByRole('tab')).toHaveText(['My profile', 'Personalization', 'Account security', 'Inbox preferences', 'Saved replies'])
   await page.getByRole('radio', {name: 'Azure Precision'}).check()
   await page.getByRole('radio', {name: 'Light'}).check()
   await expect.poll(preference(page)).toEqual({look: 'PRECISION', mode: 'LIGHT', saved: true})
