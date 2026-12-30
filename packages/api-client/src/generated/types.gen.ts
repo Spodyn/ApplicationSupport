@@ -623,7 +623,7 @@ export type ApiOrganizationSettingsControllerSettingsView = {
   "rolePermissions"?: Array<ApiOrganizationSettingsControllerRolePermissionsView>
   "warningBeforeDeadlineMinutes": number
   "businessHoursOnly": boolean
-  "twoFactorPolicy": "OFF" | "ADMINS" | "EVERYONE"
+  "twoFactorPolicy"?: "OFF" | "ADMINS" | "EVERYONE"
 }
 
 export type ApiOrganizationSettingsControllerSlaDisplayInput = {
@@ -1522,7 +1522,7 @@ export type CurrentSession = {
   "role": UserRole
   "createdAt": string
   "effectivePermissions": Array<EffectivePermission>
-  "twoFactorSetupRequired": boolean
+  "twoFactorSetupRequired"?: boolean
 }
 
 export type CursorDirection = "ASC" | "DESC"
