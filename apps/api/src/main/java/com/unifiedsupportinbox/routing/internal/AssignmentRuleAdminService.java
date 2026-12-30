@@ -25,7 +25,7 @@ class AssignmentRuleAdminService {
     static final int MAX_RULES = 100;
     static final int MAX_PHRASE_LENGTH = 100;
     static final int MAX_TOPIC_LENGTH = 60;
-    private static final String ADMIN_AUTHORITY = "ROLE_ADMIN";
+    private static final String MANAGE_INTEGRATIONS = "manage_integrations";
 
     private final AssignmentRuleRepository rules;
     private final AuditEventStore audit;
@@ -42,11 +42,10 @@ class AssignmentRuleAdminService {
         requireAdmin(actor);
         List<Person> people = jdbc.query("""
                 SELECT id, display_name, away_until,
-                       active = TRUE AND role IN ('USER', 'ADMIN')
+                       active = TRUE
                          AND (valid_from IS NULL OR valid_from <= CURRENT_TIMESTAMP)
                          AND (valid_until IS NULL OR valid_until > CURRENT_TIMESTAMP) AS assignable
                 FROM users
-                WHERE role IN ('USER', 'ADMIN')
                 ORDER BY display_name, id
                 """, (rs, row) -> {
             OffsetDateTime away = rs.getObject("away_until", OffsetDateTime.class);
@@ -138,7 +137,7 @@ class AssignmentRuleAdminService {
         if (topics.size() > 30 || topics.stream().anyMatch(topic -> topic.length() > MAX_TOPIC_LENGTH)) {
             throw ApiProblemException.validationFailed("At most 30 topics of up to " + MAX_TOPIC_LENGTH + " characters.");
         }
-        if (rules.count("users", targets, "AND role IN ('USER', 'ADMIN')") != targets.size()) {
+        if (rules.count("users", targets, "") != targets.size()) {
             throw ApiProblemException.validationFailed("Every person must be an existing user.");
         }
         if (rules.count("channels", channels, "") != channels.size()) {
@@ -171,7 +170,7 @@ class AssignmentRuleAdminService {
 
     private static void requireAdmin(Authentication actor) {
         boolean admin = actor != null && actor.isAuthenticated()
-                && actor.getAuthorities().stream().anyMatch(authority -> ADMIN_AUTHORITY.equals(authority.getAuthority()));
+                && actor.getAuthorities().stream().anyMatch(authority -> MANAGE_INTEGRATIONS.equals(authority.getAuthority()));
         if (!admin) throw ApiProblemException.accessDenied();
     }
 

@@ -1266,7 +1266,7 @@ export function useTwoFactorActions() {
       mutationFn: ({ password, code }: { password: string; code: string }) => serviceRegistry.twoFactor.disable(password, code),
       gcTime: 0, onSuccess: refresh,
     }),
-    reset: useMutation({ mutationFn: (userId: string) => serviceRegistry.twoFactor.reset(userId) }),
+    reset: useMutation({ mutationFn: ({ userId, code }: { userId: string; code?: string }) => serviceRegistry.twoFactor.reset(userId, code), gcTime: 0 }),
   }
 }
 
@@ -1292,7 +1292,13 @@ export function usePlatformActions() {
   const takeLink = useMutation({
     mutationFn: ({ id, email }: { id: string; email: string }) => serviceRegistry.platform.takeLink(id, email), gcTime: 0, onSettled,
   })
-  const archive = useMutation({ mutationFn: (id: string) => serviceRegistry.platform.archive(id), onSettled })
-  const pending = [create, command, inviteAdmin, takeLink, archive].some((mutation) => mutation.isPending)
-  return { create, command, inviteAdmin, takeLink, archive, pending }
+  const archive = useMutation({
+    mutationFn: ({ id, name, code }: { id: string; name: string; code: string }) => serviceRegistry.platform.archive(id, name, code), gcTime: 0, onSettled,
+  })
+  const restore = useMutation({ mutationFn: (id: string) => serviceRegistry.platform.restore(id), onSettled })
+  const extend = useMutation({ mutationFn: ({ id, months }: { id: string; months: number }) => serviceRegistry.platform.extend(id, months), onSettled })
+  const sendDeletionCode = useMutation({ mutationFn: (id: string) => serviceRegistry.platform.sendDeletionCode(id), onSettled })
+  const deleteNow = useMutation({ mutationFn: ({ id, code }: { id: string; code: string }) => serviceRegistry.platform.deleteNow(id, code), gcTime: 0, onSettled })
+  const pending = [create, command, inviteAdmin, takeLink, archive, restore, extend, sendDeletionCode, deleteNow].some((mutation) => mutation.isPending)
+  return { create, command, inviteAdmin, takeLink, archive, restore, extend, sendDeletionCode, deleteNow, pending }
 }

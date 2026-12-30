@@ -15,7 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 class CustomerService implements CustomerDirectory {
 
-    private static final String ADMIN_AUTHORITY = "ROLE_ADMIN";
+    private static final String MANAGE_INTEGRATIONS = "manage_integrations";
     private final CustomerRepository customers;
     private final AuditEventStore auditEvents;
 
@@ -90,7 +90,7 @@ class CustomerService implements CustomerDirectory {
     private static void requireAdmin(Authentication actor) {
         boolean admin = actor != null
                 && actor.isAuthenticated()
-                && actor.getAuthorities().stream().anyMatch(authority -> ADMIN_AUTHORITY.equals(authority.getAuthority()));
+                && actor.getAuthorities().stream().anyMatch(authority -> MANAGE_INTEGRATIONS.equals(authority.getAuthority()));
         if (!admin) throw ApiProblemException.accessDenied();
     }
 

@@ -90,7 +90,7 @@ class PermissionIntegrationTests {
     void adminBaselineCanUpdatePermissionsAndLoginReturnsEffectivePermissions() throws Exception {
         UserAccount admin = createUser("admin@example.com", UserRole.ADMIN, true);
         for (String permission : PermissionCatalog.ALL) grant(admin.id(), permission);
-        UserAccount user = createUser("user@example.com", UserRole.ADMIN, true);
+        UserAccount user = createUser("user@example.com", UserRole.CUSTOM, true);
 
         LoginResult adminLogin = login("admin@example.com");
         assertThat(adminLogin.response().body()).contains("\"manage_users\"");
@@ -158,7 +158,7 @@ class PermissionIntegrationTests {
     @Test
     void explicitManageUsersPermissionAuthorizesRouteAndCommand() throws Exception {
         UserAccount actor = createUser("delegated@example.com", UserRole.ADMIN, true);
-        UserAccount target = createUser("target@example.com", UserRole.ADMIN, true);
+        UserAccount target = createUser("target@example.com", UserRole.CUSTOM, true);
         grant(actor.id(), PermissionCatalog.MANAGE_USERS);
         CookieManager cookies = login(actor.email()).cookies();
 
@@ -171,19 +171,49 @@ class PermissionIntegrationTests {
     @Test
     void revokedPermissionTakesEffectWithoutRelogin() throws Exception {
         UserAccount actor = createUser("delegated@example.com", UserRole.ADMIN, true);
-        UserAccount target = createUser("target@example.com", UserRole.ADMIN, true);
+        UserAccount target = createUser("target@example.com", UserRole.CUSTOM, true);
         grant(actor.id(), PermissionCatalog.MANAGE_USERS);
         CookieManager cookies = login(actor.email()).cookies();
 
         assertThat(putPermissions(cookies, target.id(), "[\"view_audit\"]").statusCode()).isEqualTo(200);
-        jdbc.update(
-                "DELETE FROM user_permissions WHERE user_id = ? AND permission_code = ?",
-                actor.id(),
-                PermissionCatalog.MANAGE_USERS);
+        jdbc.update("UPDATE users SET role = 'CUSTOM' WHERE id = ?", actor.id());
 
         HttpResponse<String> denied = putPermissions(cookies, target.id(), "[]");
         assertThat(denied.statusCode()).isEqualTo(403);
         assertThat(denied.body()).contains("\"code\":\"ACCESS_DENIED\"");
+    }
+
+    @Test
+    void everyRoleHasItsOwnPermissionsAndACustomAccountNeverManagesUsers() throws Exception {
+        UserAccount admin = createUser("admin@example.com", UserRole.ADMIN, true);
+        UserAccount custom = createUser("custom@example.com", UserRole.CUSTOM, true);
+        UserAccount user = createUser("user@example.com", UserRole.USER, true);
+        for (UserAccount account : java.util.List.of(custom, user)) {
+            grant(account.id(), PermissionCatalog.MANAGE_USERS);
+            grant(account.id(), "view_audit");
+        }
+        assertThat(permissions.effectivePermissions(admin.id())).as("an administrator needs no separate grants")
+                .containsExactlyElementsOf(PermissionCatalog.ALL);
+        assertThat(permissions.effectivePermissions(custom.id())).containsExactly("view_audit");
+        assertThat(permissions.effectivePermissions(user.id())).isEmpty();
+
+        CookieManager adminCookies = login(admin.email()).cookies();
+        for (UserAccount refused : java.util.List.of(admin, user)) {
+            assertThat(putPermissions(adminCookies, refused.id(), "[\"view_audit\"]").statusCode()).isEqualTo(400);
+        }
+        assertThat(putPermissions(adminCookies, custom.id(), "[\"manage_users\"]").statusCode()).isEqualTo(400);
+
+        HttpClient customClient = client(login(custom.email()).cookies());
+        assertThat(get(customClient, "/api/v1/admin/audit").statusCode()).isEqualTo(200);
+        assertThat(get(customClient, "/api/v1/admin/settings").statusCode()).isEqualTo(200);
+        for (String path : java.util.List.of("/api/v1/admin/users", "/api/v1/admin/mail/settings", "/api/v1/admin/ai/settings",
+                "/api/v1/admin/customers", "/api/v1/admin/integrations", "/api/v1/statistics/overview")) {
+            assertThat(get(customClient, path).statusCode()).as(path).isEqualTo(403);
+        }
+        HttpClient userClient = client(login(user.email()).cookies());
+        assertThat(get(userClient, "/api/v1/admin/settings").statusCode()).isEqualTo(403);
+        assertThat(get(userClient, "/api/v1/statistics/overview").statusCode()).isEqualTo(403);
+        assertThat(get(userClient, "/api/v1/statistics/records").statusCode()).as("own statistics").isNotEqualTo(403);
     }
 
     @Test

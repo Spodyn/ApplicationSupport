@@ -15,13 +15,14 @@
 | Password reset | `POST /api/v1/auth/password-reset/request`, or an administrator issues a reset | Account owner | One-time link, valid 30 minutes |
 | Invitation | Administrator issues an invitation | Invited account | One-time link, valid 24 hours |
 | SLA and operational alert | A notification intent (`sla_breached`, `sla_warning`, `unclaimed_too_long`, `in_progress_too_long`, `integration_disconnected`) matches an enabled e-mail rule | Case owner, all active administrators and/or fixed addresses | Event, Case reference, customer name, severity and a deep link |
+| Company deletion code | A superadmin deletes a removed company before 30 days have passed | The fixed address `usi.platform.deletion-email`, never shown | Six digits, valid 5 minutes |
 | Test | Administrator clicks *Send test* | The administrator, or an address they enter | Fixed confirmation text |
 
 Notification e-mail follows contract section 14 and carries metadata only. It never includes a customer message body or an attachment.
 
 ## Configuration (Settings → Connections → E-mail)
 
-ADMIN role only. Both `/api/v1/admin/mail/**` and the service layer reject every other role. No granular permission grants access, because the settings hold an SMTP credential.
+ADMIN and SUPERADMIN only. Both `/api/v1/admin/mail/**` and the service layer reject every other role. No granular permission grants access, because the settings hold an SMTP credential.
 
 - **Presets** fill in the host, port and security for Gmail/Google Workspace, Microsoft 365 and Amazon SES. *Other SMTP server* accepts any server.
 - **Security:**

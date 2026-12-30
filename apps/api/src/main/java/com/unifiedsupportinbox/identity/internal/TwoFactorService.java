@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,14 +32,20 @@ class TwoFactorService {
     private final UserAccountRepository users;
     private final PasswordEncoder encoder;
     private final AuditEventStore audit;
+    private final boolean administrators;
+    private final boolean owners;
 
     TwoFactorService(JdbcTemplate jdbc, MailSecretProtector protector, UserAccountRepository users,
-            PasswordEncoder encoder, AuditEventStore audit) {
+            PasswordEncoder encoder, AuditEventStore audit,
+            @Value("${usi.security.administrator-two-factor:true}") boolean administrators,
+            @Value("${usi.platform.require-two-factor:true}") boolean owners) {
         this.jdbc = jdbc;
         this.protector = protector;
         this.users = users;
         this.encoder = encoder;
         this.audit = audit;
+        this.administrators = administrators;
+        this.owners = owners;
     }
 
     @Transactional(readOnly = true)
@@ -52,10 +59,11 @@ class TwoFactorService {
                 Boolean.class, userId));
     }
 
-    /** Whether the organization requires two-factor sign-in from people with this role. */
+    /** Whether this role needs two-factor sign-in: administrators always (DEC-ROLES-001), others when the company says so. */
     boolean required(UserRole role) {
+        if (role == UserRole.SUPERADMIN && owners || role.administrator() && administrators) return true;
         String policy = jdbc.queryForObject("SELECT two_factor_policy FROM organization_settings WHERE singleton = TRUE", String.class);
-        return "EVERYONE".equals(policy) || "ADMINS".equals(policy) && role == UserRole.ADMIN;
+        return "EVERYONE".equals(policy) || "ADMINS".equals(policy) && role.administrator();
     }
 
     /** The person must set up two-factor sign-in before using anything else. */
@@ -100,6 +108,18 @@ class TwoFactorService {
         if (!verify(userId, code)) throw invalidCode();
         remove(userId);
         record(userId, userId, "TWO_FACTOR_DISABLED");
+    }
+
+    /** A dangerous operation: whoever asks proves again that the phone is in their hand. */
+    @Transactional
+    void requireFreshCode(UUID actorId, String code) {
+        UserRole role = users.findById(actorId).orElseThrow(ApiProblemException::authenticationRequired).role();
+        if (!enabled(actorId)) {
+            if (required(role)) throw ApiProblemException.conflict("Turn on two-factor sign-in first.");
+            return;
+        }
+        if (code == null || code.isBlank()) throw ApiProblemException.twoFactorRequired();
+        if (!verify(actorId, code)) throw invalidCode();
     }
 
     /** An administrator helps a person who lost the phone. */
@@ -154,7 +174,7 @@ class TwoFactorService {
     }
 
     private void record(UUID actorId, UUID userId, String action) {
-        boolean admin = users.findById(actorId).map(user -> user.role() == UserRole.ADMIN).orElse(false);
+        boolean admin = users.findById(actorId).map(user -> user.role().administrator()).orElse(false);
         audit.append(admin ? AuditActorType.ADMIN : AuditActorType.USER, actorId, action, "USER", userId, null, Map.of());
     }
 

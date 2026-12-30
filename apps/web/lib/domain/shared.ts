@@ -17,7 +17,7 @@ export type MessageDeliveryStatus =
   | "read"
   | "failed"
 
-export type UserRole = "agent" | "supervisor" | "admin"
+export type UserRole = "agent" | "custom" | "admin" | "superadmin"
 
 export type UserPresence = "online" | "busy" | "away" | "offline"
 

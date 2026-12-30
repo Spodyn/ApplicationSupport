@@ -42,7 +42,6 @@ import {
   RefreshCw,
   Send,
   Settings2,
-  ShieldCheck,
   Smartphone,
   Timer,
   Trash2,
@@ -90,10 +89,6 @@ import { SettingsLayout, useSettingsNavigation, type SettingsEntry, type Setting
 import { SettingsSection } from "./settings-section"
 import { MailNotificationRules, MailSettingsPanel } from "./mail-settings-panel"
 import { EnabledState, Field, Notice, SaveButton, SettingSwitch, SettingsCard, notificationTypeLabels } from "./settings-primitives"
-import {
-  allAdministrationPermissions,
-  administrationPermissionLabels,
-} from "@/lib/domain/administration"
 import type {
   AdministrationPermission,
   AdministrationSettings,
@@ -106,7 +101,6 @@ import type {
   NotificationDelivery,
   NotificationType,
   OutOfOfficeSettings,
-  RolePermissions,
   ScheduleException,
   SlaSettings,
   WorkScheduleSettings,
@@ -124,7 +118,7 @@ import {
 import type { AdministrationSectionInput } from "@/lib/services/queries"
 
 /** Sections appear only when the account may use them; the API enforces the same permissions on its own. */
-export function AdministrationSettingsPage({ initialTab = "general", permissions }: { initialTab?: string; permissions: readonly string[] }) {
+export function AdministrationSettingsPage({ initialTab, permissions }: { initialTab?: string; permissions: readonly string[] }) {
   const t = useT()
   const settingsQuery = useAdministrationSettings(permissions)
   const may = (permission: AdministrationPermission) => permissions.includes(permission)
@@ -141,12 +135,12 @@ export function AdministrationSettingsPage({ initialTab = "general", permissions
     {
       label: "Obszar roboczy",
       entries: [
-        { value: "general", label: "Ogólne", icon: Settings2, content: section((data) => <><SetupChecklist data={data} may={may} /><GeneralPanel data={data.general} actions={actions} /></>) },
+        { value: "general", needs: "manage_users", label: "Ogólne", icon: Settings2, content: section((data) => <><SetupChecklist data={data} may={may} /><GeneralPanel data={data.general} actions={actions} /></>) },
         { value: "schedule", needs: "manage_schedule", label: "Godziny pracy", icon: CalendarClock, content: section((data) => data.schedule && <SchedulePanel data={data.schedule} actions={actions} />) },
         { value: "out-of-office", needs: "manage_schedule", label: "Poza biurem", icon: MoonStar, content: section((data) => data.outOfOffice && <OutOfOfficePanel data={data.outOfOffice} actions={actions} />) },
-        { value: "notifications", needs: "manage_notifications", label: "Powiadomienia", icon: BellRing, content: section((data) => <div className="grid gap-6"><NotificationsPanel data={data.notifications} deliveries={data.notificationDeliveries ?? []} integrations={data.integrations} channels={data.channels} actions={actions} /><MailNotificationRules /></div>) },
+        { value: "notifications", needs: "manage_notifications", label: "Powiadomienia", icon: BellRing, content: section((data) => <div className="grid gap-6"><NotificationsPanel data={data.notifications} deliveries={data.notificationDeliveries ?? []} integrations={data.integrations} channels={data.channels} actions={actions} />{may("manage_users") && <MailNotificationRules />}</div>) },
         { value: "routing", needs: "manage_integrations", label: "Reguły", icon: Route, content: section((data) => <RoutingRulesPanel channels={data.channels} customers={data.customers} />) },
-        { value: "ai", label: "AI i tłumaczenie", icon: Sparkles, content: <AiSettingsPanel /> },
+        { value: "ai", needs: "manage_users", label: "AI i tłumaczenie", icon: Sparkles, content: <AiSettingsPanel /> },
       ],
     },
     {
@@ -158,16 +152,15 @@ export function AdministrationSettingsPage({ initialTab = "general", permissions
       entries: [
         { value: "integrations", needs: "manage_integrations", label: "Integracje", icon: PlugZap, attention: unavailableIntegrations.length ? t("Nie wszystkie integracje są włączone") : undefined, content: section((data) => <IntegrationsPanel data={data.integrations} customers={data.customers} actions={actions} adding={adding} added={() => setAdding(undefined)} />) },
         { value: "channels", needs: "manage_integrations", label: "Kanały", icon: Radio, content: section((data) => <ChannelsPanel data={data.channels} integrations={data.integrations} customers={data.customers} actions={actions} />) },
-        { value: "customers", label: "Klienci", icon: Building2, content: section((data) => <CustomersPanel data={data.customers} actions={actions} />) },
-        { value: "mail", label: "Poczta systemowa", icon: Mail, content: <MailSettingsPanel /> },
+        { value: "customers", needs: "manage_integrations", label: "Klienci", icon: Building2, content: section((data) => <CustomersPanel data={data.customers} actions={actions} />) },
+        { value: "mail", needs: "manage_users", label: "Poczta systemowa", icon: Mail, content: <MailSettingsPanel /> },
         { value: "guide", needs: "manage_integrations", label: "Instrukcja połączeń", icon: BookOpen, content: <GuidePanel add={setAdding} /> },
       ],
     },
     {
       label: "Dostęp",
       entries: [
-        { value: "permissions", needs: "manage_users", label: "Uprawnienia", icon: ShieldCheck, content: section((data) => <PermissionsPanel data={data.rolePermissions} actions={actions} />) },
-        { value: "sign-in", needs: "manage_users", label: "Logowanie dwuetapowe", icon: Smartphone, content: section((data) => <TwoFactorPolicyPanel policy={data.twoFactorPolicy} actions={actions} />) },
+        { value: "sign-in", needs: "manage_users", label: "Logowanie dwuetapowe", icon: Smartphone, content: section((data) => <TwoFactorPolicyPanel policy={data.twoFactorPolicy} administratorsRequired={data.administratorTwoFactorRequired ?? false} actions={actions} />) },
       ],
     },
   ]
@@ -176,7 +169,7 @@ export function AdministrationSettingsPage({ initialTab = "general", permissions
     .filter((group) => group.entries.length > 0)
 
   return (
-    <SettingsLayout initialTab={initialTab} subtitle={t("Zasady pracy skrzynki, integracje i uprawnienia zespołu")} groups={groups}
+    <SettingsLayout initialTab={initialTab ?? groups[0]?.entries[0]?.value ?? "personalization"} subtitle={t("Zasady pracy skrzynki, integracje i uprawnienia zespołu")} groups={groups}
       headerAction={
         <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={t("Odśwież")} title={t("Odśwież")}
           onClick={() => void settingsQuery.refetch()} disabled={settingsQuery.isFetching}>
@@ -193,7 +186,7 @@ function SetupChecklist({ data, may }: { data: AdministrationSettings; may: (per
   const t = useT()
   const open = useSettingsNavigation()
   const allSteps: { tab: string; needs?: AdministrationPermission; label: string; hint: string; done: boolean }[] = [
-    { tab: "customers", label: t("Dodaj klienta"), hint: t("Klient grupuje kanały i sprawy jednej firmy."), done: data.customers.some((customer) => customer.active) },
+    { tab: "customers", needs: "manage_integrations", label: t("Dodaj klienta"), hint: t("Klient grupuje kanały i sprawy jednej firmy."), done: data.customers.some((customer) => customer.active) },
     { tab: "integrations", needs: "manage_integrations", label: t("Podłącz i włącz kanał komunikacji"), hint: t("Slack, Microsoft Teams, Telegram lub e-mail."), done: data.integrations.some((integration) => integration.status === "enabled") },
     { tab: "channels", needs: "manage_integrations", label: t("Przypisz kanały do klientów"), hint: t("Tylko monitorowane kanały tworzą sprawy."), done: data.channels.some((channel) => channel.active && !channel.ignored && Boolean(channel.customerId)) },
     { tab: "schedule", needs: "manage_schedule", label: t("Ustaw godziny pracy"), hint: t("Od nich zależą terminy SLA i odpowiedzi poza biurem."), done: Boolean(data.schedule?.days.some((day) => day.enabled)) },
@@ -1239,63 +1232,19 @@ function NotificationsPanel({ data, deliveries, integrations, channels, actions 
   )
 }
 
-function PermissionsPanel({ data, actions }: { data: RolePermissions[]; actions: SettingsActions }) {
-  const t = useT()
-  const [form, setForm] = useSettingsForm(data)
-
-  const toggle = (role: RolePermissions["role"], permission: AdministrationPermission, checked: boolean) => {
-    setForm((current) => current.map((item) => item.role !== role ? item : {
-      ...item,
-      permissions: checked ? [...new Set([...item.permissions, permission])] : item.permissions.filter((entry) => entry !== permission),
-    }))
-  }
-
-  return (
-    <SettingsCard title={t("Uprawnienia ról")} description={t("Granularny zakres funkcji administracyjnych. Rola Użytkownik nie otrzymuje uprawnień administracyjnych.")}>
-      <div className="overflow-x-auto rounded-[var(--usi-r)] border border-border">
-        <Table>
-          <TableHeader><TableRow className="hover:bg-transparent"><TableHead>{t("Uprawnienie")}</TableHead><TableHead className="w-32 text-center">{t("Użytkownik")}</TableHead><TableHead className="w-32 text-center">{t("Administrator")}</TableHead></TableRow></TableHeader>
-          <TableBody>
-            {allAdministrationPermissions.map((permission) => (
-              <TableRow key={permission}>
-                <TableCell><p className="font-medium">{t(administrationPermissionLabels[permission])}</p><p className="text-xs text-muted-foreground">{t(permissionDescriptions[permission])}</p></TableCell>
-                {(["USER", "ADMIN"] as const).map((role) => <TableCell key={role} className="text-center"><Switch checked={form.find((entry) => entry.role === role)?.permissions.includes(permission) ?? false} disabled={role === "USER"} onCheckedChange={(checked) => toggle(role, permission, checked)} aria-label={`${t(administrationPermissionLabels[permission])}: ${role}`} /></TableCell>)}
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
-      <Notice tone="info" icon={ShieldCheck} title={t("Zasada najmniejszych uprawnień")}>{t("Zmiany dotyczą nowych sesji. Administrator nie może odebrać sam sobie prawa do zarządzania użytkownikami w docelowym systemie.")}</Notice>
-      <SaveButton pending={actions.saveSection.isPending} onClick={() => saveSection(actions, "rolePermissions", form, t("Zapisano uprawnienia ról"))} />
-    </SettingsCard>
-  )
-}
-
 /** DEC-MANDATORY-TWO-FACTOR-001: saved at once; people see the setup screen the next time they sign in. */
-function TwoFactorPolicyPanel({ policy, actions }: { policy: TwoFactorPolicy; actions: SettingsActions }) {
+function TwoFactorPolicyPanel({ policy, administratorsRequired, actions }: { policy: TwoFactorPolicy; administratorsRequired: boolean; actions: SettingsActions }) {
   const t = useT()
   const save = (next: TwoFactorPolicy) => void saveSection(actions, "twoFactorPolicy", next, t("Zapisano zasady logowania"))
   return (
     <SettingsCard title={t("Logowanie dwuetapowe")} description={t("Poza hasłem aplikacja prosi o 6 cyfr z telefonu. Tutaj decydujesz, kto musi z tego korzystać.")}>
-      <SettingSwitch label={t("Obowiązkowe dla administratorów")} description={t("Każdy administrator ustawi drugi krok przy najbliższym logowaniu.")}
-        checked={policy !== "OFF"} disabled={policy === "EVERYONE" || actions.saveSection.isPending} onChange={(checked) => save(checked ? "ADMINS" : "OFF")} />
+      <SettingSwitch label={t("Obowiązkowe dla administratorów")} description={administratorsRequired ? t("Zawsze włączone. Administratorzy mogą zmienić wszystko, dlatego samo hasło nie wystarczy.") : t("Każdy administrator ustawi drugi krok przy najbliższym logowaniu.")}
+        checked={administratorsRequired || policy !== "OFF"} disabled={administratorsRequired || policy === "EVERYONE" || actions.saveSection.isPending} onChange={(checked) => save(checked ? "ADMINS" : "OFF")} />
       <SettingSwitch label={t("Obowiązkowe dla wszystkich")} description={t("Każda osoba w zespole ustawi drugi krok przy najbliższym logowaniu.")}
         checked={policy === "EVERYONE"} disabled={actions.saveSection.isPending} onChange={(checked) => save(checked ? "EVERYONE" : "ADMINS")} />
       <Notice tone="info" icon={Smartphone} title={t("Jak to działa")}>{t("Nikogo to teraz nie wyloguje. Przy następnym logowaniu pojawi się ekran z kodem QR, którego nie da się pominąć. Gdy ktoś zgubi telefon, wyłącz mu drugi krok na stronie Użytkownicy — ustawi go od nowa.")}</Notice>
     </SettingsCard>
   )
-}
-
-const permissionDescriptions: Record<AdministrationPermission, string> = {
-  manage_users: "Dodawanie, edycja, dezaktywacja i usuwanie kont.",
-  manage_integrations: "Konfiguracja połączeń oraz ignorowanych kanałów Slack, Teams i Telegram.",
-  manage_sla: "Zmiana czasów i zasad naliczania SLA.",
-  manage_schedule: "Zmiana godzin pracy, wyjątków kalendarza i odpowiedzi poza biurem.",
-  manage_notifications: "Konfiguracja celów i reguł powiadomień.",
-  view_global_statistics: "Dostęp do statystyk całej organizacji.",
-  reassign_cases: "Administracyjne przepisanie lub odpięcie właściciela sprawy.",
-  force_resolve: "Rozwiązanie sprawy poza zwykłą regułą bieżącego właściciela.",
-  view_audit: "Przeglądanie przefiltrowanej historii audytowej.",
 }
 
 function TimelineItem({ label, value, accent }: { label: string; value: string; accent?: "warning" | "destructive" }) {

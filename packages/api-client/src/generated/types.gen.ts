@@ -624,6 +624,7 @@ export type ApiOrganizationSettingsControllerSettingsView = {
   "warningBeforeDeadlineMinutes": number
   "businessHoursOnly": boolean
   "twoFactorPolicy"?: "OFF" | "ADMINS" | "EVERYONE"
+  "administratorTwoFactorRequired"?: boolean
 }
 
 export type ApiOrganizationSettingsControllerSlaDisplayInput = {
@@ -687,6 +688,11 @@ export type ApiPlatformControllerAdminRequest = {
   "fullName": string
 }
 
+export type ApiPlatformControllerArchiveRequest = {
+  "name"?: string | null
+  "twoFactorCode"?: string | null
+}
+
 export type ApiPlatformControllerCommandRequest = {
   "command": string
 }
@@ -698,8 +704,16 @@ export type ApiPlatformControllerCreateRequest = {
   "adminName": string
 }
 
+export type ApiPlatformControllerDeleteRequest = {
+  "code": string
+}
+
 export type ApiPlatformControllerLinkRequest = {
   "email": string
+}
+
+export type ApiPlatformControllerRetentionRequest = {
+  "months": number
 }
 
 export type ApiPlatformServiceActivationLink = {
@@ -711,6 +725,10 @@ export type ApiPlatformServiceAdminView = {
   "fullName": string
   "invitedAt": string | null
   "linkReady": boolean
+}
+
+export type ApiPlatformServiceDeletionCode = {
+  "expiresAt": string
 }
 
 export type ApiPlatformServiceEnvironmentView = {
@@ -728,6 +746,9 @@ export type ApiPlatformServiceEnvironmentView = {
   "createdAt": string
   "job": ApiPlatformServiceJobView | null
   "admins": Array<ApiPlatformServiceAdminView>
+  "archivedAt"?: string | null
+  "deleteAt"?: string | null
+  "deletionNeedsEmailCode"?: boolean
 }
 
 export type ApiPlatformServiceJobView = {
@@ -742,6 +763,7 @@ export type ApiPlatformServiceOverview = {
   "agentOnline": boolean
   "releases": Array<string>
   "environments": Array<ApiPlatformServiceEnvironmentView>
+  "deletionCodeAvailable"?: boolean
 }
 
 export type ApiPlatformServiceWork = {
@@ -1103,11 +1125,12 @@ export type ApiUserAdministrationControllerResetRequest = {
 export type ApiUserAdministrationControllerUserRequest = {
   "fullName"?: string
   "email"?: string
-  "role"?: "USER" | "ADMIN"
+  "role"?: "USER" | "CUSTOM" | "ADMIN" | "SUPERADMIN"
   "active": boolean
   "validFrom"?: string
   "validUntil"?: string
   "permissions"?: Array<string>
+  "twoFactorCode"?: string | null
 }
 
 export type ApiUserAdministrationServiceCredentialToken = {
@@ -1120,7 +1143,7 @@ export type ApiUserAdministrationServiceUserView = {
   "id"?: string
   "fullName"?: string
   "email"?: string
-  "role"?: "USER" | "ADMIN"
+  "role"?: "USER" | "CUSTOM" | "ADMIN" | "SUPERADMIN"
   "active": boolean
   "validFrom"?: string
   "validUntil"?: string
@@ -1930,4 +1953,4 @@ export type UserPermissions = {
   "effectivePermissions": Array<EffectivePermission>
 }
 
-export type UserRole = "USER" | "ADMIN"
+export type UserRole = "USER" | "CUSTOM" | "ADMIN" | "SUPERADMIN"

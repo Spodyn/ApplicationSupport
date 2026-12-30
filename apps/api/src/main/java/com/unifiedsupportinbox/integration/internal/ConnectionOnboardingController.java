@@ -184,7 +184,6 @@ class ConnectionOnboardingController {
         if(current.provider()!=provider)throw ApiProblemException.validationFailed("Integration provider cannot be changed.");return current;
     }
     private static void authorize(Authentication actor) {
-        if(actor==null||!actor.isAuthenticated()||actor.getAuthorities().stream().noneMatch(a->a.getAuthority().equals("ROLE_ADMIN"))
-                ||actor.getAuthorities().stream().noneMatch(a->a.getAuthority().equals("manage_integrations")))throw ApiProblemException.accessDenied();
+        if(actor==null||!actor.isAuthenticated()||actor.getAuthorities().stream().noneMatch(a->a.getAuthority().equals("manage_integrations")))throw ApiProblemException.accessDenied();
     }
 }

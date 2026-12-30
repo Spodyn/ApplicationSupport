@@ -458,7 +458,7 @@ class ChannelIntegrationTests {
     }
 
     @Test
-    void adminWithPermissionsRemovedCannotManageChannels() throws Exception {
+    void customAccountWithoutThePermissionCannotManageChannels() throws Exception {
         UUID integrationId = createIntegration("SLACK", "Support Slack");
         ChannelView channel = discovery.upsert(new DiscoveredChannel(
                 integrationId,
@@ -469,7 +469,7 @@ class ChannelIntegrationTests {
                 null,
                 "{}"));
 
-        UUID adminId = createUser("default-admin@example.com", "ADMIN");
+        UUID adminId = createUser("default-admin@example.com", "CUSTOM");
         jdbc.update("DELETE FROM user_permissions WHERE user_id = ?", adminId);
         assertThat(jdbc.queryForObject(
                 "SELECT count(*) FROM user_permissions WHERE user_id = ?", Integer.class, adminId)).isZero();

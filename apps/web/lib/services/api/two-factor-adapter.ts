@@ -14,8 +14,8 @@ export function createTwoFactorRepository(transport: ApiTransport): TwoFactorRep
     async disable(password, code) {
       await api.apiTwoFactorControllerDisable({ body: { password, code } })
     },
-    async reset(userId) {
-      await api.apiTwoFactorControllerReset({ userId })
+    async reset(userId, code) {
+      await api.apiTwoFactorControllerReset({ userId, ...(code ? { "X-Two-Factor-Code": code } : {}) })
     },
   }
 }

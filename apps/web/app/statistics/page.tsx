@@ -89,7 +89,7 @@ import type { Channel } from "@/lib/domain/shared"
 import { formatDuration, formatNumber, formatPercent } from "@/lib/format"
 import { analyticsPresetRange, reportingDate } from "@/lib/services/analytics"
 import { buildCsv, buildXlsx, downloadFile } from "@/lib/services/analytics-export"
-import { useAiStatus, useAnalytics } from "@/lib/services/queries"
+import { useAiStatus, useAnalytics, useCurrentUser } from "@/lib/services/queries"
 import { cn } from "@/lib/utils"
 
 type DatePreset = AnalyticsDatePreset | "custom"
@@ -149,6 +149,52 @@ const presets: [DatePreset, string][] = [
 ]
 
 export default function StatisticsRoute() {
+  const user = useCurrentUser().data
+  if (!user) return null
+  return user.effectivePermissions.includes("view_global_statistics") ? <TeamStatistics /> : <OwnStatistics userId={user.id} />
+}
+
+const ownPresets = presets.filter(([value]) => ["7days", "30days", "90days", "this_month"].includes(value))
+
+/** DEC-ROLES-001: a person sees only a few basic numbers about their own work; the API returns nothing else. */
+function OwnStatistics({ userId }: { userId: string }) {
+  const t = useT()
+  const [preset, setPreset] = useState<AnalyticsDatePreset>("7days")
+  const query = useAnalytics(useMemo<AnalyticsFilters>(() => ({ dateFrom: "", dateTo: "", datePreset: preset, userId, comparePrevious: true }), [preset, userId]))
+  const data = query.data
+  const label = getComparisonLabel(preset, data?.comparison?.label)
+  const cards = data && ([
+    ["backlog", t("Twoje otwarte sprawy"), formatNumber(data.kpis.backlog), Inbox, "info", t("Sprawy przypisane do Ciebie, które nie są jeszcze zamknięte."), "lower"],
+    ["resolved", t("Rozwiązane"), formatNumber(data.kpis.resolved), CheckCircle2, "success", t("Twoje sprawy zamknięte w wybranym okresie."), "higher"],
+    ["averageFirstResponseMinutes", t("Śr. pierwsza odpowiedź"), formatMaybeDuration(data.kpis.averageFirstResponseMinutes), TimerReset, "violet", t("Średni czas w godzinach pracy, po którym wysyłasz pierwszą odpowiedź."), "lower"],
+    ["averageResolutionMinutes", t("Śr. całkowity czas rozwiązania"), formatMaybeDuration(data.kpis.averageResolutionMinutes), Clock3, "neutral", t(metricDefinitions.resolution), "lower"],
+  ] as const)
+  return (
+    <TooltipProvider>
+      <PageHeader title={t("Moje statystyki")} description={t("Podstawowe liczby o Twojej pracy. Widzisz je Ty i administratorzy.")}
+        actions={<Button variant="outline" onClick={() => void query.refetch()} disabled={query.isFetching}><RefreshCw className={cn("size-[15px]", query.isFetching && "animate-spin")} /> {t("Odśwież")}</Button>} />
+      <main className="usi-scroll min-h-0 flex-1 overflow-y-auto bg-panel">
+        <div className="mx-auto flex w-full max-w-[1760px] flex-col gap-4 p-3 md:px-7 md:pb-8 md:pt-5">
+          <div role="group" aria-label={t("Zakres czasu")} className="flex flex-wrap items-center gap-1.5">
+            {ownPresets.map(([value, text]) => (
+              <button key={value} type="button" className="usi-pre" aria-pressed={preset === value} onClick={() => setPreset(value as AnalyticsDatePreset)}>{t(text)}</button>
+            ))}
+          </div>
+          {query.isLoading ? <DashboardPageSkeleton />
+            : query.isError || !data || !cards ? <div className="usi-card"><ErrorState onRetry={() => void query.refetch()} /></div>
+              : <section data-own-statistics className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label={t("Moje statystyki")}>
+                {cards.map(([key, name, value, icon, tone, definition, direction]) => (
+                  <MetricCard key={key} metricKey={key} label={name} value={value} icon={icon} tone={tone} definition={definition} direction={direction}
+                    current={data.kpis[key]} previous={data.comparison?.kpis[key]} comparisonLabel={label} />
+                ))}
+              </section>}
+        </div>
+      </main>
+    </TooltipProvider>
+  )
+}
+
+function TeamStatistics() {
   const t = useT()
   const [preset, setPreset] = useState<DatePreset>("7days")
   const [customFrom, setCustomFrom] = useState("")

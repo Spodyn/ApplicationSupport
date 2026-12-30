@@ -42,13 +42,15 @@ Invitation/reset tokens use at least 256-bit CSPRNG entropy, store only a hash, 
 
 ## 4. Authorization
 
-Roles are exactly `USER` and `ADMIN`. Permissions are exactly:
+Roles are exactly `USER`, `CUSTOM`, `ADMIN` and `SUPERADMIN` (DEC-ROLES-001). Where this document says that a route requires `ADMIN` plus a granular permission, a `CUSTOM` account with that permission also passes. Permissions are exactly:
 
 `manage_users`, `manage_integrations`, `manage_sla`, `manage_schedule`, `manage_notifications`, `view_global_statistics`, `reassign_cases`, `force_resolve`, `view_audit`.
 
 - UI visibility never substitutes backend authorization.
-- `USER + permission` does not grant an ADMIN operation.
-- The last active `ADMIN + manage_users` cannot be disabled, deleted, demoted or stripped of that permission.
+- A permission stored for a `USER`, or `manage_users` stored for a `CUSTOM` account, grants nothing.
+- `ADMIN` and `SUPERADMIN` must use two-factor sign-in. Only `usi.security.administrator-two-factor=false`, meant for local development, lifts this for `ADMIN`.
+- Only a superadmin with a fresh code gives or takes away `SUPERADMIN`; administrators cannot edit, reset or remove such an account. Removing someone's second step also needs the administrator's own fresh code. A role change ends the person's sessions.
+- The last active administrator and the last active superadmin cannot be disabled, deleted or demoted.
 - Self-promotion/self-grant is blocked.
 - Case read visibility is deployment-wide for active users, while workflow actions enforce ownership/permission rules.
 
@@ -189,10 +191,12 @@ The trusted-main workflow only qualifies (read-only token). Complete protected m
 
 ## Customer environments and two-factor sign-in (DEC-PLATFORM-001)
 
-- `/api/v1/platform/**` needs an authority that comes only from server configuration plus two-factor sign-in; a full administrator gets 403. `/api/v1/platform-agent/**` and `/api/v1/provisioning/**` accept only their own bearer token, compared in constant time, and the environment entrance answers 404 for them.
+- `/api/v1/platform/**` needs the `SUPERADMIN` role plus two-factor sign-in; an administrator gets 403. The first superadmin comes only from server configuration. `/api/v1/platform-agent/**` and `/api/v1/provisioning/**` accept only their own bearer token, compared in constant time, and the environment entrance answers 404 for them.
 - The TOTP secret is stored encrypted, each code works once, and attempts are limited durably (10 per 15 minutes per account). There are no recovery codes: an administrator resets a lost phone, and the last administrator uses the server command in [OPERATIONS.md](OPERATIONS.md#lost-phone-of-the-last-administrator).
 - An administrator with `manage_users` may require two-factor sign-in for administrators or for everyone (DEC-MANDATORY-TWO-FACTOR-001). A session that signs in without it is locked on the server: every address except its own session, sign-out and the setup answers 403 `TWO_FACTOR_SETUP_REQUIRED`, including `/ws`, and it carries no permissions. Finishing the setup needs the password and a code. While it is required, nobody can switch it off for themselves.
 - An administrator's activation link is shown to the owner once and is then removed from the server.
+- Removing a company (DEC-COMPANY-DELETION-001) needs its typed name and a fresh two-factor code; access ends at once and the data is deleted after 30 days. Deleting earlier needs a random six-digit code e-mailed to `usi.platform.deletion-email`: valid for 5 minutes, 5 attempts, one e-mail a minute, stored encrypted. The API and the list of sent mail never show that address. After the first 30 days a fresh two-factor code is enough. Every step is audited.
+- Daily log files on the server are readable only by root (DEC-DAILY-LOGS-001). The rule that secrets are never logged applies to them.
 - Environment backups are encrypted and authenticated; a changed file is refused before anything is restored.
 
 ## Request limits

@@ -54,15 +54,20 @@ import {
   FilterSelect,
   SearchFilter,
 } from "@/components/design-system/filter-bar"
+import { CodeDialog, CodeInput } from "@/components/design-system/code-dialog"
 import { ConfirmDialog } from "@/components/design-system/confirm-dialog"
 import { EmptyState, ErrorState } from "@/components/design-system/data-states"
 import { InitialsAvatar } from "@/components/design-system/initials-avatar"
 import { userPresenceLabels } from "@/lib/domain/labels"
 import { notify } from "@/components/design-system/notify"
 import {
-  allAdministrationPermissions,
   administrationPermissionLabels,
+  administrationRoleDescriptions,
+  administrationRoleLabels,
+  administrationRoles,
+  customRolePermissions,
   hasAdministrationPermission,
+  isAdministratorRole,
 } from "@/lib/domain/administration"
 import type {
   AdministrationPermission,
@@ -77,13 +82,9 @@ import {
   useAdministrationUsers,
   useCurrentAdministrationUser,
   useCurrentUser,
+  useTwoFactor,
   useTwoFactorActions,
 } from "@/lib/services/queries"
-
-const roleLabels: Record<AdministrationRole, string> = {
-  USER: "Użytkownik",
-  ADMIN: "Administrator",
-}
 
 const emptyForm: AdministrationUserInput = {
   fullName: "",
@@ -105,6 +106,7 @@ export default function UsersRoute() {
   const [deactivatedUser, setDeactivatedUser] = useState<AdministrationUser | null>(null)
   const [twoFactorUser, setTwoFactorUser] = useState<AdministrationUser | null>(null)
   const twoFactor = useTwoFactorActions()
+  const ownTwoFactor = useTwoFactor().data?.enabled ?? false
   const [deletedUser, setDeletedUser] = useState<AdministrationUser | null>(null)
   const [credentialResult, setCredentialResult] = useState<{
     kind: "invitation" | "reset"
@@ -128,6 +130,7 @@ export default function UsersRoute() {
   const actions = useAdministrationUserActions()
   const currentUserId = useCurrentUser().data?.id
   const users = usersQuery.data ?? []
+  const superadmin = currentAdministrationUserQuery.data?.role === "SUPERADMIN"
   const canManageUsers = actions.supported && hasAdministrationPermission(
     currentAdministrationUserQuery.data,
     "manage_users",
@@ -201,9 +204,9 @@ export default function UsersRoute() {
         id: "role",
         header: t("Rola"),
         cell: (user) => (
-          <span className={user.role === "ADMIN" ? "usi-chip usi-c-vi" : "usi-chip usi-c-pa"}>
-            {user.role === "ADMIN" && <ShieldCheck aria-hidden="true" className="size-[13px]" strokeWidth={2} />}
-            {t(roleLabels[user.role])}
+          <span className={isAdministratorRole(user.role) ? "usi-chip usi-c-vi" : "usi-chip usi-c-pa"}>
+            {isAdministratorRole(user.role) && <ShieldCheck aria-hidden="true" className="size-[13px]" strokeWidth={2} />}
+            {t(administrationRoleLabels[user.role])}
           </span>
         ),
       },
@@ -245,7 +248,7 @@ export default function UsersRoute() {
         id: "actions",
         header: t("Akcje"),
         align: "end",
-        cell: (user) => (
+        cell: (user) => user.role === "SUPERADMIN" && !superadmin ? <span className="text-xs text-muted-foreground">{t("tylko superadmin")}</span> : (
           <DropdownMenu>
             <DropdownMenuTrigger
               render={<Button variant="ghost" size="icon-sm" className="text-muted-foreground aria-expanded:border-line2 aria-expanded:bg-card" aria-label={t("Akcje dla {{value0}}", { value0: user.fullName })} />}
@@ -292,11 +295,11 @@ export default function UsersRoute() {
         ),
       },
     ],
-    [actions.save.isPending, activate, canManageUsers, currentAdministrationUserQuery.data?.id, currentUserId, issueCredential, t],
+    [actions.save.isPending, activate, canManageUsers, currentAdministrationUserQuery.data?.id, currentUserId, issueCredential, superadmin, t],
   )
 
   const activeCount = users.filter((user) => user.active).length
-  const adminCount = users.filter((user) => user.role === "ADMIN").length
+  const adminCount = users.filter((user) => isAdministratorRole(user.role)).length
   const assignedCount = users.reduce((sum, user) => sum + user.activeAssignedCases, 0)
 
   const resetFilters = () => {
@@ -316,10 +319,10 @@ export default function UsersRoute() {
     }
   }
 
-  const resetTwoFactor = async () => {
+  const resetTwoFactor = async (code: string) => {
     if (!twoFactorUser) return
     try {
-      await twoFactor.reset.mutateAsync(twoFactorUser.id)
+      await twoFactor.reset.mutateAsync({ userId: twoFactorUser.id, code: code || undefined })
       notify.success(t("Logowanie dwuetapowe jest wyłączone."), twoFactorUser.fullName)
       setTwoFactorUser(null)
     } catch (error) {
@@ -376,10 +379,7 @@ export default function UsersRoute() {
                 onChange={setRole}
                 placeholder={t("Rola")}
                 allLabel={t("Wszystkie role")}
-                options={[
-                  { value: "USER", label: t("Użytkownik") },
-                  { value: "ADMIN", label: t("Administrator") },
-                ]}
+                options={administrationRoles.map((value) => ({ value, label: t(administrationRoleLabels[value]) }))}
               />
               <FilterSelect
                 value={active}
@@ -427,6 +427,7 @@ export default function UsersRoute() {
           onOpenChange={setDialogOpen}
           user={editedUser}
           saving={actions.save.isPending}
+          superadmin={superadmin}
           onSave={async (input) => {
             try {
               await actions.save.mutateAsync({ input, id: editedUser?.id })
@@ -449,15 +450,16 @@ export default function UsersRoute() {
         onConfirm={() => void deactivate()}
       />
 
-      <ConfirmDialog
-        open={Boolean(twoFactorUser)}
-        onOpenChange={(open) => !open && setTwoFactorUser(null)}
+      {twoFactorUser && <CodeDialog
         title={t("Wyłączyć drugi krok logowania?")}
-        description={twoFactorUser ? t("Użyj tego, gdy {{value0}} nie ma już telefonu. Do zalogowania wystarczy wtedy samo hasło, a jeśli drugi krok jest obowiązkowy, ustawi go od nowa.", { value0: twoFactorUser.fullName }) : undefined}
+        description={t("Użyj tego, gdy {{value0}} nie ma już telefonu. Do zalogowania wystarczy wtedy samo hasło, a jeśli drugi krok jest obowiązkowy, ustawi go od nowa.", { value0: twoFactorUser.fullName })}
+        codeLabel={t("Twój kod z aplikacji")}
+        codeRequired={ownTwoFactor}
         confirmLabel={t("Wyłącz")}
-        destructive
-        onConfirm={() => void resetTwoFactor()}
-      />
+        pending={twoFactor.reset.isPending}
+        onClose={() => setTwoFactorUser(null)}
+        onConfirm={(code) => void resetTwoFactor(code)}
+      />}
 
       <ConfirmDialog
         open={Boolean(deletedUser)}
@@ -505,12 +507,14 @@ function UserDialog({
   onOpenChange,
   user,
   saving,
+  superadmin,
   onSave,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   user: AdministrationUser | null
   saving: boolean
+  superadmin: boolean
   onSave: (input: AdministrationUserInput) => Promise<void>
 }) {
   const t = useT()
@@ -528,6 +532,12 @@ function UserDialog({
       : structuredClone(emptyForm),
   )
 
+  const [code, setCode] = useState("")
+  const previousRole = user?.role
+  // Only a superadmin gives or takes this role, each time with a fresh code.
+  const codeNeeded = form.role !== previousRole && (form.role === "SUPERADMIN" || previousRole === "SUPERADMIN")
+  const roles = administrationRoles.filter((role) => role !== "SUPERADMIN" || superadmin)
+
   const togglePermission = (permission: AdministrationPermission, checked: boolean) => {
     setForm((current) => ({
       ...current,
@@ -543,7 +553,7 @@ function UserDialog({
       notify.warning(t("Uzupełnij wymagane pola"), t("Nazwa i adres e-mail są wymagane."))
       return
     }
-    void onSave(form)
+    void onSave(codeNeeded ? { ...form, twoFactorCode: code.replace(/\s/g, "") } : form)
   }
 
   return (
@@ -571,18 +581,12 @@ function UserDialog({
                 value={form.role}
                 onValueChange={(next) => {
                   const role = String(next) as AdministrationRole
-                  setForm({
-                    ...form,
-                    role,
-                    permissions:
-                      role === "ADMIN" ? [...allAdministrationPermissions] : [],
-                  })
+                  setForm({ ...form, role, permissions: role === "CUSTOM" && previousRole === "CUSTOM" ? [...(user?.permissions ?? [])] : [] })
                 }}
               >
-                <SelectTrigger className="w-full" aria-label={t("Rola")}><SelectValue>{t(roleLabels[form.role])}</SelectValue></SelectTrigger>
+                <SelectTrigger className="w-full" aria-label={t("Rola")}><SelectValue>{t(administrationRoleLabels[form.role])}</SelectValue></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="USER">{t("Użytkownik")}</SelectItem>
-                  <SelectItem value="ADMIN">{t("Administrator")}</SelectItem>
+                  {roles.map((role) => <SelectItem key={role} value={role}>{t(administrationRoleLabels[role])}</SelectItem>)}
                 </SelectContent>
               </Select>
             </Field>
@@ -602,11 +606,12 @@ function UserDialog({
             <Switch id="user-active" checked={form.active} onCheckedChange={(checked) => setForm({ ...form, active: checked })} />
           </div>
 
-          {form.role === "ADMIN" ? <fieldset className="grid gap-2 rounded-lg border p-3">
-            <legend className="px-1 text-sm font-medium">{t("Uprawnienia indywidualne")}</legend>
-            <p className="text-xs text-muted-foreground">{t("Uprawnienia administracyjne można nadać wyłącznie roli Administrator. Rola Użytkownik nie uzyskuje dostępu przez indywidualny grant.")}</p>
+          <p className="rounded-lg border p-3 text-[13px] text-muted-foreground">{t(administrationRoleDescriptions[form.role])}</p>
+
+          {form.role === "CUSTOM" && <fieldset className="grid gap-2 rounded-lg border p-3">
+            <legend className="px-1 text-sm font-medium">{t("Dodatkowe uprawnienia")}</legend>
             <div className="grid gap-2 sm:grid-cols-2">
-              {allAdministrationPermissions.map((permission) => (
+              {customRolePermissions.map((permission) => (
                 <label key={permission} className="flex items-center gap-2 rounded-md p-2 text-sm hover:bg-muted/50">
                   <input
                     type="checkbox"
@@ -618,7 +623,9 @@ function UserDialog({
                 </label>
               ))}
             </div>
-          </fieldset> : <p className="rounded-lg border p-3 text-xs text-muted-foreground">{t("Rola Użytkownik pracuje w skrzynce bez uprawnień administracyjnych. Aby nadać uprawnienia, zmień rolę na Administrator.")}</p>}
+          </fieldset>}
+
+          {codeNeeded && <CodeInput label={t("Twój kod z aplikacji")} value={code} onChange={setCode} />}
 
           <DialogFooter>
             <DialogClose render={<Button variant="outline" type="button" />}>{t("Anuluj")}</DialogClose>

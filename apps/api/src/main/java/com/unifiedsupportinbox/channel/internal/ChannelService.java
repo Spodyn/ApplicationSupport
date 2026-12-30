@@ -83,9 +83,6 @@ class ChannelService {
     @Transactional
     int setTelegramMonitoring(Authentication actor, UUID integrationId, List<UUID> channelIds, boolean monitored) {
         requireManageIntegrations(actor);
-        if (actor.getAuthorities().stream().noneMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()))) {
-            throw ApiProblemException.accessDenied();
-        }
         if (new HashSet<>(channelIds).size() != channelIds.size()) {
             throw ApiProblemException.validationFailed("Channel selection contains duplicates.");
         }

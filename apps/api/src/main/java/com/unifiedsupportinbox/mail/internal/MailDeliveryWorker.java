@@ -119,6 +119,8 @@ class MailDeliveryWorker {
                 case MailTemplates.INVITATION -> MailTemplates.invitation(claim.recipient(), locale, organization.name(),
                         text(payload, "name"), publicBaseUrl + "/activate#invitation=" + text(payload, "token"),
                         Instant.parse(text(payload, "expiresAt")));
+                case MailTemplates.COMPANY_DELETION -> MailTemplates.companyDeletion(claim.recipient(), locale, organization.name(),
+                        text(payload, "name"), text(payload, "token"), Instant.parse(text(payload, "expiresAt")));
                 case MailTemplates.NOTIFICATION -> MailTemplates.notification(claim.recipient(), locale, organization.name(),
                         text(payload, "eventType"), text(payload, "severity"), text(payload, "reference"),
                         text(payload, "customer"), link(payload));

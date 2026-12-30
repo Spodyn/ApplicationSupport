@@ -41,7 +41,7 @@ const previewContext = {
 export function SavedRepliesPanel() {
   const t = useT()
   const user = useCurrentUser()
-  const admin = user.data?.role === "admin"
+  const admin = user.data?.role === "admin" || user.data?.role === "superadmin"
   const [showArchived, setShowArchived] = useState(false)
   const [scope, setScope] = useState<ScopeFilter>("all")
   const [query, setQuery] = useState("")

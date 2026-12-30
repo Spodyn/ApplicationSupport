@@ -123,6 +123,7 @@ for (const english of [true, false]) {
 
 test("an administrator turns tagging of closed Cases on and statistics show and filter the tags (DEC-AI-CASE-TAGS-001)", async ({ page }) => {
   await preparePage(page, true, { english: true })
+  await page.route("**/api/v1/auth/me", route => route.fulfill({ json: { ...authenticatedSession, effectivePermissions: [...authenticatedSession.effectivePermissions, "view_global_statistics"] } }))
   let tagOnClose = false
   const saved: unknown[] = []
   const adminView = () => ({ aiEnabled: false, translationEnabled: false, translationMonthlyLimit: 500000, topics: ["Awaria", "Pytanie"], version: 1,
@@ -162,6 +163,7 @@ test("an administrator turns tagging of closed Cases on and statistics show and 
 for (const english of [true, false]) {
   test(`statistics localizes chart legends and only the unassigned identity in ${english ? "English" : "Polish"}`, async ({ page }) => {
     await preparePage(page, true, { english })
+    await page.route("**/api/v1/auth/me", route => route.fulfill({ json: { ...authenticatedSession, effectivePermissions: ["view_global_statistics"] } }))
     const generatedAt = new Date().toISOString()
     const base = { createdAt: generatedAt, customerName: "Nie przypisano", platform: "slack", sourceChannel: "sandbox",
       status: "verification", workflowStatus: "OPEN", statusLabel: "OPEN", priority: "medium", tags: [], slaState: "met" }

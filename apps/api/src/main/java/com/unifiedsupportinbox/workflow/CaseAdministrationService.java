@@ -72,7 +72,6 @@ class CaseAdministrationService {
                   ON w.user_id = u.id
                  AND (w.valid_until IS NULL OR w.valid_until > CURRENT_TIMESTAMP)
                 WHERE u.active = TRUE
-                  AND u.role IN ('USER', 'ADMIN')
                   AND (u.valid_from IS NULL OR u.valid_from <= CURRENT_TIMESTAMP)
                   AND (u.valid_until IS NULL OR u.valid_until > CURRENT_TIMESTAMP)
                 ORDER BY u.display_name, u.id
@@ -273,7 +272,7 @@ class CaseAdministrationService {
     private void requireAdmin(UUID actorId) {
         Integer count = jdbc.queryForObject("""
                 SELECT count(*) FROM users
-                WHERE id = ? AND role = 'ADMIN' AND active = TRUE
+                WHERE id = ? AND role <> 'USER' AND active = TRUE
                   AND (valid_from IS NULL OR valid_from <= CURRENT_TIMESTAMP)
                   AND (valid_until IS NULL OR valid_until > CURRENT_TIMESTAMP)
                 """, Integer.class, actorId);
@@ -291,7 +290,6 @@ class CaseAdministrationService {
         Integer count = jdbc.queryForObject("""
                 SELECT count(*) FROM users u
                 WHERE u.id = ? AND u.active = TRUE
-                  AND u.role IN ('USER', 'ADMIN')
                   AND (u.valid_from IS NULL OR u.valid_from <= CURRENT_TIMESTAMP)
                   AND (u.valid_until IS NULL OR u.valid_until > CURRENT_TIMESTAMP)
                   AND NOT EXISTS (

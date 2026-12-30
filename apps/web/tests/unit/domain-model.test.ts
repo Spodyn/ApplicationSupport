@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   administrationPermissions,
   administrationRoles,
+  customRolePermissions,
   hasAdministrationPermission,
 } from "@/lib/domain/administration"
 import {
@@ -70,7 +71,8 @@ describe("kanały v1", () => {
 
 describe("kontrakt autoryzacji aplikacji", () => {
   it("udostępnia wyłącznie zamrożone role i permissions", () => {
-    expect(administrationRoles).toEqual(["USER", "ADMIN"])
+    expect(administrationRoles).toEqual(["USER", "CUSTOM", "ADMIN", "SUPERADMIN"])
+    expect(customRolePermissions).not.toContain("manage_users")
     expect(administrationPermissions).toEqual([
       "manage_users",
       "manage_integrations",

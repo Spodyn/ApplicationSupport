@@ -95,11 +95,11 @@ class TdlibAccountIntegrationTests {
                 INSERT INTO integrations(provider,display_name,status,workspace_external_id,secret_ref)
                 VALUES ('TELEGRAM','Synthetic Telegram','CONFIGURING',?,?) RETURNING id
                 """, UUID.class, TelegramAccountRuntime.WORKSPACE, TelegramAccountRuntime.SECRET_REF);
-        var delegatedUser = UsernamePasswordAuthenticationToken.authenticated("synthetic-user", null,
-                List.of(new SimpleGrantedAuthority("ROLE_USER"), new SimpleGrantedAuthority("manage_integrations")));
+        var ordinaryUser = UsernamePasswordAuthenticationToken.authenticated("synthetic-user", null,
+                List.of(new SimpleGrantedAuthority("ROLE_USER")));
         var administrator = UsernamePasswordAuthenticationToken.authenticated("synthetic-admin", null,
                 List.of(new SimpleGrantedAuthority("ROLE_ADMIN"), new SimpleGrantedAuthority("manage_integrations")));
-        assertThatThrownBy(() -> controller.view(delegatedUser, integration)).isInstanceOf(ApiProblemException.class);
+        assertThatThrownBy(() -> controller.view(ordinaryUser, integration)).isInstanceOf(ApiProblemException.class);
         await().atMost(Duration.ofSeconds(15)).until(() -> "WAIT_LOGIN".equals(account.view(integration).state()));
         account.authorize(integration, "phone", "+9996610000");
         await().atMost(Duration.ofSeconds(5)).until(() -> "WAIT_CODE".equals(account.view(integration).state())

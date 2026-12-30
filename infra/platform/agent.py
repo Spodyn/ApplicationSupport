@@ -334,10 +334,32 @@ class Environment:
 
     def stop(self, step):
         step("STOPPING")
-        data = self.current()
+        data = self.load()
+        if not data:
+            raise Failed("ENVIRONMENT_NOT_RUNNING")
         self.compose("stop")
         data["running"] = False
         self.save(data)
+
+    def delete(self, step):
+        """Removes everything one archived company had here, its backups included. Safe to repeat after a failure."""
+        data = self.load()
+        if data and data["running"]:
+            raise Failed("ENVIRONMENT_RUNNING")  # only an archived company, already stopped, can be deleted
+        step("DELETING")
+        if (self.root / "variables.env").exists():
+            self.compose("down", "--volumes", "--remove-orphans", code="DELETE_FAILED")
+        left = run(["docker", "volume", "ls", "--quiet", "--filter", f"label=com.docker.compose.project={self.project}"],
+                   "DELETE_FAILED", 60, None, True).split()
+        if left:
+            raise Failed("DELETE_FAILED")
+        if self.root.exists():
+            try:
+                shutil.rmtree(self.root)
+            except OSError as error:
+                LOG.error("%s: files were not removed: %s", self.project, type(error).__name__)
+                raise Failed("DELETE_FAILED") from error
+        LOG.info("%s: data, files and backups deleted", self.project)
 
     def invite(self, work, step):
         step("INVITING")
@@ -530,6 +552,8 @@ class Agent:
             return environment.resume(self.releases(), self.step)
         if kind == "STOP":
             return environment.stop(self.step)
+        if kind == "DELETE":
+            return environment.delete(self.step)
         if kind in ("UPDATE", "ROLLBACK"):
             return environment.replace(work, self.releases(), self.step)
         if kind == "BACKUP":

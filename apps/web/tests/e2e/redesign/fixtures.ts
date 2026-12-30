@@ -240,6 +240,7 @@ export async function prepareDesign(page: Page, options: Options = {}) {
       const saved = state.appearance.get(state.session.id)
       return json(saved ? { ...saved, saved: true } : { look: "VIOLET", mode: "DARK", saved: false })
     }
+    if (path === "/users/me/two-factor") return json({ enabled: false })
     if (path === "/users/me/inbox-preferences") return json({ mode: "UNIFIED" })
     // Roadmap 2026-12: AI stays off in the reference screens and the customer has no team note yet.
     if (path === "/ai/status") return json({ aiAvailable: false, aiQuotaExhausted: false, translationAvailable: false, translationLimitReached: false, targetLanguage: "en", topics: [] })

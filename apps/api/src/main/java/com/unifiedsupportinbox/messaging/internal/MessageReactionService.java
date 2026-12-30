@@ -38,7 +38,7 @@ class MessageReactionService implements MessageReactions {
               AND m.deleted_at IS NULL AND m.external_message_id IS NOT NULL
               AND (m.inbound OR m.delivery_status IN ('SENT', 'DELIVERED'))
               AND NOT EXISTS (SELECT 1 FROM case_ignore_votes v WHERE v.case_id = c.id AND v.user_id = :viewer)
-              AND EXISTS (SELECT 1 FROM users u WHERE u.id = :viewer AND u.active AND u.role IN ('USER', 'ADMIN')
+              AND EXISTS (SELECT 1 FROM users u WHERE u.id = :viewer AND u.active
                     AND (u.valid_from IS NULL OR u.valid_from <= CURRENT_TIMESTAMP)
                     AND (u.valid_until IS NULL OR u.valid_until > CURRENT_TIMESTAMP))
               AND c.owner_user_id = :viewer

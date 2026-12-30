@@ -8,7 +8,7 @@ type ApiUser = {
   id: string
   fullName: string
   email: string
-  role: "USER" | "ADMIN"
+  role: AdministrationUser["role"]
   active: boolean
   validFrom?: string | null
   validUntil?: string | null
@@ -52,7 +52,7 @@ export const apiAdministrationUserRepository: AdministrationUserRepository = {
   async getCurrent() {
     const client = createApiClient(browserApiTransport)
     const session = await client.getCurrentSession()
-    if (session.role !== "ADMIN") return undefined
+    if (session.role === "USER") return undefined
     const page = await client.listAdminUsers({ search: session.email, limit: 100 })
     const current = page.items.find((user) => user.id === session.id)
     if (!current) return undefined

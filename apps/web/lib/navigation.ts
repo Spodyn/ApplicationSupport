@@ -35,8 +35,8 @@ export const navItems: NavItem[] = [
     label: "Statystyki",
     href: "/statistics",
     icon: ChartColumn,
+    // Without view_global_statistics the page shows only the person's own numbers.
     description: "Wskaźniki i trendy zespołu wsparcia",
-    requiredPermission: "view_global_statistics",
   },
   {
     label: "Użytkownicy",
@@ -60,6 +60,10 @@ export const navItems: NavItem[] = [
     description: "Ustawienia aplikacji",
   },
 ]
+
+/** Permissions that open at least one administrative section of Settings. */
+const settingsPermissions = ["manage_users", "manage_integrations", "manage_sla", "manage_schedule", "manage_notifications"]
+export const managesSettings = (permissions: readonly string[]) => settingsPermissions.some((permission) => permissions.includes(permission))
 
 export function visibleNavItems(user: { role: string; effectivePermissions: string[] } | undefined) {
   return navItems.filter((item) => !item.requiredPermission

@@ -272,6 +272,11 @@
       "classification": "server-non-secret",
       "type": "boolean",
       "requiredProfiles": []
+    },
+    "USI_ADMINISTRATOR_TWO_FACTOR": {
+      "classification": "server-non-secret",
+      "type": "boolean",
+      "requiredProfiles": []
     }
   },
   "runtimeSecretProfiles": ["staging", "prod", "production"],

@@ -1,6 +1,7 @@
 package com.unifiedsupportinbox.identity.internal;
 
 import com.unifiedsupportinbox.ApiProblemException;
+import com.unifiedsupportinbox.identity.StepUpVerification;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -22,14 +24,19 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1")
 class TwoFactorController {
+    /** The current code of the person who asks for a dangerous operation. */
+    static final String CODE_HEADER = "X-Two-Factor-Code";
     private final TwoFactorService twoFactor;
     private final AuthenticationAbuseGuard abuse;
     private final PlatformOperators operators;
+    private final StepUpVerification stepUp;
 
-    TwoFactorController(TwoFactorService twoFactor, AuthenticationAbuseGuard abuse, PlatformOperators operators) {
+    TwoFactorController(TwoFactorService twoFactor, AuthenticationAbuseGuard abuse, PlatformOperators operators,
+            StepUpVerification stepUp) {
         this.twoFactor = twoFactor;
         this.abuse = abuse;
         this.operators = operators;
+        this.stepUp = stepUp;
     }
 
     @GetMapping("/users/me/two-factor")
@@ -59,10 +66,13 @@ class TwoFactorController {
     }
 
     @DeleteMapping("/admin/users/{userId}/two-factor")
-    ResponseEntity<Void> reset(@PathVariable UUID userId, Authentication authentication) {
-        UsiSessionPrincipal actor = principal(authentication);
-        operators.requireMayManage(actor.userId(), userId);
-        twoFactor.reset(actor.userId(), userId);
+    ResponseEntity<Void> reset(@PathVariable UUID userId,
+            @RequestHeader(name = CODE_HEADER, required = false) String code,
+            Authentication authentication) {
+        UUID actor = principal(authentication).userId();
+        operators.requireMayManage(actor, userId);
+        stepUp.require(actor, code);
+        twoFactor.reset(actor, userId);
         return ResponseEntity.noContent().build();
     }
 

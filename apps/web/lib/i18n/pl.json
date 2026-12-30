@@ -1411,7 +1411,13 @@
     "Wymiar": "Wymiar",
     "Zakres": "Zakres",
     "statystyki": "statystyki",
-    "Brak użytkowników z pracą w wybranym okresie.": "Brak użytkowników z pracą w wybranym okresie."
+    "Brak użytkowników z pracą w wybranym okresie.": "Brak użytkowników z pracą w wybranym okresie.",
+    "Moje statystyki": "Moje statystyki",
+    "Podstawowe liczby o Twojej pracy. Widzisz je Ty i administratorzy.": "Podstawowe liczby o Twojej pracy. Widzisz je Ty i administratorzy.",
+    "Twoje otwarte sprawy": "Twoje otwarte sprawy",
+    "Sprawy przypisane do Ciebie, które nie są jeszcze zamknięte.": "Sprawy przypisane do Ciebie, które nie są jeszcze zamknięte.",
+    "Twoje sprawy zamknięte w wybranym okresie.": "Twoje sprawy zamknięte w wybranym okresie.",
+    "Średni czas w godzinach pracy, po którym wysyłasz pierwszą odpowiedź.": "Średni czas w godzinach pracy, po którym wysyłasz pierwszą odpowiedź."
   },
   "users": {
     "Nie udało się wygenerować bezpiecznego linku": "Nie udało się wygenerować bezpiecznego linku",
@@ -1467,7 +1473,15 @@
     "Anuluj": "Anuluj",
     "Spróbuj ponownie.": "Spróbuj ponownie.",
     "Liczba użytkowników: {{count}}": "Liczba użytkowników: {{count}}",
-    "to Ty": "to Ty"
+    "to Ty": "to Ty",
+    "Niestandardowy": "Niestandardowy",
+    "Superadmin": "Superadmin",
+    "tylko superadmin": "tylko superadmin",
+    "Dodatkowe uprawnienia": "Dodatkowe uprawnienia",
+    "Pracuje na sprawach, widzi tylko własne statystyki i zarządza tylko swoim kontem.": "Pracuje na sprawach, widzi tylko własne statystyki i zarządza tylko swoim kontem.",
+    "Robi to samo co Użytkownik oraz to, co zaznaczysz poniżej.": "Robi to samo co Użytkownik oraz to, co zaznaczysz poniżej.",
+    "Zarządza wszystkim w tej firmie, także kontami innych osób. Musi mieć logowanie dwuetapowe.": "Zarządza wszystkim w tej firmie, także kontami innych osób. Musi mieć logowanie dwuetapowe.",
+    "Ma dostęp do wszystkiego i zarządza wszystkimi firmami. Musi mieć logowanie dwuetapowe.": "Ma dostęp do wszystkiego i zarządza wszystkimi firmami. Musi mieć logowanie dwuetapowe."
   },
   "navigation": {
     "Ujednolicona skrzynka wsparcia dla zespołów obsługujących zgłoszenia ze Slacka, Microsoft Teams i Telegrama.": "Ujednolicona skrzynka wsparcia dla zespołów obsługujących zgłoszenia ze Slacka, Microsoft Teams i Telegrama.",
@@ -2206,7 +2220,37 @@
     "Utwórz": "Utwórz",
     "Dodaj administratora": "Dodaj administratora",
     "Dostanie pełne uprawnienia tylko w środowisku {{name}}. Po chwili pojawi się link do ustawienia hasła.": "Dostanie pełne uprawnienia tylko w środowisku {{name}}. Po chwili pojawi się link do ustawienia hasła.",
-    "Zaproś": "Zaproś"
+    "Zaproś": "Zaproś",
+    "Usuwanie danych": "Usuwanie danych",
+    "usuwam bazę, pliki i kopie zapasowe": "usuwam bazę, pliki i kopie zapasowe",
+    "Nie udało się usunąć wszystkich danych. Można spróbować ponownie.": "Nie udało się usunąć wszystkich danych. Można spróbować ponownie.",
+    "Firma jeszcze działa. Najpierw musi się zatrzymać.": "Firma jeszcze działa. Najpierw musi się zatrzymać.",
+    "Nie udało się przywrócić firmy": "Nie udało się przywrócić firmy",
+    "Nie udało się przedłużyć": "Nie udało się przedłużyć",
+    "Nie udało się usunąć firmy": "Nie udało się usunąć firmy",
+    "Nie udało się usunąć danych": "Nie udało się usunąć danych",
+    "Usuń firmę…": "Usuń firmę…",
+    "Usuń firmę": "Usuń firmę",
+    "Zarchiwizowana": "Zarchiwizowana",
+    "Dane zostaną usunięte w ciągu 1 dnia.": "Dane zostaną usunięte w ciągu 1 dnia.",
+    "Dane zostaną usunięte za {{days}} dni.": "Dane zostaną usunięte za {{days}} dni.",
+    "Termin: {{date}}. Do tego czasu firmę można w całości przywrócić.": "Termin: {{date}}. Do tego czasu firmę można w całości przywrócić.",
+    "Przedłuż": "Przedłuż",
+    "o {{months}} mies.": "o {{months}} mies.",
+    "Usuń teraz…": "Usuń teraz…",
+    "Usunąć firmę {{name}}?": "Usunąć firmę {{name}}?",
+    "Wszyscy w tej firmie od razu stracą dostęp. Dane zostaną jeszcze 30 dni i przez ten czas można ją przywrócić. Potem zostaną usunięte na zawsze.": "Wszyscy w tej firmie od razu stracą dostęp. Dane zostaną jeszcze 30 dni i przez ten czas można ją przywrócić. Potem zostaną usunięte na zawsze.",
+    "Wpisz nazwę firmy: {{name}}": "Wpisz nazwę firmy: {{name}}",
+    "Usunąć dane firmy {{name}} na zawsze?": "Usunąć dane firmy {{name}} na zawsze?",
+    "Znikną rozmowy, pliki, konta i kopie zapasowe. Tego nie da się cofnąć.": "Znikną rozmowy, pliki, konta i kopie zapasowe. Tego nie da się cofnąć.",
+    "Usuń na zawsze": "Usuń na zawsze",
+    "Nie udało się wysłać kodu": "Nie udało się wysłać kodu",
+    "Od usunięcia firmy nie minęło 30 dni, dlatego potrzebne jest potwierdzenie z maila. Wyślemy 6 cyfr, ważnych 5 minut.": "Od usunięcia firmy nie minęło 30 dni, dlatego potrzebne jest potwierdzenie z maila. Wyślemy 6 cyfr, ważnych 5 minut.",
+    "Od usunięcia firmy nie minęło 30 dni, dlatego potrzebne jest potwierdzenie z maila. Najpierw skonfiguruj pocztę w Ustawieniach.": "Od usunięcia firmy nie minęło 30 dni, dlatego potrzebne jest potwierdzenie z maila. Najpierw skonfiguruj pocztę w Ustawieniach.",
+    "Wyślij nowy kod": "Wyślij nowy kod",
+    "6 cyfr z maila": "6 cyfr z maila",
+    "Potwierdzenie usunięcia zostało wysłane na maila. Kod jest ważny jeszcze {{time}}.": "Potwierdzenie usunięcia zostało wysłane na maila. Kod jest ważny jeszcze {{time}}.",
+    "Kod wygasł. Wyślij nowy.": "Kod wygasł. Wyślij nowy."
   },
   "twoFactor": {
     "Hasło jest nieprawidłowe.": "Hasło jest nieprawidłowe.",
@@ -2256,7 +2300,10 @@
     "Wróć do spraw": "Wróć do spraw",
     "Nie udało się wyświetlić tej strony": "Nie udało się wyświetlić tej strony",
     "Pokaż mniej": "Pokaż mniej",
-    "Pokaż wszystkich ({{value0}})": "Pokaż wszystkich ({{value0}})"
+    "Pokaż wszystkich ({{value0}})": "Pokaż wszystkich ({{value0}})",
+    "Twój kod z aplikacji": "Twój kod z aplikacji",
+    "Podaj kod z aplikacji na telefonie.": "Podaj kod z aplikacji na telefonie.",
+    "Zawsze włączone. Administratorzy mogą zmienić wszystko, dlatego samo hasło nie wystarczy.": "Zawsze włączone. Administratorzy mogą zmienić wszystko, dlatego samo hasło nie wystarczy."
   },
   "guide": {
     "Przekaż klucze aplikacji": "Przekaż klucze aplikacji",

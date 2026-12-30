@@ -164,8 +164,8 @@ class AuthSessionIntegrationTests {
                 .isInstanceOf(com.unifiedsupportinbox.ApiProblemException.class);
         assertThat(users.findById(agent.id()).orElseThrow().active()).isFalse();
         assertThatThrownBy(() -> service.update(actor, manager.id(), new UserAdministrationService.UserInput(
-                manager.displayName(), manager.email(), UserRole.ADMIN, true, null, null,
-                List.of("manage_users", "manage_integrations"))))
+                manager.displayName(), manager.email(), UserRole.SUPERADMIN, true, null, null,
+                List.of(), null)))
                 .isInstanceOf(com.unifiedsupportinbox.ApiProblemException.class);
     }
 

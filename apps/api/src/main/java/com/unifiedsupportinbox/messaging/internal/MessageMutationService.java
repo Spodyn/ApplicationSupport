@@ -295,14 +295,14 @@ class MessageMutationService implements OutboundMutationCallbacks {
     private void requireAuthor(Message row,UUID actor) { if(!authorized(row,actor))throw ApiProblemException.accessDenied(); }
     private boolean activeAccount(UUID actor) {
         return actor!=null && Boolean.TRUE.equals(jdbc.queryForObject("""
-                SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND active AND role IN ('USER','ADMIN')
+                SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND active
                     AND (valid_from IS NULL OR valid_from<=CURRENT_TIMESTAMP) AND (valid_until IS NULL OR valid_until>CURRENT_TIMESTAMP))
                 """,Boolean.class,actor));
     }
     private boolean authorized(Message row,UUID actor) {
         if(actor==null || !actor.equals(row.author()) || !"SUPPORT".equals(row.kind()) || row.inbound())return false;
         return Boolean.TRUE.equals(jdbc.queryForObject("""
-                SELECT EXISTS(SELECT 1 FROM users u WHERE u.id=? AND u.active AND u.role IN ('USER','ADMIN')
+                SELECT EXISTS(SELECT 1 FROM users u WHERE u.id=? AND u.active
                     AND (u.valid_from IS NULL OR u.valid_from<=CURRENT_TIMESTAMP) AND (u.valid_until IS NULL OR u.valid_until>CURRENT_TIMESTAMP)
                     AND NOT EXISTS(SELECT 1 FROM case_ignore_votes v WHERE v.case_id=? AND v.user_id=u.id))
                 """,Boolean.class,actor,row.caseId()));

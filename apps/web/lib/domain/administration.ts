@@ -1,7 +1,8 @@
 import type { TwoFactorPolicy } from "./two-factor"
 import type { Channel, UserPresence } from "./shared"
 
-export const administrationRoles = ["USER", "ADMIN"] as const
+/** DEC-ROLES-001. */
+export const administrationRoles = ["USER", "CUSTOM", "ADMIN", "SUPERADMIN"] as const
 
 export type AdministrationRole = (typeof administrationRoles)[number]
 
@@ -36,7 +37,10 @@ export interface AdministrationUser {
 export type AdministrationUserInput = Omit<
   AdministrationUser,
   "id" | "presence" | "activeAssignedCases" | "lastLoginAt"
->
+> & {
+  /** The signed-in superadmin's own code; needed only when the superadmin role is given or taken away. */
+  twoFactorCode?: string
+}
 
 export interface GeneralSettings {
   organizationName: string
@@ -237,6 +241,8 @@ export interface AdministrationSettings {
   notificationDeliveries?: NotificationDelivery[]
   rolePermissions: RolePermissions[]
   twoFactorPolicy: TwoFactorPolicy
+  /** Administrators always need the second step, so this part of the policy cannot be switched off. */
+  administratorTwoFactorRequired?: boolean
 }
 
 export const administrationPermissionLabels: Record<AdministrationPermission, string> = {
@@ -254,11 +260,31 @@ export const administrationPermissionLabels: Record<AdministrationPermission, st
 export const allAdministrationPermissions: readonly AdministrationPermission[] =
   administrationPermissions
 
+/** A custom account gets single permissions, never the one that manages people. */
+export const customRolePermissions: readonly AdministrationPermission[] =
+  administrationPermissions.filter((permission) => permission !== "manage_users")
+
+export const administrationRoleLabels: Record<AdministrationRole, string> = {
+  USER: "Użytkownik",
+  CUSTOM: "Niestandardowy",
+  ADMIN: "Administrator",
+  SUPERADMIN: "Superadmin",
+}
+
+export const administrationRoleDescriptions: Record<AdministrationRole, string> = {
+  USER: "Pracuje na sprawach, widzi tylko własne statystyki i zarządza tylko swoim kontem.",
+  CUSTOM: "Robi to samo co Użytkownik oraz to, co zaznaczysz poniżej.",
+  ADMIN: "Zarządza wszystkim w tej firmie, także kontami innych osób. Musi mieć logowanie dwuetapowe.",
+  SUPERADMIN: "Ma dostęp do wszystkiego i zarządza wszystkimi firmami. Musi mieć logowanie dwuetapowe.",
+}
+
+export const isAdministratorRole = (role: AdministrationRole) => role === "ADMIN" || role === "SUPERADMIN"
+
 export function hasAdministrationPermission(
   principal: Pick<AdministrationUser, "role" | "permissions"> | undefined,
   permission: AdministrationPermission,
 ) {
-  return principal?.role === "ADMIN" && principal.permissions.includes(permission)
+  return Boolean(principal && principal.role !== "USER" && principal.permissions.includes(permission))
 }
 
 export interface IntegrationResyncSettings {

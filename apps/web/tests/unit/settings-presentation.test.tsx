@@ -52,15 +52,23 @@ describe("Settings follow the permissions of the account", () => {
   it("hides every section the account may not use", () => {
     fixture.data = { ...settings(), schedule: undefined, outOfOffice: undefined, integrations: [], channels: [] }
     page(["manage_sla"])
-    expect(screen.getByRole("tab", { name: "General" })).toBeInTheDocument()
     expect(screen.getByRole("tab", { name: "SLA" })).toBeInTheDocument()
-    for (const name of ["Working hours", "Out of office", "Notifications", "Rules", "Integrations", "Channels", "Permissions", "Two-factor sign-in"]) {
+    for (const name of ["General", "AI and translation", "Customers", "System mail", "Working hours", "Out of office", "Notifications", "Rules", "Integrations", "Channels", "Permissions", "Two-factor sign-in"]) {
       expect(screen.queryByRole("tab", { name }), name).toBeNull()
     }
     expect(document.querySelector("[data-setup-step=integrations]")).toBeNull()
     fireEvent.click(screen.getByRole("tab", { name: "SLA" }))
     expect(screen.getByText("SLA policy")).toBeInTheDocument()
     expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("keeps the second step of administrators switched on when the server requires it", () => {
+    fixture.data = { ...settings(), twoFactorPolicy: "ADMINS", administratorTwoFactorRequired: true }
+    page([...allAdministrationPermissions])
+    fireEvent.click(screen.getByRole("tab", { name: "Two-factor sign-in" }))
+    const administrators = screen.getByRole("switch", { name: "Required for administrators" })
+    expect(administrators).toBeChecked()
+    expect(administrators).toHaveAttribute("aria-disabled", "true")
   })
 
   it("requires two-factor sign-in from administrators or from everyone", async () => {

@@ -12,8 +12,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.authorization.AuthorizationManagers;
-import org.springframework.security.authorization.AuthorityAuthorizationManager;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
@@ -169,16 +167,18 @@ class BootstrapSecurityConfiguration {
                                 .hasAuthority(PermissionCatalog.MANAGE_USERS)
                         .requestMatchers("/api/v1/admin/users/**")
                                 .hasAuthority(PermissionCatalog.MANAGE_USERS)
+                        // DEC-ROLES-001: a custom account opens the sections it was given.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/admin/settings").hasAnyRole("ADMIN", "CUSTOM")
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/admin/settings/sla-display").hasAuthority("manage_sla")
                         .requestMatchers("/api/v1/admin/settings/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/users/*/permissions")
                                 .hasAuthority(PermissionCatalog.MANAGE_USERS)
                         .requestMatchers(HttpMethod.GET, "/api/v1/admin/users").hasRole("ADMIN")
-                        .requestMatchers("/api/v1/admin/customers/**").hasRole("ADMIN")
-                        .requestMatchers("/api/v1/admin/assignment-rules", "/api/v1/admin/assignment-rules/**").hasRole("ADMIN")
+                        .requestMatchers("/api/v1/admin/customers/**").hasAuthority(PermissionCatalog.MANAGE_INTEGRATIONS)
+                        .requestMatchers("/api/v1/admin/assignment-rules", "/api/v1/admin/assignment-rules/**")
+                                .hasAuthority(PermissionCatalog.MANAGE_INTEGRATIONS)
                         .requestMatchers("/api/v1/admin/integrations/**", "/api/v1/admin/channels/**", "/api/v1/admin/teams-conversation-settings")
-                                .access(AuthorizationManagers.allOf(
-                                        AuthorityAuthorizationManager.hasRole("ADMIN"),
-                                        AuthorityAuthorizationManager.hasAuthority(PermissionCatalog.MANAGE_INTEGRATIONS)))
+                                .hasAuthority(PermissionCatalog.MANAGE_INTEGRATIONS)
                         .requestMatchers("/api/v1/admin/business-hours/**").hasAuthority("manage_schedule")
                         .requestMatchers("/api/v1/admin/out-of-office/**").hasAuthority("manage_schedule")
                         .requestMatchers("/api/v1/admin/sla-policy/**").hasAuthority("manage_sla")

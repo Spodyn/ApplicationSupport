@@ -38,8 +38,9 @@ export const deliveryStatusLabels: Record<MessageDeliveryStatus, string> = {
 }
 
 export const userRoleLabels: Record<UserRole, string> = {
-  agent: "Agent",
-  supervisor: "Kierownik",
+  agent: "Użytkownik",
+  custom: "Niestandardowy",
+  superadmin: "Superadmin",
   admin: "Administrator",
 }
 

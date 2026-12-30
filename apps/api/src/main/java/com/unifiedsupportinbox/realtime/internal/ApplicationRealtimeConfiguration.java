@@ -79,7 +79,7 @@ class ApplicationRealtimeListener {
                 """, (rs, row) -> new Recipient(rs.getObject("id", UUID.class), rs.getString("role")));
         for (var recipient : recipients) {
             boolean self = recipient.id().equals(affected);
-            boolean admin = recipient.role().equals("ADMIN");
+            boolean admin = !recipient.role().equals("USER");
             if ((type.equals("application.reminders_changed") || type.equals("application.preferences_changed")) && !self) continue;
             String deliveredType = type;
             Map<String, Object> deliveredPayload = payload;

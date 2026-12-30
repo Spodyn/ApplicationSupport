@@ -111,48 +111,55 @@ class ApiSurfaceIntegrationTests {
         assertThat(problem.path("code").asText()).isEqualTo(expected == 401 ? "AUTHENTICATION_REQUIRED" : "ACCESS_DENIED");
     }
 
-    /** Administrative routes open to every administrator; all others need a permission granted by name. */
-    private static final List<String> ROLE_ONLY = List.of(
-            "DELETE /api/v1/admin/assignment-rules/{ruleId}",
+    /** Administrative routes that stay closed to a custom account even when every permission is stored for it. */
+    private static final List<String> ADMINISTRATORS_ONLY = List.of(
+            "DELETE /api/v1/admin/users/{userId}",
+            "DELETE /api/v1/admin/users/{userId}/two-factor",
             "GET /api/v1/admin/ai/settings",
-            "GET /api/v1/admin/assignment-rules",
-            "GET /api/v1/admin/customers",
-            "GET /api/v1/admin/customers/usage",
-            "GET /api/v1/admin/customers/{customerId}",
             "GET /api/v1/admin/mail/deliveries",
             "GET /api/v1/admin/mail/notification-rules",
             "GET /api/v1/admin/mail/settings",
-            "GET /api/v1/admin/settings",
-            "POST /api/v1/admin/assignment-rules",
-            "POST /api/v1/admin/customers",
-            "POST /api/v1/admin/customers/{customerId}/deactivate",
+            "GET /api/v1/admin/users",
+            "GET /api/v1/admin/users/current",
+            "PATCH /api/v1/admin/users/{userId}/deactivate",
             "POST /api/v1/admin/mail/test",
+            "POST /api/v1/admin/users",
+            "POST /api/v1/admin/users/{userId}/invitation",
+            "POST /api/v1/admin/users/{userId}/password-reset",
             "PUT /api/v1/admin/ai/settings",
-            "PUT /api/v1/admin/assignment-rules/order",
-            "PUT /api/v1/admin/assignment-rules/{ruleId}",
-            "PUT /api/v1/admin/customers/{customerId}",
             "PUT /api/v1/admin/mail/notification-rules",
             "PUT /api/v1/admin/mail/settings",
             "PUT /api/v1/admin/settings/general",
-            "PUT /api/v1/admin/settings/sla-display");
-    /** Administrative routes a person with the USER role reaches once the permission is granted. */
-    private static final List<String> PERMISSION_ONLY = List.of();
+            "PUT /api/v1/admin/settings/role-permissions",
+            "PUT /api/v1/admin/settings/two-factor-policy",
+            "PUT /api/v1/admin/users/{userId}",
+            "PUT /api/v1/admin/users/{userId}/ignore-weight",
+            "PUT /api/v1/users/{userId}/permissions");
 
     @Test void everyAdministrativeRouteNeedsItsOwnPermissionAndRole() throws Exception {
-        var bare = signedIn("bare-admin@example.test", "ADMIN", List.of());
-        var trusted = signedIn("trusted-user@example.test", "USER", List.of("manage_users", "manage_integrations", "manage_sla",
-                "manage_schedule", "manage_notifications", "view_global_statistics", "reassign_cases", "force_resolve", "view_audit"));
-        var openToBareAdmin = new java.util.TreeSet<String>();
+        var everything = List.of("manage_users", "manage_integrations", "manage_sla",
+                "manage_schedule", "manage_notifications", "view_global_statistics", "reassign_cases", "force_resolve", "view_audit");
+        var admin = signedIn("bare-admin@example.test", "ADMIN", List.of());
+        var bareCustom = signedIn("bare-custom@example.test", "CUSTOM", List.of());
+        var trustedCustom = signedIn("trusted-custom@example.test", "CUSTOM", everything);
+        var trustedUser = signedIn("trusted-user@example.test", "USER", everything);
+        var closedToAdmin = new java.util.TreeSet<String>();
+        var openToBareCustom = new java.util.TreeSet<String>();
+        var closedToTrustedCustom = new java.util.TreeSet<String>();
         var openToTrustedUser = new java.util.TreeSet<String>();
         for (var route : routes) {
             if (!route.path().startsWith("/api/v1/admin/") && !route.path().endsWith("/permissions")
                     && !route.path().equals("/api/v1/statistics/overview") && !route.path().equals("/api/v1/statistics/sla")) continue;
             String name = route.method() + " " + route.path();
-            if (status(bare, route) != 403) openToBareAdmin.add(name);
-            if (status(trusted, route) != 403) openToTrustedUser.add(name);
+            if (status(admin, route) == 403) closedToAdmin.add(name);
+            if (status(bareCustom, route) != 403) openToBareCustom.add(name);
+            if (status(trustedCustom, route) == 403) closedToTrustedCustom.add(name);
+            if (status(trustedUser, route) != 403) openToTrustedUser.add(name);
         }
-        assertThat(openToBareAdmin).as("Open to an administrator without permissions").containsExactlyElementsOf(ROLE_ONLY);
-        assertThat(openToTrustedUser).as("Open to a USER with every permission").containsExactlyElementsOf(PERMISSION_ONLY);
+        assertThat(closedToAdmin).as("Closed to an administrator").isEmpty();
+        assertThat(openToBareCustom).as("Open to a custom account without permissions").containsExactly("GET /api/v1/admin/settings");
+        assertThat(openToTrustedUser).as("Open to a USER with every permission stored").isEmpty();
+        assertThat(closedToTrustedCustom).as("Closed to a custom account with every permission stored").containsExactlyElementsOf(ADMINISTRATORS_ONLY);
     }
 
     /** A new route without an access rule is denied to everyone, which only a call through the real filter chain shows. */
@@ -243,7 +250,7 @@ class ApiSurfaceIntegrationTests {
         }
         assertThat(reads).isGreaterThanOrEqualTo(20);
         for (String path : List.of("/api/v1/cases?limit=0", "/api/v1/cases?limit=101", "/api/v1/cases?status=OPEN", "/api/v1/cases?cursor=malformed",
-                "/api/v1/admin/users?role=SUPERADMIN", "/api/v1/statistics/sla?from=not-a-date")) {
+                "/api/v1/admin/users?role=OWNER", "/api/v1/statistics/sla?from=not-a-date")) {
             var response = client.send(HttpRequest.newBuilder(origin.resolve(path)).GET().build(), HttpResponse.BodyHandlers.ofString());
             assertThat(response.statusCode()).as("Invalid request %s", path).isEqualTo(400);
             assertThat(JSON.readTree(response.body()).path("correlationId").asText()).isNotBlank();

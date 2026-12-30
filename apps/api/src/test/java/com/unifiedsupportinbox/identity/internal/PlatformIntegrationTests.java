@@ -52,6 +52,7 @@ class PlatformIntegrationTests {
                 "--spring.datasource.username=" + POSTGRES.getUsername(), "--spring.datasource.password=" + POSTGRES.getPassword(),
                 "--spring.datasource.driver-class-name=" + POSTGRES.getDriverClassName(), "--spring.flyway.enabled=true",
                 "--spring.jpa.hibernate.ddl-auto=validate", "--usi.platform.enabled=true", "--usi.platform.owner-email=owner@example.test",
+                "--usi.platform.deletion-email=confirm@example.test",
                 "--usi.platform.agent-token=" + AGENT_TOKEN, "--usi.provisioning.token=" + PROVISIONING_TOKEN);
         jdbc = context.getBean(JdbcTemplate.class);
         origin = URI.create("http://127.0.0.1:" + context.getEnvironment().getProperty("local.server.port"));
@@ -63,7 +64,9 @@ class PlatformIntegrationTests {
     }
 
     @BeforeEach void owner() throws Exception {
-        jdbc.execute("TRUNCATE platform_environments, platform_agent_state, platform_operators, authentication_abuse_budgets CASCADE");
+        jdbc.execute("TRUNCATE platform_environments, platform_agent_state, authentication_abuse_budgets CASCADE");
+        jdbc.update("DELETE FROM mail_deliveries");
+        jdbc.update("UPDATE mail_settings SET enabled = FALSE");
         jdbc.update("DELETE FROM spring_session");
         jdbc.update("UPDATE organization_settings SET two_factor_policy = 'OFF', updated_by = NULL");
         jdbc.update("DELETE FROM users");
@@ -73,7 +76,7 @@ class PlatformIntegrationTests {
     }
 
     @Test void theOwnerNeedsTwoFactorSignInAndACodeWorksOnce() throws Exception {
-        assertThat(permissions(owner.login("owner@example.test", null))).contains("platform_operator_setup").doesNotContain("\"platform_operator\"");
+        assertThat(setupRequired(owner.login("owner@example.test", null))).as("a superadmin always needs the second step").isTrue();
         assertThat(owner.send("GET", "/api/v1/platform/environments", null).statusCode()).isEqualTo(403);
 
         byte[] secret = enableTwoFactor(owner);
@@ -162,7 +165,7 @@ class PlatformIntegrationTests {
         jdbc.update("UPDATE users SET email = 'former@example.test' WHERE id = ?", ownerId);
         jdbc.update("UPDATE users SET email = 'owner@example.test' WHERE email = 'admin@example.test'");
         context.getBean(PlatformOperators.class).run(new DefaultApplicationArguments());
-        assertThat(jdbc.queryForList("SELECT user_id FROM platform_operators", UUID.class)).containsExactly(ownerId);
+        assertThat(jdbc.queryForList("SELECT id FROM users WHERE role = 'SUPERADMIN'", UUID.class)).containsExactly(ownerId);
     }
 
     @Test void anEnvironmentIsInstalledUpdatedAndRolledBackByTheAgentAndTheLinkIsShownOnce() throws Exception {
@@ -285,6 +288,164 @@ class PlatformIntegrationTests {
         assertThat(new Browser().login("new-admin@example.test", null).statusCode()).isEqualTo(200);
     }
 
+    @Test void onlyASuperadminWithAFreshCodeAppointsAnotherAndTheLastOneStays() throws Exception {
+        UUID adminId = user("admin@example.test", UserRole.ADMIN);
+        UUID personId = user("person@example.test", UserRole.USER);
+        var admin = new Browser();
+        admin.login("admin@example.test", null);
+        assertThat(admin.send("PUT", "/api/v1/admin/users/" + personId, person("SUPERADMIN", null)).statusCode()).isEqualTo(403);
+        assertThat(admin.send("PUT", "/api/v1/admin/users/" + adminId, person("SUPERADMIN", null)).statusCode()).isEqualTo(403);
+
+        owner.login("owner@example.test", null);
+        byte[] secret = enableTwoFactor(owner);
+        var asked = owner.send("PUT", "/api/v1/admin/users/" + personId, person("SUPERADMIN", null));
+        assertThat(code(asked)).as(asked.body()).isEqualTo("TWO_FACTOR_REQUIRED");
+        assertThat(code(owner.send("PUT", "/api/v1/admin/users/" + personId, person("SUPERADMIN", "000000")))).isEqualTo("TWO_FACTOR_CODE_INVALID");
+        String next = Totp.code(secret, Totp.step(Instant.now()) + 1);
+        assertThat(owner.send("PUT", "/api/v1/admin/users/" + personId, person("SUPERADMIN", next)).statusCode()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT role FROM users WHERE id = ?", String.class, personId)).isEqualTo("SUPERADMIN");
+
+        jdbc.update("UPDATE users SET active = FALSE, email = 'former@example.test' WHERE id = ?", personId);
+        jdbc.update("UPDATE user_two_factor SET last_step = 0");
+        var last = owner.send("PUT", "/api/v1/admin/users/" + ownerId, person("ADMIN", Totp.code(secret, Totp.step(Instant.now()))));
+        assertThat(last.statusCode()).as(last.body()).isEqualTo(409);
+    }
+
+    @Test void switchingOffSomeonesSecondStepNeedsTheAdministratorsOwnCode() throws Exception {
+        UUID personId = user("person@example.test", UserRole.USER);
+        owner.login("owner@example.test", null);
+        byte[] secret = enableTwoFactor(owner);
+        String path = "/api/v1/admin/users/" + personId + "/two-factor";
+        assertThat(code(owner.send("DELETE", path, null))).isEqualTo("TWO_FACTOR_REQUIRED");
+        assertThat(owner.send("DELETE", path, null, "X-Two-Factor-Code", Totp.code(secret, Totp.step(Instant.now()) + 1)).statusCode()).isEqualTo(204);
+    }
+
+    @Test void aRemovedCompanyIsRestorableAndEarlyDeletionNeedsTheEmailedCode() throws Exception {
+        String path = company();
+        byte[] secret = decodedSecret;
+        assertThat(owner.send("POST", path + "/archive", null).statusCode()).as("name").isEqualTo(400);
+        assertThat(owner.send("POST", path + "/archive", "{\"name\":\"Inna\",\"twoFactorCode\":\"000000\"}").statusCode()).isEqualTo(400);
+        assertThat(code(owner.send("POST", path + "/archive", "{\"name\":\"Firma\"}"))).isEqualTo("TWO_FACTOR_REQUIRED");
+        assertThat(owner.send("POST", path + "/delete", "{\"code\":\"000000\"}").statusCode()).as("not archived").isEqualTo(409);
+        assertThat(archive(path, secret).statusCode()).isEqualTo(204);
+        JsonNode stop = claim();
+        assertThat(stop.path("kind").asString()).isEqualTo("STOP");
+        finish(stop, ",\"succeeded\":true");
+
+        JsonNode archived = only();
+        assertThat(archived.path("deletionNeedsEmailCode").asBoolean()).isTrue();
+        assertThat(Instant.parse(archived.path("deleteAt").asString())).isBetween(Instant.now().plus(java.time.Duration.ofDays(29)), Instant.now().plus(java.time.Duration.ofDays(31)));
+        assertThat(owner.send("POST", path + "/commands", "{\"command\":\"START\"}").statusCode()).as("restore first").isEqualTo(404);
+
+        assertThat(owner.send("POST", path + "/restore", null).statusCode()).isEqualTo(200);
+        assertThat(only().hasNonNull("archivedAt")).isFalse();
+        JsonNode start = claim();
+        assertThat(start.path("kind").asString()).isEqualTo("START");
+        finish(start, ",\"succeeded\":true");
+
+        jdbc.update("UPDATE user_two_factor SET last_step = 0");
+        archive(path, secret);
+        finish(claim(), ",\"succeeded\":true");
+        assertThat(owner.send("POST", path + "/deletion-code", null).statusCode()).as("mail is not configured").isEqualTo(409);
+        jdbc.update("UPDATE mail_settings SET enabled = TRUE, host = 'mail.example.test', from_address = 'no-reply@example.test'");
+        var sent = owner.send("POST", path + "/deletion-code", null);
+        assertThat(sent.statusCode()).as(sent.body()).isEqualTo(200);
+        assertThat(sent.body()).doesNotContain("confirm@example.test");
+        assertThat(jdbc.queryForObject("SELECT recipient FROM mail_deliveries", String.class)).isEqualTo("confirm@example.test");
+        assertThat(owner.send("GET", "/api/v1/admin/mail/deliveries", null).body()).doesNotContain("confirm@example.test");
+        assertThat(owner.send("POST", path + "/deletion-code", null).statusCode()).as("one a minute").isEqualTo(429);
+
+        String emailed = emailedCode();
+        assertThat(emailed).matches("[0-9]{6}");
+        String wrong = emailed.equals("000000") ? "111111" : "000000";
+        assertThat(delete(path, wrong).statusCode()).isEqualTo(400);
+        jdbc.update("UPDATE platform_environments SET deletion_code_expires_at = CURRENT_TIMESTAMP - INTERVAL '1 second'");
+        assertThat(delete(path, emailed).statusCode()).as("after five minutes").isEqualTo(400);
+
+        owner.send("POST", path + "/deletion-code", null);
+        emailed = emailedCode();
+        wrong = emailed.equals("000000") ? "111111" : "000000";
+        for (int attempt = 0; attempt < 5; attempt++) delete(path, wrong);
+        assertThat(delete(path, emailed).statusCode()).as("five attempts").isEqualTo(400);
+
+        jdbc.update("UPDATE platform_environments SET deletion_code_expires_at = CURRENT_TIMESTAMP");
+        owner.send("POST", path + "/deletion-code", null);
+        assertThat(delete(path, emailedCode()).statusCode()).isEqualTo(202);
+        assertThat(owner.send("POST", path + "/restore", null).statusCode()).as("already being deleted").isEqualTo(409);
+        JsonNode delete = claim();
+        assertThat(delete.path("kind").asString()).isEqualTo("DELETE");
+        finish(delete, ",\"succeeded\":true");
+        assertThat(JSON.readTree(owner.send("GET", "/api/v1/platform/environments", null).body()).path("environments").isEmpty()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE action = 'PLATFORM_ENVIRONMENT_DELETED'", Integer.class)).isPositive();
+    }
+
+    @Test void afterThirtyDaysTwoFactorIsEnoughEvenWhenTheArchiveWasExtendedAndDataExpiresByItself() throws Exception {
+        String path = company();
+        archive(path, decodedSecret);
+        finish(claim(), ",\"succeeded\":true");
+        Instant before = Instant.parse(only().path("deleteAt").asString());
+        assertThat(owner.send("POST", path + "/retention", "{\"months\":2}").statusCode()).isEqualTo(200);
+        assertThat(Instant.parse(only().path("deleteAt").asString())).isAfter(before.plus(java.time.Duration.ofDays(58)));
+        assertThat(owner.send("POST", path + "/retention", "{\"months\":13}").statusCode()).isEqualTo(400);
+
+        Object platform = context.getBean("platformService");
+        jdbc.update("UPDATE platform_environments SET archived_at = CURRENT_TIMESTAMP - INTERVAL '31 days'");
+        assertThat(only().path("deletionNeedsEmailCode").asBoolean()).isFalse();
+        ReflectionTestUtils.invokeMethod(platform, "requestDueDeletions");
+        assertThat(agent("jobs/claim", "").statusCode()).as("the extended time has not passed").isEqualTo(204);
+        assertThat(delete(path, "000000").statusCode()).isEqualTo(400);
+        jdbc.update("UPDATE user_two_factor SET last_step = 0");
+        assertThat(delete(path, Totp.code(decodedSecret, Totp.step(Instant.now()))).statusCode()).isEqualTo(202);
+        finish(claim(), ",\"succeeded\":false,\"errorCode\":\"DELETE_FAILED\"");
+        assertThat(only().path("job").path("errorCode").asString()).as("a failure keeps the company visible").isEqualTo("DELETE_FAILED");
+
+        jdbc.update("UPDATE platform_environments SET delete_at = CURRENT_TIMESTAMP - INTERVAL '1 minute'");
+        ReflectionTestUtils.invokeMethod(platform, "requestDueDeletions");
+        assertThat(agent("jobs/claim", "").statusCode()).as("an hour between attempts").isEqualTo(204);
+        jdbc.update("UPDATE platform_jobs SET created_at = created_at - INTERVAL '2 hours'");
+        ReflectionTestUtils.invokeMethod(platform, "requestDueDeletions");
+        ReflectionTestUtils.invokeMethod(platform, "requestDueDeletions");
+        assertThat(claim().path("kind").asString()).isEqualTo("DELETE");
+    }
+
+    private byte[] decodedSecret;
+
+    /** One running company; returns its console path. */
+    private String company() throws Exception {
+        agent("heartbeat", "{\"releases\":[\"v1\"],\"environments\":[]}");
+        owner.login("owner@example.test", null);
+        decodedSecret = enableTwoFactor(owner);
+        String id = JSON.readTree(owner.send("POST", "/api/v1/platform/environments",
+                "{\"name\":\"Firma\",\"slug\":\"firma\",\"adminEmail\":\"a@b.example\",\"adminName\":\"A\"}").body()).path("id").asString();
+        finish(claim(), ",\"succeeded\":true");
+        finish(claim(), ",\"succeeded\":true,\"activationToken\":\"one-time-value\",\"activationExpiresAt\":\"" + Instant.now().plusSeconds(3600) + "\"");
+        jdbc.update("UPDATE user_two_factor SET last_step = 0");
+        return "/api/v1/platform/environments/" + id;
+    }
+
+    private HttpResponse<String> archive(String path, byte[] secret) throws Exception {
+        return owner.send("POST", path + "/archive", "{\"name\":\"Firma\",\"twoFactorCode\":\"" + Totp.code(secret, Totp.step(Instant.now())) + "\"}");
+    }
+
+    private HttpResponse<String> delete(String path, String code) throws Exception {
+        return owner.send("POST", path + "/delete", "{\"code\":\"" + code + "\"}");
+    }
+
+    private JsonNode only() throws Exception {
+        return JSON.readTree(owner.send("GET", "/api/v1/platform/environments", null).body()).path("environments").get(0);
+    }
+
+    private static String emailedCode() {
+        byte[] stored = jdbc.queryForObject("SELECT deletion_code FROM platform_environments", byte[].class);
+        return new String(context.getBean(com.unifiedsupportinbox.mail.MailSecretProtector.class).reveal("platform-deletion-code", stored),
+                java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    private static String person(String role, String code) {
+        return "{\"fullName\":\"Person\",\"email\":\"person@example.test\",\"role\":\"" + role + "\",\"active\":true,\"permissions\":[]"
+                + (code == null ? "" : ",\"twoFactorCode\":\"" + code + "\"") + "}";
+    }
+
     private byte[] enableTwoFactor(Browser browser) throws Exception {
         byte[] secret = decode(JSON.readTree(browser.send("POST", SETUP, null).body()).path("secret").asString());
         var confirmed = confirm(browser, PASSWORD, Totp.code(secret, Totp.step(Instant.now())));
@@ -318,7 +479,7 @@ class PlatformIntegrationTests {
     private static UUID user(String email, UserRole role) {
         UUID id = jdbc.queryForObject("INSERT INTO users (email, display_name, password_hash, role, active) VALUES (?, 'Person', ?, ?, TRUE) RETURNING id",
                 UUID.class, email, context.getBean("bootstrapAdminPasswordEncoder", PasswordEncoder.class).encode(PASSWORD), role.name());
-        if (role == UserRole.ADMIN) {
+        if (role.administrator()) {
             for (String permission : PermissionCatalog.ALL) jdbc.update("INSERT INTO user_permissions (user_id, permission_code) VALUES (?, ?)", id, permission);
         }
         return id;
@@ -360,13 +521,14 @@ class PlatformIntegrationTests {
                     + (code == null ? "" : ",\"code\":\"" + code + "\"") + "}");
         }
 
-        HttpResponse<String> send(String method, String path, String body) throws Exception {
+        HttpResponse<String> send(String method, String path, String body, String... headers) throws Exception {
             http.send(HttpRequest.newBuilder(origin.resolve("/api/v1/auth/me")).build(), HttpResponse.BodyHandlers.discarding());
             String csrf = cookies.getCookieStore().getCookies().stream().filter(cookie -> cookie.getName().equals("XSRF-TOKEN"))
                     .map(HttpCookie::getValue).findFirst().orElse("");
-            return http.send(HttpRequest.newBuilder(origin.resolve(path)).header("Content-Type", "application/json").header("X-XSRF-TOKEN", csrf)
-                    .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body)).build(),
-                    HttpResponse.BodyHandlers.ofString());
+            var request = HttpRequest.newBuilder(origin.resolve(path)).header("Content-Type", "application/json").header("X-XSRF-TOKEN", csrf)
+                    .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));
+            if (headers.length > 0) request.headers(headers);
+            return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
         }
     }
 }

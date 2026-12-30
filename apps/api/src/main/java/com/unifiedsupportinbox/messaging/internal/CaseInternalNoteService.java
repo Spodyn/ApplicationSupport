@@ -85,7 +85,6 @@ class CaseInternalNoteService {
     private Author requireEligible(UUID userId) {
         return jdbc.query("""
                 SELECT display_name, role FROM users WHERE id = ? AND active
-                  AND role IN ('USER', 'ADMIN')
                   AND (valid_from IS NULL OR valid_from <= CURRENT_TIMESTAMP)
                   AND (valid_until IS NULL OR valid_until > CURRENT_TIMESTAMP)
                 """, (rs, row) -> new Author(rs.getString("display_name"), UserRole.valueOf(rs.getString("role"))),

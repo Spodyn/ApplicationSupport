@@ -34,14 +34,30 @@ python3 infra/staging/init_state.py --directory /srv/hdinbox/state --admin-email
 A second name that only leads to the application, such as the bare domain, goes to `USI_REDIRECT_ADDRESS`.
 
 Values that are not secret go to `state/runtime.env`: `USI_PUBLIC_HOST`, image names, `USI_SLACK_CLIENT_ID`,
-`USI_TEAMS_APP_ID`, `USI_TEAMS_CLIENT_ID`, `USI_TEAMS_TENANT_ID`, `USI_TEAMS_PERSONAL_BRIDGE`, `USI_PLATFORM_ENABLED` and
-`USI_PLATFORM_OWNER_EMAIL`. Two-factor sign-in of the platform owner cannot be turned off here.
+`USI_TEAMS_APP_ID`, `USI_TEAMS_CLIENT_ID`, `USI_TEAMS_TENANT_ID`, `USI_TEAMS_PERSONAL_BRIDGE`, `USI_PLATFORM_ENABLED`,
+`USI_PLATFORM_OWNER_EMAIL` and `USI_PLATFORM_DELETION_EMAIL` (receives the code for deleting a removed company early). Two-factor sign-in of the platform owner cannot be turned off here.
 
 ## Moving data from another installation
 
 - Stored provider secrets, mail passwords and two-factor secrets are encrypted with the server key. A database copied to
   a server with another key must have them encrypted again. Never reuse the key from `.env.example`: it is public.
 - Only one installation may receive the events of an integration. Stop the old one before the provider addresses change.
+
+## Logs
+
+Everything the containers print is copied to text files, one per UTC day, for example `/srv/hdinbox/logs/2026-12-30.txt`. A company's
+environment has its own folder there. Every line has its UTC time and the name of the service. Files older than 100 days are deleted
+automatically. Only root can read the folder.
+
+`daily_logs.py` runs every minute from a systemd timer:
+
+```bash
+install -m 644 hdinbox-logs.service hdinbox-logs.timer /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now hdinbox-logs.timer
+```
+
+Run `systemctl start hdinbox-logs.service` before containers are recreated: Docker removes the log of a container together with it, so
+lines printed since the last run, less than a minute old, would be lost.
 
 ## Checks
 

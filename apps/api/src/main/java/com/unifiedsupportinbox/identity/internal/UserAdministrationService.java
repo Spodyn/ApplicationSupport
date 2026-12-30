@@ -3,6 +3,7 @@ package com.unifiedsupportinbox.identity.internal;
 import com.unifiedsupportinbox.ApiProblemException;
 import com.unifiedsupportinbox.audit.AuditActorType;
 import com.unifiedsupportinbox.audit.AuditEventStore;
+import com.unifiedsupportinbox.identity.StepUpVerification;
 import com.unifiedsupportinbox.identity.UserRole;
 import com.unifiedsupportinbox.mail.AccountMailer;
 import java.nio.CharBuffer;
@@ -40,6 +41,7 @@ class UserAdministrationService {
     private final AuditEventStore audit;
     private final AccountMailer mailer;
     private final PlatformOperators operators;
+    private final StepUpVerification stepUp;
 
     UserAdministrationService(
             UserAccountRepository users,
@@ -49,7 +51,8 @@ class UserAdministrationService {
             PasswordEncoder encoder,
             AuditEventStore audit,
             AccountMailer mailer,
-            PlatformOperators operators) {
+            PlatformOperators operators,
+            StepUpVerification stepUp) {
         this.users = users;
         this.permissionStore = permissionStore;
         this.permissionService = permissionService;
@@ -58,6 +61,7 @@ class UserAdministrationService {
         this.audit = audit;
         this.mailer = mailer;
         this.operators = operators;
+        this.stepUp = stepUp;
     }
 
     @Transactional(readOnly = true)
@@ -85,6 +89,7 @@ class UserAdministrationService {
     UserView create(UsiSessionPrincipal actor, UserInput input) {
         requireManager(actor);
         validateInput(input);
+        if (input.role() == UserRole.SUPERADMIN) requireSuperadmin(actor, input.twoFactorCode());
         if (users.findByEmailIgnoreCase(input.email()).isPresent()) {
             throw ApiProblemException.conflict("A user with this email already exists.");
         }
@@ -105,9 +110,9 @@ class UserAdministrationService {
         validateInput(input);
         lockAdministrators();
         UserAccount target = requireUser(userId);
-        if (actor.userId().equals(userId) && input.permissions() != null
-                && !permissionStore.explicitPermissions(userId).containsAll(input.permissions())) {
-            throw ApiProblemException.accessDenied();
+        UserRole previous = target.role();
+        if (previous != input.role() && (previous == UserRole.SUPERADMIN || input.role() == UserRole.SUPERADMIN)) {
+            requireSuperadmin(actor, input.twoFactorCode());
         }
         users.findByEmailIgnoreCase(input.email())
                 .filter(other -> !other.id().equals(userId))
@@ -118,9 +123,11 @@ class UserAdministrationService {
         replacePermissions(target, input.permissions());
         users.saveAndFlush(target);
         assertManagingAdministratorRemains();
-        if (!target.isSessionEligibleAt(Instant.now())) invalidateSessions(target.id());
+        assertSuperadminRemains(previous);
+        // A new role starts with a new sign-in, which also asks for the second step the role may require.
+        if (!target.isSessionEligibleAt(Instant.now()) || previous != target.role()) invalidateSessions(target.id());
         audit.append(actorType(actor), actor.userId(), "USER_UPDATED", "USER", target.id(), null,
-                Map.of("role", target.role().name(), "active", target.active()));
+                Map.of("previousRole", previous.name(), "role", target.role().name(), "active", target.active()));
         return view(target);
     }
 
@@ -137,6 +144,7 @@ class UserAdministrationService {
         target.setValidityWindow(target.validFrom(), Instant.now());
         users.saveAndFlush(target);
         assertManagingAdministratorRemains();
+        assertSuperadminRemains(target.role());
         invalidateSessions(userId);
         audit.append(actorType(actor), actor.userId(), "USER_DEACTIVATED", "USER", userId, null, Map.of());
         return view(target);
@@ -162,6 +170,7 @@ class UserAdministrationService {
             throw ApiProblemException.conflict("This account is referenced by operational history and cannot be deleted; deactivate it instead.");
         }
         assertManagingAdministratorRemains();
+        assertSuperadminRemains(target.role());
     }
 
     @Transactional
@@ -187,7 +196,7 @@ class UserAdministrationService {
         if (target == null) {
             target = users.saveAndFlush(new UserAccount(email, fullName, null, UserRole.ADMIN, true, null, null));
             permissionStore.replaceExplicitPermissions(target.id(), PermissionCatalog.ALL);
-        } else if (target.role() != UserRole.ADMIN || !target.active()) {
+        } else if (!target.role().administrator() || !target.active()) {
             throw ApiProblemException.conflict("This account exists and is not an active administrator.");
         }
         return issueToken(null, target, target.passwordHash() == null ? "INVITATION" : "PASSWORD_RESET",
@@ -282,11 +291,11 @@ class UserAdministrationService {
     private void replacePermissions(UserAccount user, List<String> requested) {
         List<String> normalized;
         try {
-            normalized = PermissionCatalog.normalizeRequested(requested == null ? List.of() : requested);
+            normalized = PermissionCatalog.forRole(user.role(), requested);
         } catch (IllegalArgumentException exception) {
             throw ApiProblemException.validationFailed("One or more permission codes are invalid.");
         }
-        permissionStore.replaceExplicitPermissions(user.id(), user.role() == UserRole.ADMIN ? normalized : List.of());
+        permissionStore.replaceExplicitPermissions(user.id(), normalized);
     }
 
     private void validateInput(UserInput input) {
@@ -307,17 +316,27 @@ class UserAdministrationService {
     }
 
     private void lockAdministrators() {
-        jdbc.queryForList("SELECT id FROM users WHERE role = 'ADMIN' FOR UPDATE", UUID.class);
+        jdbc.queryForList("SELECT id FROM users WHERE role IN ('ADMIN', 'SUPERADMIN') ORDER BY id FOR UPDATE", UUID.class);
+    }
+
+    private void requireSuperadmin(UsiSessionPrincipal actor, String code) {
+        if (!operators.operator(actor.userId())) throw ApiProblemException.accessDenied();
+        stepUp.require(actor.userId(), code);
+    }
+
+    private void assertSuperadminRemains(UserRole previous) {
+        if (previous == UserRole.SUPERADMIN && activeWith("('SUPERADMIN')") == 0) {
+            throw ApiProblemException.conflict("At least one active superadmin is required.");
+        }
     }
 
     private void assertManagingAdministratorRemains() {
-        Integer count = jdbc.queryForObject("""
-                SELECT count(*) FROM users u JOIN user_permissions p ON p.user_id = u.id
-                WHERE u.role = 'ADMIN' AND u.active = TRUE AND p.permission_code = 'manage_users'
-                  AND (u.valid_from IS NULL OR u.valid_from <= now())
-                  AND (u.valid_until IS NULL OR u.valid_until > now())
-                """, Integer.class);
-        if (count == null || count == 0) throw ApiProblemException.conflict("At least one active administrator with user-management permission is required.");
+        if (activeWith("('ADMIN', 'SUPERADMIN')") == 0) throw ApiProblemException.conflict("At least one active administrator with user-management permission is required.");
+    }
+
+    private int activeWith(String roles) {
+        return jdbc.queryForObject("SELECT count(*) FROM users WHERE active AND role IN " + roles
+                + " AND (valid_from IS NULL OR valid_from <= now()) AND (valid_until IS NULL OR valid_until > now())", Integer.class);
     }
 
     private void invalidateSessions(UUID userId) {
@@ -325,7 +344,7 @@ class UserAdministrationService {
     }
 
     private static AuditActorType actorType(UsiSessionPrincipal actor) {
-        return actor.role() == UserRole.ADMIN ? AuditActorType.ADMIN : AuditActorType.USER;
+        return actor.role().administrator() ? AuditActorType.ADMIN : AuditActorType.USER;
     }
 
     private static String hash(String raw) {
@@ -337,7 +356,7 @@ class UserAdministrationService {
     }
 
     record UserInput(String fullName, String email, UserRole role, boolean active,
-                     Instant validFrom, Instant validUntil, List<String> permissions) { }
+                     Instant validFrom, Instant validUntil, List<String> permissions, String twoFactorCode) { }
     record UserView(UUID id, String fullName, String email, UserRole role, boolean active,
                     Instant validFrom, Instant validUntil, Instant lastLoginAt, String presence,
                     int activeAssignedCases, List<String> permissions) { }

@@ -125,9 +125,10 @@ class UserAdministrationController {
     }
 
     record UserRequest(@NotBlank String fullName, @Email @NotBlank String email, @NotNull UserRole role,
-                       boolean active, Instant validFrom, Instant validUntil, @NotNull List<String> permissions) {
+                       boolean active, Instant validFrom, Instant validUntil, @NotNull List<String> permissions,
+                       @jakarta.validation.constraints.Size(max = 64) String twoFactorCode) {
         UserAdministrationService.UserInput toInput() {
-            return new UserAdministrationService.UserInput(fullName, email, role, active, validFrom, validUntil, permissions);
+            return new UserAdministrationService.UserInput(fullName, email, role, active, validFrom, validUntil, permissions, twoFactorCode);
         }
     }
     record ResetRequest(@Email @NotBlank String email) { }

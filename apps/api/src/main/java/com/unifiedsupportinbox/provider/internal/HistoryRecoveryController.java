@@ -38,7 +38,6 @@ class HistoryRecoveryController {
         return new Started(run);
     }
     private static void authorize(Authentication actor) {
-        if(actor==null || actor.getAuthorities().stream().noneMatch(a->a.getAuthority().equals("ROLE_ADMIN"))
-                || actor.getAuthorities().stream().noneMatch(a->a.getAuthority().equals("manage_integrations"))) throw ApiProblemException.accessDenied();
+        if(actor==null || actor.getAuthorities().stream().noneMatch(a->a.getAuthority().equals("manage_integrations"))) throw ApiProblemException.accessDenied();
     }
 }

@@ -8,5 +8,11 @@ export interface PlatformRepository {
   inviteAdmin(id: string, admin: { email: string; fullName: string }): Promise<void>
   /** Returns the activation link once; the server forgets it afterwards. */
   takeLink(id: string, email: string): Promise<string>
-  archive(id: string): Promise<void>
+  /** Stops the company and schedules its data for deletion; `code` is the superadmin's own two-factor code. */
+  archive(id: string, name: string, code: string): Promise<void>
+  restore(id: string): Promise<void>
+  extend(id: string, months: number): Promise<void>
+  /** E-mails the deletion code; returns when it expires. */
+  sendDeletionCode(id: string): Promise<string>
+  deleteNow(id: string, code: string): Promise<void>
 }

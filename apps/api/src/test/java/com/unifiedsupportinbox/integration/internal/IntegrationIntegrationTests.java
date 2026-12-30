@@ -361,7 +361,7 @@ class IntegrationIntegrationTests {
         assertThat(denied.statusCode()).isEqualTo(403);
         assertThat(denied.body()).contains("\"code\":\"ACCESS_DENIED\"");
 
-        UUID restrictedAdmin = createUser("delegated@example.com", "ADMIN");
+        UUID restrictedAdmin = createUser("delegated@example.com", "CUSTOM");
         jdbc.update("DELETE FROM user_permissions WHERE user_id = ?", restrictedAdmin);
         CookieManager delegated = login("delegated@example.com");
         assertThat(get(client(delegated), "/api/v1/admin/integrations").statusCode()).isEqualTo(403);
@@ -452,7 +452,7 @@ class IntegrationIntegrationTests {
         assertThat(get(client(login("delegated-user@example.com")),
                 "/api/v1/admin/integrations/sender-mode/TEAMS").statusCode()).isEqualTo(403);
 
-        UUID restrictedAdmin = createUser("restricted-admin@example.com", "ADMIN");
+        UUID restrictedAdmin = createUser("restricted-admin@example.com", "CUSTOM");
         jdbc.update("DELETE FROM user_permissions WHERE user_id = ?", restrictedAdmin);
         assertThat(get(client(login("restricted-admin@example.com")),
                 "/api/v1/admin/integrations/sender-mode/TEAMS").statusCode()).isEqualTo(403);
@@ -671,7 +671,7 @@ class IntegrationIntegrationTests {
         UUID delegatedUser = createUser("oauth-delegated@example.com", "USER");
         jdbc.update("INSERT INTO user_permissions (user_id, permission_code) VALUES (?, 'manage_integrations')",
                 delegatedUser);
-        UUID restrictedAdmin = createUser("oauth-restricted@example.com", "ADMIN");
+        UUID restrictedAdmin = createUser("oauth-restricted@example.com", "CUSTOM");
         jdbc.update("DELETE FROM user_permissions WHERE user_id = ?", restrictedAdmin);
         for (String email : new String[] {"oauth-plain@example.com", "oauth-delegated@example.com",
                 "oauth-restricted@example.com"}) {
@@ -802,7 +802,7 @@ class IntegrationIntegrationTests {
         UUID delegatedUser = createUser("mode-delegated@example.com", "USER");
         jdbc.update("INSERT INTO user_permissions (user_id, permission_code) VALUES (?, 'manage_integrations')",
                 delegatedUser);
-        UUID restrictedAdmin = createUser("mode-restricted@example.com", "ADMIN");
+        UUID restrictedAdmin = createUser("mode-restricted@example.com", "CUSTOM");
         jdbc.update("DELETE FROM user_permissions WHERE user_id = ?", restrictedAdmin);
 
         for (String email : new String[] {"mode-plain@example.com", "mode-delegated@example.com",
@@ -811,6 +811,11 @@ class IntegrationIntegrationTests {
         }
         assertThat(storedSenderMode("SLACK")).isEqualTo("SUPPORT_ACCOUNT:1");
         assertThat(senderModeAudits(integration.id())).isEmpty();
+
+        jdbc.update("INSERT INTO user_permissions (user_id, permission_code) VALUES (?, 'manage_integrations')", restrictedAdmin);
+        CookieManager custom = login("mode-restricted@example.com");
+        assertThat(get(client(custom), "/api/v1/admin/integrations/sender-mode/SLACK").statusCode())
+                .as("a custom account with this one permission").isEqualTo(200);
 
         createUser("mode-admin@example.com", "ADMIN");
         assertThat(changeSenderMode(login("mode-admin@example.com"), "SLACK", "BOT", 1).statusCode()).isEqualTo(200);

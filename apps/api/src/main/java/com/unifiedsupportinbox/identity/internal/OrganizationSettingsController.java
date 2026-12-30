@@ -7,6 +7,7 @@ import com.unifiedsupportinbox.identity.UserRole;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,17 +26,20 @@ class OrganizationSettingsController {
     private final JdbcTemplate jdbc;
     private final PermissionService permissions;
     private final AuditEventStore audit;
+    private final boolean administratorTwoFactor;
 
-    OrganizationSettingsController(JdbcTemplate jdbc, PermissionService permissions, AuditEventStore audit) {
+    OrganizationSettingsController(JdbcTemplate jdbc, PermissionService permissions, AuditEventStore audit,
+            @Value("${usi.security.administrator-two-factor:true}") boolean administratorTwoFactor) {
         this.jdbc = jdbc;
         this.permissions = permissions;
         this.audit = audit;
+        this.administratorTwoFactor = administratorTwoFactor;
     }
 
     @GetMapping
     @Transactional(readOnly = true)
     SettingsView get(Authentication authentication) {
-        UsiSessionPrincipal actor = administrator(authentication);
+        if (principal(authentication).role() == UserRole.USER) throw ApiProblemException.accessDenied();
         return read();
     }
 
@@ -77,7 +81,7 @@ class OrganizationSettingsController {
     @PutMapping("/sla-display")
     @Transactional
     SettingsView saveSlaDisplay(@RequestBody SlaDisplayInput input, Authentication authentication) {
-        UsiSessionPrincipal actor = administrator(authentication);
+        UsiSessionPrincipal actor = principal(authentication);
         permissions.requirePermission(actor, "manage_sla");
         if (input == null || input.warningBeforeDeadlineMinutes() < 0) {
             throw ApiProblemException.validationFailed("SLA display settings are invalid.");
@@ -99,6 +103,9 @@ class OrganizationSettingsController {
         if (input == null || input.policy() == null || !TWO_FACTOR_POLICIES.contains(input.policy())) {
             throw ApiProblemException.validationFailed("The two-factor policy is invalid.");
         }
+        if (administratorTwoFactor && input.policy().equals("OFF")) {
+            throw ApiProblemException.conflict("Administrators always use two-factor sign-in.");
+        }
         jdbc.update("UPDATE organization_settings SET two_factor_policy = ?, updated_by = ?, updated_at = now() WHERE singleton = TRUE",
                 input.policy(), actor.userId());
         audit.append(AuditActorType.ADMIN, actor.userId(), "TWO_FACTOR_POLICY_UPDATED", "SETTINGS", SETTINGS_AUDIT_ID, null,
@@ -116,14 +123,20 @@ class OrganizationSettingsController {
                 List.of(new RolePermissionsView("USER", List.of()),
                         new RolePermissionsView("ADMIN", List.of((String[]) rs.getArray("admin_default_permissions").getArray()))),
                 rs.getInt("sla_warning_before_minutes"), rs.getBoolean("sla_business_hours_only"),
-                rs.getString("two_factor_policy")));
+                administratorTwoFactor && rs.getString("two_factor_policy").equals("OFF") ? "ADMINS" : rs.getString("two_factor_policy"),
+                administratorTwoFactor));
     }
 
-    private UsiSessionPrincipal administrator(Authentication authentication) {
+    private static UsiSessionPrincipal principal(Authentication authentication) {
         if (authentication == null || !(authentication.getPrincipal() instanceof UsiSessionPrincipal actor)) {
             throw ApiProblemException.authenticationRequired();
         }
-        if (actor.role() != UserRole.ADMIN) throw ApiProblemException.accessDenied();
+        return actor;
+    }
+
+    private static UsiSessionPrincipal administrator(Authentication authentication) {
+        UsiSessionPrincipal actor = principal(authentication);
+        if (!actor.role().administrator()) throw ApiProblemException.accessDenied();
         return actor;
     }
 
@@ -137,6 +150,7 @@ class OrganizationSettingsController {
     record GeneralView(String organizationName, String interfaceLanguage, boolean compactMode) { }
     record RolePermissionsView(String role, List<String> permissions) { }
     record SettingsView(GeneralView general, List<RolePermissionsView> rolePermissions,
-                        int warningBeforeDeadlineMinutes, boolean businessHoursOnly, String twoFactorPolicy) { }
+                        int warningBeforeDeadlineMinutes, boolean businessHoursOnly, String twoFactorPolicy,
+                        boolean administratorTwoFactorRequired) { }
     record TwoFactorPolicyInput(String policy) { }
 }

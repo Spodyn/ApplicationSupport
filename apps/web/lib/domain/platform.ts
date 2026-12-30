@@ -34,6 +34,11 @@ export interface PlatformEnvironment {
   createdAt: string
   job?: EnvironmentJob
   admins: EnvironmentAdmin[]
+  /** Removed companies stay restorable until their data is deleted (DEC-COMPANY-DELETION-001). */
+  archivedAt?: string
+  deleteAt?: string
+  /** True for the first 30 days, when an early deletion needs the code sent by e-mail. */
+  deletionNeedsEmailCode?: boolean
 }
 
 export interface PlatformOverview {
@@ -41,6 +46,8 @@ export interface PlatformOverview {
   /** Newest first. */
   releases: string[]
   environments: PlatformEnvironment[]
+  /** False while system mail is not configured, so the deletion code cannot be sent. */
+  deletionCodeAvailable: boolean
 }
 
 export interface EnvironmentInput {
@@ -49,6 +56,9 @@ export interface EnvironmentInput {
   adminEmail: string
   adminName: string
 }
+
+/** Whole days left, counting the last one: something deleted in two hours has 1 day left. */
+export const daysLeft = (deleteAt: string, now: number) => Math.max(0, Math.ceil((Date.parse(deleteAt) - now) / 86_400_000))
 
 export const jobActive = (job?: EnvironmentJob) => job?.status === "QUEUED" || job?.status === "RUNNING"
 
@@ -71,6 +81,7 @@ export const jobLabels: Record<string, string> = {
   ROLLBACK: "Powrót do poprzedniej wersji",
   BACKUP: "Kopia zapasowa",
   INVITE_ADMIN: "Zapraszanie administratora",
+  DELETE: "Usuwanie danych",
 }
 
 export const stepLabels: Record<string, string> = {
@@ -85,6 +96,7 @@ export const stepLabels: Record<string, string> = {
   RESTORING_PREVIOUS: "wracam do poprzedniej wersji",
   STOPPING: "zatrzymuję usługi",
   INVITING: "tworzę zaproszenie",
+  DELETING: "usuwam bazę, pliki i kopie zapasowe",
 }
 
 export const jobErrorLabels: Record<string, string> = {
@@ -93,6 +105,8 @@ export const jobErrorLabels: Record<string, string> = {
   BACKUP_FAILED: "Nie udało się zrobić sprawdzonej kopii, więc nic nie zmieniono.",
   SERVICES_FAILED: "Nie udało się uruchomić bazy albo usług środowiska.",
   INVITATION_REJECTED: "Środowisko odrzuciło zaproszenie. Sprawdź, czy ten adres nie ma już konta.",
+  DELETE_FAILED: "Nie udało się usunąć wszystkich danych. Można spróbować ponownie.",
+  ENVIRONMENT_RUNNING: "Firma jeszcze działa. Najpierw musi się zatrzymać.",
   ENVIRONMENT_NOT_RUNNING: "Środowisko nie działa. Uruchom je i spróbuj ponownie.",
 }
 export const jobErrorText = (code?: string) => jobErrorLabels[code ?? ""] ?? "Operacja się nie powiodła. Szczegóły są w dzienniku programu na serwerze."

@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.jdbc.core.JdbcTemplate;
 
 @Service
 class PermissionService {
@@ -17,13 +16,11 @@ class PermissionService {
     private final UserAccountRepository users;
     private final PermissionStore permissions;
     private final AuditEventStore auditEvents;
-    private final JdbcTemplate jdbc;
 
-    PermissionService(UserAccountRepository users, PermissionStore permissions, AuditEventStore auditEvents, JdbcTemplate jdbc) {
+    PermissionService(UserAccountRepository users, PermissionStore permissions, AuditEventStore auditEvents) {
         this.users = users;
         this.permissions = permissions;
         this.auditEvents = auditEvents;
-        this.jdbc = jdbc;
     }
 
     @Transactional(readOnly = true)
@@ -40,7 +37,7 @@ class PermissionService {
 
     @Transactional(readOnly = true)
     void requirePermission(UsiSessionPrincipal actor, String permission) {
-        if (actor == null || actor.role() != UserRole.ADMIN || !hasPermission(actor, permission)) {
+        if (actor == null || !hasPermission(actor, permission)) {
             throw ApiProblemException.accessDenied();
         }
     }
@@ -55,31 +52,21 @@ class PermissionService {
         UserAccount target = users.findById(userId)
                 .orElseThrow(() -> ApiProblemException.notFound("User was not found."));
 
-        if (target.role() != UserRole.ADMIN) {
-            throw ApiProblemException.validationFailed("Only administrators can receive administrative permissions.");
+        if (target.role() != UserRole.CUSTOM) {
+            throw ApiProblemException.validationFailed("Permissions can be chosen only for the custom role.");
         }
 
         List<String> normalized;
         try {
-            normalized = PermissionCatalog.normalizeRequested(requestedPermissions);
+            normalized = PermissionCatalog.forRole(UserRole.CUSTOM, java.util.Objects.requireNonNullElse(requestedPermissions, List.of()));
         } catch (IllegalArgumentException exception) {
             throw ApiProblemException.validationFailed("One or more permission codes are invalid.");
         }
 
         List<String> previous = permissions.explicitPermissions(userId);
-        jdbc.queryForList("SELECT id FROM users WHERE role = 'ADMIN' FOR UPDATE", UUID.class);
         permissions.replaceExplicitPermissions(userId, normalized);
-        Integer managers = jdbc.queryForObject("""
-                SELECT count(*) FROM users u JOIN user_permissions p ON p.user_id = u.id
-                WHERE u.role = 'ADMIN' AND u.active = TRUE AND p.permission_code = 'manage_users'
-                  AND (u.valid_from IS NULL OR u.valid_from <= now())
-                  AND (u.valid_until IS NULL OR u.valid_until > now())
-                """, Integer.class);
-        if (managers == null || managers == 0) {
-            throw ApiProblemException.conflict("At least one active administrator with user-management permission is required.");
-        }
         auditEvents.append(
-                actor.role() == UserRole.ADMIN ? AuditActorType.ADMIN : AuditActorType.USER,
+                AuditActorType.ADMIN,
                 actor.userId(),
                 "PERMISSIONS_UPDATED",
                 "USER",
@@ -96,9 +83,11 @@ class PermissionService {
         if (!user.isSessionEligibleAt(Instant.now())) {
             return List.of();
         }
-        return user.role() == UserRole.ADMIN
-                ? permissions.explicitPermissions(user.id())
-                : List.of();
+        return switch (user.role()) {
+            case USER -> List.of();
+            case CUSTOM -> permissions.explicitPermissions(user.id()).stream().filter(PermissionCatalog.CUSTOM::contains).toList();
+            case ADMIN, SUPERADMIN -> PermissionCatalog.ALL;
+        };
     }
 
     record PermissionSnapshot(

@@ -21,6 +21,9 @@ function map(view: ApiPlatformServiceEnvironmentView): PlatformEnvironment {
     job: view.job
       ? { kind: view.job.kind, status: view.job.status, step: view.job.step ?? undefined, errorCode: view.job.errorCode ?? undefined }
       : undefined,
+    archivedAt: view.archivedAt ?? undefined,
+    deleteAt: view.deleteAt ?? undefined,
+    deletionNeedsEmailCode: view.deletionNeedsEmailCode,
     admins: view.admins.map((admin) => ({ ...admin, invitedAt: admin.invitedAt ?? undefined })),
   }
 }
@@ -30,7 +33,7 @@ export function createPlatformRepository(transport: ApiTransport): PlatformRepos
   return {
     async overview() {
       const view = await api.apiPlatformControllerEnvironments()
-      return { agentOnline: view.agentOnline, releases: [...view.releases], environments: view.environments.map(map) }
+      return { agentOnline: view.agentOnline, releases: [...view.releases], environments: view.environments.map(map), deletionCodeAvailable: view.deletionCodeAvailable ?? false }
     },
     async create(input) {
       await api.apiPlatformControllerCreate({ body: input })
@@ -44,8 +47,20 @@ export function createPlatformRepository(transport: ApiTransport): PlatformRepos
     async takeLink(environmentId, email) {
       return (await api.apiPlatformControllerTakeLink({ environmentId, body: { email } })).url
     },
-    async archive(environmentId) {
-      await api.apiPlatformControllerArchive({ environmentId })
+    async archive(environmentId, name, code) {
+      await api.apiPlatformControllerArchive({ environmentId, body: { name, twoFactorCode: code } })
+    },
+    async restore(environmentId) {
+      await api.apiPlatformControllerRestore({ environmentId })
+    },
+    async extend(environmentId, months) {
+      await api.apiPlatformControllerExtend({ environmentId, body: { months } })
+    },
+    async sendDeletionCode(environmentId) {
+      return (await api.apiPlatformControllerDeletionCode({ environmentId })).expiresAt
+    },
+    async deleteNow(environmentId, code) {
+      await api.apiPlatformControllerDelete({ environmentId, body: { code } })
     },
   }
 }

@@ -41,7 +41,11 @@ class AccountMailService implements AccountMailer {
         if (!settings.enabled()) return false;
         String recipient = MailAddresses.normalize(email.recipient());
         if (!MailAddresses.valid(recipient)) return false;
-        String template = email.kind() == Kind.PASSWORD_RESET ? MailTemplates.ACCOUNT_RESET : MailTemplates.INVITATION;
+        String template = switch (email.kind()) {
+            case PASSWORD_RESET -> MailTemplates.ACCOUNT_RESET;
+            case INVITATION -> MailTemplates.INVITATION;
+            case COMPANY_DELETION_CODE -> MailTemplates.COMPANY_DELETION;
+        };
         deliveries.supersedePendingAccountMail(email.userId(), template);
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("name", email.displayName());

@@ -106,7 +106,6 @@ class TdlibAccountController {
 
     private static void requireAdministrator(Authentication actor) {
         if (actor == null || !actor.isAuthenticated()
-                || actor.getAuthorities().stream().noneMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()))
                 || actor.getAuthorities().stream().noneMatch(a -> "manage_integrations".equals(a.getAuthority()))) {
             throw ApiProblemException.accessDenied();
         }

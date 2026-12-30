@@ -104,7 +104,7 @@ class CaseBulkService {
                 SELECT EXISTS (SELECT 1 FROM users u WHERE u.id = ? AND u.active
                   AND (u.valid_from IS NULL OR u.valid_from <= CURRENT_TIMESTAMP)
                   AND (u.valid_until IS NULL OR u.valid_until > CURRENT_TIMESTAMP)
-                  AND (? <> 'ASSIGN' OR (u.role = 'ADMIN' AND EXISTS (
+                  AND (? <> 'ASSIGN' OR (u.role <> 'USER' AND EXISTS (
                     SELECT 1 FROM user_permissions p WHERE p.user_id = u.id AND p.permission_code = 'reassign_cases'))))
                 """, Boolean.class, actor, action.name());
         if (!Boolean.TRUE.equals(allowed)) throw ApiProblemException.accessDenied();

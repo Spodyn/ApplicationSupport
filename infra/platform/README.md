@@ -7,8 +7,8 @@ server and the malware scanner. The owner manages them in the owner's own USI, p
 owner's USI  <--(agent asks for orders, own token)--  agent.py  --docker compose-->  usi-env-<slug>
 ```
 
-The web application never touches Docker. The agent opens no port. A person sees the page only when their e-mail is in
-`USI_PLATFORM_OPERATORS` and two-factor sign-in is on (`USI_PLATFORM_REQUIRE_TWO_FACTOR=true`, the default).
+The web application never touches Docker. The agent opens no port. Only a superadmin with two-factor sign-in sees the page; the
+first one is the account named in `USI_PLATFORM_OWNER_EMAIL`.
 
 ## Releasing a new version
 
@@ -34,6 +34,16 @@ Database changes must work with both versions at once. Add first; remove in a la
 
 `python infra/platform/acceptance.py --state DIR SLUG` signs a test administrator in and keeps reading and writing through the public
 entrance while you press **Aktualizuj** or **Wróć**. It fails on any failed request and on any lost write. Test environments only.
+
+## Removing a company
+
+**Usuń firmę** asks for the company's name and a two-factor code (DEC-COMPANY-DELETION-001). The environment stops at once and moves to the
+end of the list, marked **Zarchiwizowana**, with the number of days left. Until then **Przywróć** starts it again with all its data.
+
+After 30 days the agent deletes the database, files, passwords and backups (`DELETE`: `docker compose down --volumes` and the whole
+`environments/<slug>` folder). It refuses while the environment is running, and it can safely be repeated after a failure. **Przedłuż**
+moves the date by up to 12 months at a time. Deleting in the first 30 days needs the code e-mailed to `USI_PLATFORM_DELETION_EMAIL`, so
+system mail must work. Copies of backups kept elsewhere are not touched; delete them separately.
 
 ## Backups
 

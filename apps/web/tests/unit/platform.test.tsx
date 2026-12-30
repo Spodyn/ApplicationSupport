@@ -65,7 +65,7 @@ describe("environment console", () => {
 
   it("updates only after confirmation and shows an activation link once", async () => {
     as("platform_operator")
-    vi.spyOn(serviceRegistry.platform, "overview").mockResolvedValue({ agentOnline: true, releases: ["1.1", "1.0"], environments: [environment] })
+    vi.spyOn(serviceRegistry.platform, "overview").mockResolvedValue({ agentOnline: true, releases: ["1.1", "1.0"], environments: [environment], deletionCodeAvailable: true })
     const command = vi.spyOn(serviceRegistry.platform, "command").mockResolvedValue()
     vi.spyOn(serviceRegistry.platform, "takeLink").mockResolvedValue("http://acme.localhost:8201/activate#invitation=abc")
     wrap(<EnvironmentsPage />)
@@ -78,9 +78,54 @@ describe("environment console", () => {
     expect(await screen.findByDisplayValue("http://acme.localhost:8201/activate#invitation=abc")).toBeInTheDocument()
   })
 
+  it("removes a company only after its name and a code from the phone", async () => {
+    as("platform_operator")
+    vi.spyOn(serviceRegistry.platform, "overview").mockResolvedValue({ agentOnline: true, releases: ["1.0"], environments: [environment], deletionCodeAvailable: true })
+    const archive = vi.spyOn(serviceRegistry.platform, "archive").mockResolvedValue()
+    wrap(<EnvironmentsPage />)
+    fireEvent.click(await screen.findByRole("button", { name: "Actions for Acme" }))
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Remove company…" }))
+    const confirm = await screen.findByRole("button", { name: "Remove company" })
+    fireEvent.change(screen.getByLabelText("Your code from the app"), { target: { value: "123 456" } })
+    expect(confirm).toBeDisabled()
+    fireEvent.change(screen.getByLabelText("Type the company name: Acme"), { target: { value: "Acme" } })
+    fireEvent.click(confirm)
+    await waitFor(() => expect(archive).toHaveBeenCalledWith("e1", "Acme", "123456"))
+  })
+
+  it("shows how long an archived company stays and deletes it early only with the e-mailed code", async () => {
+    as("platform_operator")
+    const archived = { ...environment, state: "STOPPED", archivedAt: new Date().toISOString(), deleteAt: new Date(Date.now() + 29.5 * 86_400_000).toISOString(), deletionNeedsEmailCode: true }
+    vi.spyOn(serviceRegistry.platform, "overview").mockResolvedValue({ agentOnline: true, releases: ["1.0"], environments: [archived], deletionCodeAvailable: true })
+    const send = vi.spyOn(serviceRegistry.platform, "sendDeletionCode").mockResolvedValue(new Date(Date.now() + 300_000).toISOString())
+    const remove = vi.spyOn(serviceRegistry.platform, "deleteNow").mockResolvedValue()
+    const restore = vi.spyOn(serviceRegistry.platform, "restore").mockResolvedValue()
+    wrap(<EnvironmentsPage />)
+    expect(await screen.findByText("The data will be deleted in 30 days.")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Restore" }))
+    await waitFor(() => expect(restore).toHaveBeenCalledWith("e1"))
+    fireEvent.click(await screen.findByRole("button", { name: "Delete now…" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Send code" }))
+    expect(await screen.findByText(/has been sent by e-mail/)).toBeInTheDocument()
+    expect(send).toHaveBeenCalledWith("e1")
+    fireEvent.change(screen.getByLabelText("6 digits from the e-mail"), { target: { value: "654321" } })
+    fireEvent.click(screen.getByRole("button", { name: "Delete for good" }))
+    await waitFor(() => expect(remove).toHaveBeenCalledWith("e1", "654321"))
+  })
+
+  it("asks for the phone code instead once thirty days have passed", async () => {
+    as("platform_operator")
+    vi.spyOn(serviceRegistry.platform, "overview").mockResolvedValue({ agentOnline: true, releases: ["1.0"], deletionCodeAvailable: false,
+      environments: [{ ...environment, state: "STOPPED", archivedAt: "2026-10-01T00:00:00Z", deleteAt: new Date(Date.now() + 86_400_000 * 50).toISOString(), deletionNeedsEmailCode: false }] })
+    wrap(<EnvironmentsPage />)
+    fireEvent.click(await screen.findByRole("button", { name: "Delete now…" }))
+    expect(await screen.findByLabelText("Your code from the app")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Send code" })).toBeNull()
+  })
+
   it("explains a failed update and a silent agent", async () => {
     as("platform_operator")
-    vi.spyOn(serviceRegistry.platform, "overview").mockResolvedValue({ agentOnline: false, releases: ["1.1"],
+    vi.spyOn(serviceRegistry.platform, "overview").mockResolvedValue({ agentOnline: false, releases: ["1.1"], deletionCodeAvailable: true,
       environments: [{ ...environment, job: { kind: "UPDATE", status: "FAILED", errorCode: "VERSION_UNHEALTHY" } }] })
     wrap(<EnvironmentsPage />)
     expect(await screen.findByText(/Customers keep working on the previous one/)).toBeInTheDocument()

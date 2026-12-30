@@ -263,7 +263,6 @@ class WhatsAppNumberService {
 
     static void requireAdministrator(Authentication actor) {
         if (actor == null || !actor.isAuthenticated()
-                || actor.getAuthorities().stream().noneMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()))
                 || actor.getAuthorities().stream().noneMatch(authority -> "manage_integrations".equals(authority.getAuthority()))) {
             throw ApiProblemException.accessDenied();
         }

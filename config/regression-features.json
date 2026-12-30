@@ -5468,7 +5468,7 @@
       "feature": "Owner console for separate customer environments",
       "status": "IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "Only a server-configured owner with two-factor sign-in creates, starts, stops, updates, rolls back and backs up environments and invites their administrators; an update keeps people working, starts with a proven backup and returns to the old version on failure; an activation link is shown once",
+      "expected": "Only a superadmin with two-factor sign-in creates, starts, stops, updates, rolls back and backs up environments and invites their administrators; an update keeps people working, starts with a proven backup and returns to the old version on failure; an activation link is shown once",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
@@ -5612,6 +5612,193 @@
         "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
         "live": "NOT TESTED",
         "note": "Local acceptance 2026-12-25 only; no server deployment is claimed."
+      }
+    },
+    {
+      "id": "FOUR_ROLES",
+      "feature": "Superadmin, Administrator, User and Custom",
+      "status": "IMPLEMENTED",
+      "risk": "HIGH",
+      "expected": "Each role opens only its own functions; permissions are chosen only for a custom account; only a superadmin with a fresh code gives that role; the last one stays",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PermissionIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/PostgresFlywayLifecycleIntegrationTests.java",
+        "apps/web/tests/unit/roles.test.tsx"
+      ],
+      "gap": "None known",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/identity/UserRole.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/identity/internal/PermissionCatalog.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/identity/internal/UserAdministrationService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/identity/internal/StepUpService.java",
+        "apps/web/app/users/page.tsx",
+        "apps/web/app/statistics/page.tsx",
+        "apps/web/lib/navigation.ts"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "FOUR_ROLES-POSITIVE",
+          "expected": "An administrator gives a custom account one permission and it opens that function"
+        },
+        "negative": {
+          "id": "FOUR_ROLES-NEGATIVE",
+          "expected": "A user, or manage_users stored for a custom account, opens nothing"
+        },
+        "boundary": {
+          "id": "FOUR_ROLES-BOUNDARY",
+          "expected": "The last superadmin and the last administrator cannot be demoted"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PermissionIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PermissionIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/PostgresFlywayLifecycleIntegrationTests.java",
+          "identifier": "upgradesV66AddingTrigramMessageAndNoteSearchIndexes",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "test"
+        },
+        {
+          "source": "apps/web/tests/unit/roles.test.tsx",
+          "identifier": "apps/web/tests/unit/roles.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "e66516902a9a3cf8bda8a0c907184e14c81cc3ee",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "Tested locally on 2026-12-30; no server check is claimed here."
+      }
+    },
+    {
+      "id": "COMPANY_DELETION",
+      "feature": "Removing, restoring and deleting a company",
+      "status": "IMPLEMENTED",
+      "risk": "HIGH",
+      "expected": "A removed company stops at once, can be restored, and its data is deleted after 30 days or earlier with an e-mailed code",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+        "scripts/tests/test_platform_agent.py",
+        "apps/web/tests/unit/platform.test.tsx"
+      ],
+      "gap": "Docker is not started in CI",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/platform/internal/PlatformController.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/platform/internal/PlatformService.java",
+        "infra/platform/agent.py",
+        "apps/web/components/platform/environments-page.tsx",
+        "apps/web/components/design-system/code-dialog.tsx"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "COMPANY_DELETION-POSITIVE",
+          "expected": "The owner removes a company and restores it with its data"
+        },
+        "negative": {
+          "id": "COMPANY_DELETION-NEGATIVE",
+          "expected": "A wrong, used or expired code and a wrong name delete nothing"
+        },
+        "boundary": {
+          "id": "COMPANY_DELETION-BOUNDARY",
+          "expected": "After 30 days a two-factor code is enough also when the time was extended"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "scripts/tests/test_platform_agent.py",
+          "identifier": "scripts/tests/test_platform_agent.py",
+          "layer": "configuration",
+          "ci": "configuration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/platform.test.tsx",
+          "identifier": "apps/web/tests/unit/platform.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "e66516902a9a3cf8bda8a0c907184e14c81cc3ee",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "Tested locally on 2026-12-30; no server check is claimed here."
+      }
+    },
+    {
+      "id": "DAILY_LOGS",
+      "feature": "Server logs in daily text files",
+      "status": "IMPLEMENTED",
+      "risk": "HIGH",
+      "expected": "Every container line lands once in the file of its UTC day; files disappear after 100 days",
+      "tests": [
+        "scripts/tests/test_daily_logs.py"
+      ],
+      "gap": "Docker is not started in CI",
+      "sources": [
+        "infra/staging/daily_logs.py",
+        "infra/staging/hdinbox-logs.service",
+        "infra/staging/hdinbox-logs.timer"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "DAILY_LOGS-POSITIVE",
+          "expected": "Lines of several services are ordered by time in one file"
+        },
+        "negative": {
+          "id": "DAILY_LOGS-NEGATIVE",
+          "expected": "Other projects and other files in the folder are not touched"
+        },
+        "boundary": {
+          "id": "DAILY_LOGS-BOUNDARY",
+          "expected": "Midnight UTC splits the files and repeated runs add nothing twice"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "scripts/tests/test_daily_logs.py",
+          "identifier": "scripts/tests/test_daily_logs.py",
+          "layer": "configuration",
+          "ci": "configuration",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "e66516902a9a3cf8bda8a0c907184e14c81cc3ee",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "Tested locally on 2026-12-30; no server check is claimed here."
       }
     }
   ],

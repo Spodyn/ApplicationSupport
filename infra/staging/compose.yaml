@@ -91,6 +91,8 @@ services:
       # Owner console (DEC-PLATFORM-001). The agent token is the core secret file usi.platform.agent-token.
       USI_PLATFORM_ENABLED: ${USI_PLATFORM_ENABLED:-false}
       USI_PLATFORM_OWNER_EMAIL: ${USI_PLATFORM_OWNER_EMAIL:-}
+      # Receives the code that deletes a company early (DEC-COMPANY-DELETION-001); never shown in the application.
+      USI_PLATFORM_DELETION_EMAIL: ${USI_PLATFORM_DELETION_EMAIL:-}
     volumes:
       - ${USI_STATE_DIRECTORY:?Set absolute staging state directory}/core:/run/usi-core:ro
       - ${USI_STATE_DIRECTORY}/integrations:/run/usi-integrations:ro

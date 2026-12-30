@@ -18,8 +18,12 @@ function mapRole(role: ApiUserRole): AuthenticatedUser["role"] {
   switch (role) {
     case "USER":
       return "agent"
+    case "CUSTOM":
+      return "custom"
     case "ADMIN":
       return "admin"
+    case "SUPERADMIN":
+      return "superadmin"
   }
 }
 

@@ -133,7 +133,7 @@ public class CaseResolveService {
         metadata.put("version", resolved.version());
         if (category != null) metadata.put("resolutionCategory", category.name());
         audit.append(
-                actor.role() == UserRole.ADMIN ? AuditActorType.ADMIN : AuditActorType.USER,
+                actor.role().administrator() ? AuditActorType.ADMIN : AuditActorType.USER,
                 userId,
                 "CASE_RESOLVE",
                 "CASE",
@@ -162,7 +162,6 @@ public class CaseResolveService {
     private Actor loadActor(UUID userId) {
         return jdbc.query("""
                 SELECT active
-                           AND role IN ('USER', 'ADMIN')
                            AND (valid_from IS NULL OR valid_from <= CURRENT_TIMESTAMP)
                            AND (valid_until IS NULL OR valid_until > CURRENT_TIMESTAMP) AS eligible,
                        role

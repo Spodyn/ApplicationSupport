@@ -6,5 +6,5 @@ export interface TwoFactorRepository {
   confirm(password: string, code: string): Promise<void>
   disable(password: string, code: string): Promise<void>
   /** An administrator helps someone who lost their phone. */
-  reset(userId: string): Promise<void>
+  reset(userId: string, code?: string): Promise<void>
 }

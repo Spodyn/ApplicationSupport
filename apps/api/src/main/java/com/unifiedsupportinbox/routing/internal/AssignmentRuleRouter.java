@@ -116,7 +116,6 @@ class AssignmentRuleRouter implements NewCaseRouting {
                 SELECT id FROM users
                 WHERE id = ANY (?)
                   AND active = TRUE
-                  AND role IN ('USER', 'ADMIN')
                   AND (valid_from IS NULL OR valid_from <= CURRENT_TIMESTAMP)
                   AND (valid_until IS NULL OR valid_until > CURRENT_TIMESTAMP)
                   AND (away_until IS NULL OR away_until <= CURRENT_TIMESTAMP)

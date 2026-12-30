@@ -15,7 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 class CustomerUsageService {
 
-    private static final String ADMIN_AUTHORITY = "ROLE_ADMIN";
+    private static final String MANAGE_INTEGRATIONS = "manage_integrations";
 
     private final JdbcClient jdbc;
 
@@ -26,7 +26,7 @@ class CustomerUsageService {
     @Transactional(readOnly = true)
     List<CustomerUsage> list(Authentication actor) {
         boolean admin = actor != null && actor.isAuthenticated()
-                && actor.getAuthorities().stream().anyMatch(authority -> ADMIN_AUTHORITY.equals(authority.getAuthority()));
+                && actor.getAuthorities().stream().anyMatch(authority -> MANAGE_INTEGRATIONS.equals(authority.getAuthority()));
         if (!admin) throw ApiProblemException.accessDenied();
         return jdbc.sql("""
                 SELECT c.id,

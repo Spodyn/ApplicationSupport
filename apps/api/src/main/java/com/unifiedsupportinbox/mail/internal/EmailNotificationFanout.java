@@ -78,7 +78,7 @@ class EmailNotificationFanout implements NotificationIntentObserver {
                 case "ADDRESS" -> result.add(recipient.value());
                 case "ADMINS" -> result.addAll(jdbc.queryForList("""
                         SELECT lower(email) FROM users
-                        WHERE role = 'ADMIN' AND active AND (valid_until IS NULL OR valid_until > now())
+                        WHERE role IN ('ADMIN', 'SUPERADMIN') AND active AND (valid_until IS NULL OR valid_until > now())
                         ORDER BY email
                         """, String.class));
                 case "CASE_OWNER" -> {

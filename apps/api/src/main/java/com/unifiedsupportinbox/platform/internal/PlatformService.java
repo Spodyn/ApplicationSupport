@@ -3,10 +3,14 @@ package com.unifiedsupportinbox.platform.internal;
 import com.unifiedsupportinbox.ApiProblemException;
 import com.unifiedsupportinbox.audit.AuditActorType;
 import com.unifiedsupportinbox.audit.AuditEventStore;
+import com.unifiedsupportinbox.mail.AccountMailer;
 import com.unifiedsupportinbox.mail.MailSecretProtector;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -32,6 +36,12 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 class PlatformService {
     static final String LINK_PURPOSE = "platform-activation-link";
+    private static final String CODE_PURPOSE = "platform-deletion-code";
+    private static final Duration CODE_LIFETIME = Duration.ofMinutes(5);
+    private static final int CODE_ATTEMPTS = 5;
+    private static final SecureRandom RANDOM = new SecureRandom();
+    /** Deleting earlier needs the e-mailed code; extending the archive does not move this date. */
+    private static final Duration PROTECTED_PERIOD = Duration.ofDays(30);
     private static final int LEASE_MINUTES = 10;
     private static final Set<String> COMMANDS = Set.of("START", "STOP", "UPDATE", "ROLLBACK", "BACKUP");
 
@@ -39,16 +49,21 @@ class PlatformService {
     private final ObjectMapper json;
     private final MailSecretProtector protector;
     private final AuditEventStore audit;
+    private final AccountMailer mailer;
+    private final String deletionEmail;
     private final int firstPort;
     private final String urlTemplate;
 
     PlatformService(JdbcTemplate jdbc, ObjectMapper json, MailSecretProtector protector, AuditEventStore audit,
+            AccountMailer mailer, @Value("${usi.platform.deletion-email:${usi.platform.owner-email:}}") String deletionEmail,
             @Value("${usi.platform.first-port:8201}") int firstPort,
             @Value("${usi.platform.environment-url:http://{slug}.localhost:{port}}") String urlTemplate) {
         this.jdbc = jdbc;
         this.json = json;
         this.protector = protector;
         this.audit = audit;
+        this.mailer = mailer;
+        this.deletionEmail = deletionEmail.strip();
         this.firstPort = firstPort;
         this.urlTemplate = urlTemplate;
     }
@@ -59,8 +74,8 @@ class PlatformService {
                 (rs, row) -> new Agent(instant(rs, "seen_at"), releases(rs.getString(2)))).stream().findFirst()
                 .orElse(new Agent(null, List.of()));
         boolean online = agent.seenAt() != null && agent.seenAt().isAfter(Instant.now().minusSeconds(60));
-        return new Overview(online, agent.releases(), jdbc.query(ENVIRONMENTS + " WHERE e.archived_at IS NULL ORDER BY e.name, e.slug",
-                this::environment));
+        return new Overview(online, agent.releases(), jdbc.query(ENVIRONMENTS + " ORDER BY e.archived_at IS NOT NULL, e.name, e.slug",
+                this::environment), !deletionEmail.isEmpty() && mailer.available());
     }
 
     @Transactional
@@ -91,9 +106,7 @@ class PlatformService {
     EnvironmentView command(UUID actor, UUID id, String command) {
         if (!COMMANDS.contains(command)) throw ApiProblemException.validationFailed("Unknown command.");
         EnvironmentView current = lock(id);
-        if (current.job() != null && Set.of("QUEUED", "RUNNING").contains(current.job().status())) {
-            throw ApiProblemException.conflict("Another operation is still running in this environment.");
-        }
+        requireIdle(current);
         Map<String, String> payload = Map.of();
         if (command.equals("UPDATE")) {
             String newest = overview().releases().stream().findFirst().orElse(null);
@@ -141,12 +154,129 @@ class PlatformService {
         return new ActivationLink(new String(protector.reveal(LINK_PURPOSE, link), StandardCharsets.UTF_8));
     }
 
-    /** Hides a stopped environment. Its data stays on the server. */
+    // ---- removing a company (DEC-COMPANY-DELETION-001) ----------------------------------------------------------
+
+    @Transactional(readOnly = true)
+    void requireName(UUID id, String typed) {
+        if (typed == null || !view(id).name().equals(typed.strip())) {
+            throw ApiProblemException.validationFailed("Type the exact company name.");
+        }
+    }
+
+    /** The company stops at once. Everything stays on the server and can be restored for 30 days. */
     @Transactional
     void archive(UUID actor, UUID id) {
-        if (!lock(id).state().equals("STOPPED")) throw ApiProblemException.conflict("Stop the environment first.");
-        jdbc.update("UPDATE platform_environments SET archived_at = CURRENT_TIMESTAMP WHERE id = ?", id);
-        record(actor, id, "PLATFORM_ENVIRONMENT_ARCHIVED", Map.of());
+        EnvironmentView current = lock(id);
+        requireIdle(current);
+        if (current.state().equals("RUNNING")) queue(actor, id, "STOP", Map.of());
+        jdbc.update("""
+                UPDATE platform_environments SET archived_at = CURRENT_TIMESTAMP, delete_at = CURRENT_TIMESTAMP + (? * INTERVAL '1 day')
+                WHERE id = ?
+                """, PROTECTED_PERIOD.toDays(), id);
+        record(actor, id, "PLATFORM_ENVIRONMENT_ARCHIVED", Map.of("slug", current.slug()));
+    }
+
+    @Transactional
+    EnvironmentView restore(UUID actor, UUID id) {
+        EnvironmentView current = lockArchived(id);
+        jdbc.update("""
+                UPDATE platform_environments SET archived_at = NULL, delete_at = NULL, deletion_code = NULL,
+                    deletion_code_expires_at = NULL, deletion_code_attempts = 0 WHERE id = ?
+                """, id);
+        if (current.state().equals("STOPPED")) queue(actor, id, "START", Map.of());
+        record(actor, id, "PLATFORM_ENVIRONMENT_RESTORED", Map.of("slug", current.slug()));
+        return view(id);
+    }
+
+    /** Keeps an archived company longer; at most three years from now. */
+    @Transactional
+    EnvironmentView extend(UUID actor, UUID id, int months) {
+        lockArchived(id);
+        if (jdbc.update("""
+                UPDATE platform_environments SET delete_at = delete_at + (? * INTERVAL '1 month')
+                WHERE id = ? AND delete_at + (? * INTERVAL '1 month') <= CURRENT_TIMESTAMP + INTERVAL '3 years'
+                """, months, id, months) == 0) {
+            throw ApiProblemException.conflict("The archive can be kept for at most three years.");
+        }
+        record(actor, id, "PLATFORM_ENVIRONMENT_RETENTION_EXTENDED", Map.of("months", months));
+        return anyView(id);
+    }
+
+    @Transactional
+    DeletionCode sendDeletionCode(UUID actor, UUID id) {
+        EnvironmentView current = lockArchived(id);
+        if (!current.deletionNeedsEmailCode()) throw ApiProblemException.conflict("The e-mail code is no longer needed.");
+        if (deletionEmail.isEmpty() || !mailer.available()) {
+            throw ApiProblemException.conflict("System mail is not configured, so the code cannot be sent.");
+        }
+        Boolean justSent = jdbc.queryForObject("""
+                SELECT COALESCE(deletion_code_expires_at > CURRENT_TIMESTAMP + INTERVAL '4 minutes', FALSE)
+                FROM platform_environments WHERE id = ?
+                """, Boolean.class, id);
+        if (Boolean.TRUE.equals(justSent)) throw ApiProblemException.rateLimited("Wait a minute before sending another code.");
+        String code = String.format(Locale.ROOT, "%06d", RANDOM.nextInt(1_000_000));
+        Instant expiresAt = Instant.now().plus(CODE_LIFETIME);
+        if (!mailer.queue(new AccountMailer.AccountEmail(AccountMailer.Kind.COMPANY_DELETION_CODE, actor, deletionEmail,
+                current.name(), code, expiresAt))) {
+            throw ApiProblemException.conflict("System mail is not configured, so the code cannot be sent.");
+        }
+        jdbc.update("""
+                UPDATE platform_environments SET deletion_code = ?, deletion_code_expires_at = ?, deletion_code_attempts = 0 WHERE id = ?
+                """, protector.protect(CODE_PURPOSE, code.getBytes(StandardCharsets.UTF_8)), expiresAt.atOffset(ZoneOffset.UTC), id);
+        record(actor, id, "PLATFORM_ENVIRONMENT_DELETION_CODE_SENT", Map.of());
+        return new DeletionCode(expiresAt);
+    }
+
+    @Transactional(readOnly = true)
+    boolean needsEmailCode(UUID id) {
+        EnvironmentView current = anyView(id);
+        if (current.archivedAt() == null) throw ApiProblemException.conflict("Archive the company first.");
+        return current.deletionNeedsEmailCode();
+    }
+
+    /** Uses the code up; every attempt counts, also a wrong one, so this commits before the caller refuses. */
+    @Transactional
+    boolean acceptDeletionCode(UUID id, String typed) {
+        lockArchived(id);
+        byte[] expected = jdbc.query("""
+                UPDATE platform_environments SET deletion_code_attempts = deletion_code_attempts + 1
+                WHERE id = ? AND deletion_code IS NOT NULL AND deletion_code_expires_at > CURRENT_TIMESTAMP AND deletion_code_attempts < ?
+                RETURNING deletion_code
+                """, (rs, row) -> rs.getBytes(1), id, CODE_ATTEMPTS).stream().findFirst().orElse(null);
+        if (expected == null || !MessageDigest.isEqual(protector.reveal(CODE_PURPOSE, expected),
+                typed.replaceAll("\\s", "").getBytes(StandardCharsets.UTF_8))) {
+            return false;
+        }
+        jdbc.update("UPDATE platform_environments SET deletion_code = NULL, deletion_code_expires_at = NULL WHERE id = ?", id);
+        return true;
+    }
+
+    /** The caller has already confirmed. The server agent then removes the data, files and backups. */
+    @Transactional
+    void delete(UUID actor, UUID id) {
+        EnvironmentView current = lockArchived(id);
+        queue(actor, id, "DELETE", Map.of());
+        record(actor, id, "PLATFORM_ENVIRONMENT_DELETION_REQUESTED", Map.of("slug", current.slug()));
+    }
+
+    /** Archived companies whose time has passed; after a failure the next attempt waits an hour. */
+    @Scheduled(fixedDelayString = "${usi.platform.deletion-check-interval:10m}", initialDelayString = "${usi.platform.deletion-check-interval:10m}")
+    @Transactional
+    void requestDueDeletions() {
+        // A removed company must not stay reachable because one attempt to stop it failed.
+        jdbc.update("""
+                INSERT INTO platform_jobs (environment_id, kind)
+                SELECT e.id, 'STOP' FROM platform_environments e
+                WHERE e.archived_at IS NOT NULL AND e.state = 'RUNNING'
+                  AND NOT EXISTS (SELECT 1 FROM platform_jobs j WHERE j.environment_id = e.id AND j.status IN ('QUEUED', 'RUNNING'))
+                """);
+        jdbc.update("""
+                INSERT INTO platform_jobs (environment_id, kind)
+                SELECT e.id, 'DELETE' FROM platform_environments e
+                WHERE e.archived_at IS NOT NULL AND e.delete_at <= CURRENT_TIMESTAMP
+                  AND NOT EXISTS (SELECT 1 FROM platform_jobs j WHERE j.environment_id = e.id
+                      AND (j.status IN ('QUEUED', 'RUNNING') OR (j.kind = 'DELETE' AND j.created_at > CURRENT_TIMESTAMP - INTERVAL '1 hour')))
+                """);
     }
 
     /** Every running environment gets a daily backup; after a failure the next attempt waits an hour. */
@@ -229,6 +359,13 @@ class PlatformService {
         switch (job.kind()) {
             case "CREATE", "START" -> setState(job.environment(), "RUNNING");
             case "STOP" -> setState(job.environment(), "STOPPED");
+            case "DELETE" -> {
+                String slug = jdbc.queryForObject("SELECT slug FROM platform_environments WHERE id = ?", String.class, job.environment());
+                // Its jobs and invitations go with it; the audit history keeps who removed the company and when.
+                jdbc.update("DELETE FROM platform_environments WHERE id = ?", job.environment());
+                audit.append(AuditActorType.SYSTEM, null, "PLATFORM_ENVIRONMENT_DELETED", "PLATFORM_ENVIRONMENT", job.environment(),
+                        null, Map.of("slug", slug));
+            }
             case "UPDATE", "ROLLBACK" -> jdbc.update("""
                     UPDATE platform_environments SET previous_release = release, release = ?, last_backup_at = CURRENT_TIMESTAMP WHERE id = ?
                     """, job.payload().path("release").asString(), job.environment());
@@ -271,8 +408,28 @@ class PlatformService {
         return view(id);
     }
 
+    private EnvironmentView lockArchived(UUID id) {
+        jdbc.query("SELECT id FROM platform_environments WHERE id = ? FOR UPDATE", rs -> { }, id);
+        EnvironmentView current = anyView(id);
+        if (current.archivedAt() == null) throw ApiProblemException.conflict("Archive the company first.");
+        requireIdle(current);
+        return current;
+    }
+
+    private static void requireIdle(EnvironmentView current) {
+        if (current.job() != null && Set.of("QUEUED", "RUNNING").contains(current.job().status())) {
+            throw ApiProblemException.conflict("Another operation is still running in this environment.");
+        }
+    }
+
     private EnvironmentView view(UUID id) {
-        return jdbc.query(ENVIRONMENTS + " WHERE e.id = ? AND e.archived_at IS NULL", this::environment, id).stream().findFirst()
+        EnvironmentView found = anyView(id);
+        if (found.archivedAt() != null) throw ApiProblemException.notFound("The environment was not found.");
+        return found;
+    }
+
+    private EnvironmentView anyView(UUID id) {
+        return jdbc.query(ENVIRONMENTS + " WHERE e.id = ?", this::environment, id).stream().findFirst()
                 .orElseThrow(() -> ApiProblemException.notFound("The environment was not found."));
     }
 
@@ -308,12 +465,14 @@ class PlatformService {
                 """, (admin, n) -> new AdminView(admin.getString("email"), admin.getString("display_name"),
                 instant(admin, "invited_at"), admin.getBoolean("link_ready")), id);
         String kind = rs.getString("kind");
+        Instant archivedAt = instant(rs, "archived_at");
         return new EnvironmentView(id, rs.getString("slug"), rs.getString("name"), rs.getString("public_url"), rs.getString("state"),
                 rs.getObject("healthy", Boolean.class), rs.getString("release"), rs.getString("previous_release"),
                 rs.getObject("active_users", Integer.class), rs.getObject("connected_providers", Integer.class),
                 instant(rs, "last_backup_at"), instant(rs, "created_at"),
                 kind == null ? null : new JobView(kind, rs.getString("status"), rs.getString("step"), rs.getString("error_code"),
-                        instant(rs, "job_created_at")), admins);
+                        instant(rs, "job_created_at")), admins, archivedAt, instant(rs, "delete_at"),
+                archivedAt != null && archivedAt.plus(PROTECTED_PERIOD).isAfter(Instant.now()));
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {
@@ -321,10 +480,14 @@ class PlatformService {
         return value == null ? null : value.toInstant();
     }
 
-    record Overview(boolean agentOnline, List<String> releases, List<EnvironmentView> environments) { }
+    record Overview(boolean agentOnline, List<String> releases, List<EnvironmentView> environments, boolean deletionCodeAvailable) { }
     record EnvironmentView(UUID id, String slug, String name, String url, String state, Boolean healthy, String release,
             String previousRelease, Integer activeUsers, Integer connectedProviders, Instant lastBackupAt, Instant createdAt,
-            JobView job, List<AdminView> admins) { }
+            JobView job, List<AdminView> admins,
+            Instant archivedAt,
+            Instant deleteAt,
+            boolean deletionNeedsEmailCode) { }
+    record DeletionCode(Instant expiresAt) { }
     record JobView(String kind, String status, String step, String errorCode, Instant createdAt) { }
     record AdminView(String email, String fullName, Instant invitedAt, boolean linkReady) { }
     record ActivationLink(String url) { }

@@ -148,7 +148,7 @@ export function requireCurrentAdministrator() {
       current.validFrom <= today &&
       (!current.validUntil || current.validUntil >= today),
   )
-  if (!valid || current?.role !== "ADMIN") {
+  if (!valid || !current || current.role === "USER") {
     throw new AdministratorRoleRequiredError()
   }
   return current

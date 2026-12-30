@@ -34,6 +34,7 @@ import {
 import { UserAvatar } from "@/components/design-system/user-avatar"
 import { notify } from "@/components/design-system/notify"
 import { userRoleLabels } from "@/lib/domain/labels"
+import { managesSettings } from "@/lib/navigation"
 import { useLogout } from "@/lib/services/auth-queries"
 import { useCurrentUser } from "@/lib/services/queries"
 
@@ -197,7 +198,7 @@ export function UserMenu({
           <Settings />
           {t("Preferencje skrzynki")}
         </DropdownMenuItem>
-        {user.role === "admin" && (
+        {managesSettings(user.effectivePermissions) && (
           <DropdownMenuItem onClick={() => goTo("/settings")} className="min-h-9 px-2">
             <Settings />
             {t("Ustawienia i preferencje")}

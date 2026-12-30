@@ -94,6 +94,29 @@ class AgentTest(unittest.TestCase):
         environment.replace({"payload": {"release": "2"}}, RELEASES, lambda step: None)
         self.assertEqual(["stop api-blue"], environment.done)
 
+    def test_a_company_is_deleted_whole_but_never_while_it_runs(self):
+        environment = Fake(self.state)
+        backup = environment.root / "backups/20261230T000000Z"
+        backup.mkdir(parents=True)
+        (environment.root / "variables.env").write_text("X=1", encoding="utf-8")
+        agent.run.return_value = ""
+        with self.assertRaises(agent.Failed) as caught:
+            environment.delete(lambda step: None)
+        self.assertEqual("ENVIRONMENT_RUNNING", caught.exception.code)
+        self.assertEqual([], environment.done)
+
+        environment.stop(lambda step: None)
+        environment.stop(lambda step: None)  # a repeated order is not an error
+        agent.run.return_value = "usi-env-acme_postgres_data"
+        with self.assertRaises(agent.Failed):
+            environment.delete(lambda step: None)
+        self.assertTrue(backup.exists(), "files stay while Docker still holds data, so the order can be repeated")
+        agent.run.return_value = ""
+        environment.delete(lambda step: None)
+        self.assertIn("down --volumes --remove-orphans", environment.done)
+        self.assertFalse(environment.root.exists())
+        environment.delete(lambda step: None)
+
     def test_service_endpoints_are_closed_at_the_entrance(self):
         text = agent.proxy_config("blue", None)
         private = next(line for line in text.splitlines() if "@private path" in line)

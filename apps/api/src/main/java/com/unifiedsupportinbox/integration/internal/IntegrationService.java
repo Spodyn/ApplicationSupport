@@ -188,7 +188,7 @@ class IntegrationService implements ProviderIntegrationProvisioning {
     }
 
     static void requireManageIntegrations(Authentication actor) {
-        if (!hasAuthority(actor, "ROLE_ADMIN") || !hasAuthority(actor, MANAGE_INTEGRATIONS)) throw ApiProblemException.accessDenied();
+        if (!hasAuthority(actor, MANAGE_INTEGRATIONS)) throw ApiProblemException.accessDenied();
     }
 
     private static IntegrationConfigurationInput normalize(IntegrationConfigurationInput input) {

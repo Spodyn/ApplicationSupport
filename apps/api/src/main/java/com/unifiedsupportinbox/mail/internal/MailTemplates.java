@@ -17,6 +17,7 @@ final class MailTemplates {
 
     static final String ACCOUNT_RESET = "PASSWORD_RESET";
     static final String INVITATION = "INVITATION";
+    static final String COMPANY_DELETION = "COMPANY_DELETION";
     static final String NOTIFICATION = "NOTIFICATION";
     static final String TEST = "TEST";
     static final String WEEKLY_REPORT = "WEEKLY_REPORT";
@@ -57,6 +58,20 @@ final class MailTemplates {
                 ? "Jeśli nie spodziewasz się tego zaproszenia, zignoruj tę wiadomość."
                 : "If you did not expect this invitation, ignore this message.";
         return build(recipient, subject, organization, greeting(pl, name), intro, pl ? "Ustaw hasło" : "Set password", link, ignore);
+    }
+
+    static OutgoingMail companyDeletion(String recipient, MailLocale locale, String organization, String company, String code, Instant expiresAt) {
+        boolean pl = locale == MailLocale.PL;
+        String subject = pl ? "Kod usunięcia firmy — HDInbox" : "Company deletion code — HDInbox";
+        String intro = pl
+                ? "Ktoś chce od razu i na stałe usunąć dane firmy " + company + ". Tej operacji nie można cofnąć.\n\nKod: " + code
+                        + "\n\nKod działa 5 minut, do " + TIME.format(expiresAt) + "."
+                : "Someone wants to permanently delete the data of " + company + " now. This cannot be undone.\n\nCode: " + code
+                        + "\n\nThe code works for 5 minutes, until " + TIME.format(expiresAt) + ".";
+        String ignore = pl
+                ? "Jeśli to nie Ty, nie podawaj nikomu kodu i zmień hasło superadmina."
+                : "If this was not you, do not share the code and change the superadmin password.";
+        return build(recipient, subject, organization, pl ? "Usunięcie firmy " + company : "Deleting " + company, intro, null, null, ignore);
     }
 
     static OutgoingMail notification(String recipient, MailLocale locale, String organization, String eventType,

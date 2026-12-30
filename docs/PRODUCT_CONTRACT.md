@@ -15,7 +15,7 @@ This document is normative. Words such as **must**, **must not**, **only**, **al
 
 ## 2. Roles and permissions
 
-Roles are exactly `USER` and `ADMIN`.
+Roles are exactly `USER`, `CUSTOM`, `ADMIN` and `SUPERADMIN` (DEC-ROLES-001, 2026-12-30). See [PERMISSION_MATRIX.md](PERMISSION_MATRIX.md).
 
 The granular permission catalog is exactly:
 
@@ -31,7 +31,7 @@ The granular permission catalog is exactly:
 
 Rules:
 
-- Administrative capability normally requires `ADMIN` plus the relevant permission.
+- Administrative capability requires the relevant permission. `ADMIN` and `SUPERADMIN` always hold all of them, `CUSTOM` holds the ticked ones and never `manage_users`, `USER` holds none.
 - `USER` plus an admin permission does not grant an admin capability.
 - General settings are ADMIN-only and do not introduce another permission.
 - New ADMIN accounts receive the complete current permission set by default; an ADMIN with `manage_users` may later reduce it.

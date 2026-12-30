@@ -194,7 +194,8 @@ class MailSettingsService {
     List<DeliveryView> deliveries(Authentication actor) {
         requireAdmin(actor);
         return deliveries.listRecent(100).stream().map(row -> new DeliveryView(row.id(), row.category(), row.template(),
-                row.recipient(), row.status(), row.attempts(), row.lastErrorCode(), row.createdAt(), row.sentAt())).toList();
+                // The address that confirms company deletion is known only to the server.
+                MailTemplates.COMPANY_DELETION.equals(row.template()) ? "•••" : row.recipient(), row.status(), row.attempts(), row.lastErrorCode(), row.createdAt(), row.sentAt())).toList();
     }
 
     private List<Recipient> recipients(List<RecipientInput> input) {

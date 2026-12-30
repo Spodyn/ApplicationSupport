@@ -109,7 +109,7 @@ public class CaseClaimService {
         }
         sla.recordClaim(caseId, claim.claimedAt());
 
-        audit.append(actor.role() == UserRole.ADMIN ? AuditActorType.ADMIN : AuditActorType.USER,
+        audit.append(actor.role().administrator() ? AuditActorType.ADMIN : AuditActorType.USER,
                 userId, "CASE_CLAIM", "CASE", caseId, caseId,
                 Map.of("action", "CLAIM", "previousStatus", claim.wasWaiting() ? "WAITING_FOR_CUSTOMER" : "UNOWNED", "status", "VERIFICATION",
                         "ownerUserId", userId.toString(), "version", claim.version()));
@@ -126,7 +126,6 @@ public class CaseClaimService {
     private Actor loadActor(UUID caseId, UUID userId) {
         return jdbc.query("""
                 SELECT u.active
-                           AND u.role IN ('USER', 'ADMIN')
                            AND (u.valid_from IS NULL OR u.valid_from <= CURRENT_TIMESTAMP)
                            AND (u.valid_until IS NULL OR u.valid_until > CURRENT_TIMESTAMP) AS eligible,
                        u.role,

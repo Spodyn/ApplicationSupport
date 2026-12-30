@@ -154,6 +154,7 @@ type ApiOrganizationSettings = {
   warningBeforeDeadlineMinutes: number
   businessHoursOnly: boolean
   twoFactorPolicy: AdministrationSettings["twoFactorPolicy"]
+  administratorTwoFactorRequired?: boolean
 }
 
 const scheduleDays = [
@@ -629,7 +630,7 @@ export const apiAdministrationSettingsRepository: AdministrationSettingsReposito
     const [organization, integrations, customers, channels, businessHours, notifications, notificationDeliveries, outOfOffice, outOfOfficePreview, sla] = await Promise.all([
       getOrganizationSettings(),
       may("manage_integrations", listIntegrations, []),
-      listCustomers(),
+      may("manage_integrations", listCustomers, []),
       may("manage_integrations", listChannels, []),
       may("manage_schedule", getBusinessHours, undefined),
       may("manage_notifications", listNotifications, []),
@@ -655,6 +656,7 @@ export const apiAdministrationSettingsRepository: AdministrationSettingsReposito
       integrations,
       customers,
       twoFactorPolicy: organization.twoFactorPolicy,
+      administratorTwoFactorRequired: organization.administratorTwoFactorRequired ?? false,
       schedule: businessHours && mapApiBusinessHours(businessHours),
       channels,
       notifications,

@@ -27,7 +27,7 @@ export const mockUsers: User[] = [
     id: "u-003",
     fullName: "Magdalena Wiśniewska",
     email: "magdalena.wisniewska@firma.pl",
-    role: "supervisor",
+    role: "custom",
     presence: "online",
     team: "Wsparcie L2",
     createdAt: "2023-11-20T08:00:00.000Z",

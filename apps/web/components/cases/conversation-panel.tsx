@@ -100,7 +100,7 @@ export function ConversationPanel({
   const assignees = useInboxAssignees(record?.id, actionDialog === "admin")
   const { data: currentUser } = useCurrentUser()
   const sendShortcut = useSendShortcut(currentUser?.id)
-  const canManageIntegrations = currentUser?.role === "admin" && currentUser.effectivePermissions.includes("manage_integrations")
+  const canManageIntegrations = Boolean(currentUser?.effectivePermissions.includes("manage_integrations"))
   // DEC-AI-GEMINI-001 / DEC-TRANSLATION-001: the server's status decides which assistance is offered.
   const interfaceLanguage = useLanguagePreference().selectedLanguage
   const ai = useAiStatus().data

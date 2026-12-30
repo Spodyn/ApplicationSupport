@@ -283,7 +283,6 @@ class CaseListService {
     private void requireEligibleUser(UUID userId) {
         Integer count = jdbc.queryForObject("""
                 SELECT count(*) FROM users WHERE id = ? AND active = TRUE
-                  AND role IN ('USER', 'ADMIN')
                   AND (valid_from IS NULL OR valid_from <= CURRENT_TIMESTAMP)
                   AND (valid_until IS NULL OR valid_until > CURRENT_TIMESTAMP)
                 """, Integer.class, userId);

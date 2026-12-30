@@ -16,9 +16,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * DEC-PLATFORM-001: the owner of the service. The authority exists only in the installation with
- * {@code usi.platform.enabled}, is bound to a user id chosen on the server, and cannot be granted, edited or taken
- * over through ordinary user administration.
+ * DEC-PLATFORM-001 and DEC-ROLES-001: the superadmin, who owns the service. The company console opens only in the
+ * installation with {@code usi.platform.enabled}. The first superadmin is chosen on the server; only a superadmin
+ * can appoint, change or remove another one.
  */
 @Component
 @Order(100)
@@ -49,16 +49,16 @@ class PlatformOperators implements ApplicationRunner {
         this.ownerEmail = ownerEmail;
     }
 
-    /** Appoints the first operator once; afterwards the e-mail setting has no effect. */
+    /** Appoints the first superadmin once; afterwards the e-mail setting has no effect. */
     @Override
     public void run(ApplicationArguments arguments) {
         if (!enabled || ownerEmail.isBlank()) return;
         users.findByEmailIgnoreCase(ownerEmail.strip())
-                .filter(user -> user.role() == UserRole.ADMIN && user.isSessionEligibleAt(Instant.now()))
+                .filter(user -> user.role().administrator() && user.isSessionEligibleAt(Instant.now()))
                 .ifPresent(user -> {
                     int added = jdbc.update("""
-                            INSERT INTO platform_operators (user_id)
-                            SELECT ? WHERE NOT EXISTS (SELECT 1 FROM platform_operators) ON CONFLICT DO NOTHING
+                            UPDATE users SET role = 'SUPERADMIN' WHERE id = ?
+                              AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'SUPERADMIN')
                             """, user.id());
                     if (added == 1) LOG.info("Platform operator appointed from the server configuration.");
                 });
@@ -67,7 +67,7 @@ class PlatformOperators implements ApplicationRunner {
     /** Ordinary permissions plus the platform authority of this session. */
     List<String> sessionPermissions(UserAccount user) {
         List<String> effective = new ArrayList<>(permissions.effectivePermissions(user));
-        if (enabled && user.isSessionEligibleAt(Instant.now()) && operator(user.id())) {
+        if (enabled && user.isSessionEligibleAt(Instant.now()) && user.role() == UserRole.SUPERADMIN) {
             effective.add(!twoFactorRequired || twoFactor.enabled(user.id()) ? OPERATOR : SETUP_REQUIRED);
         }
         return List.copyOf(effective);
@@ -82,8 +82,7 @@ class PlatformOperators implements ApplicationRunner {
         if (operator(targetId) && !operator(actorId)) throw ApiProblemException.accessDenied();
     }
 
-    private boolean operator(UUID userId) {
-        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM platform_operators WHERE user_id = ?)",
-                Boolean.class, userId));
+    boolean operator(UUID userId) {
+        return users.findById(userId).map(user -> user.role() == UserRole.SUPERADMIN).orElse(false);
     }
 }

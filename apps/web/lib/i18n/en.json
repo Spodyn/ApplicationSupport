@@ -1411,7 +1411,13 @@
     "Wymiar": "Dimension",
     "Zakres": "Scope",
     "statystyki": "statistics",
-    "Brak użytkowników z pracą w wybranym okresie.": "No users with work in the selected period."
+    "Brak użytkowników z pracą w wybranym okresie.": "No users with work in the selected period.",
+    "Moje statystyki": "My statistics",
+    "Podstawowe liczby o Twojej pracy. Widzisz je Ty i administratorzy.": "Basic numbers about your work. You and the administrators can see them.",
+    "Twoje otwarte sprawy": "Your open cases",
+    "Sprawy przypisane do Ciebie, które nie są jeszcze zamknięte.": "Cases assigned to you that are not closed yet.",
+    "Twoje sprawy zamknięte w wybranym okresie.": "Your cases closed in the selected period.",
+    "Średni czas w godzinach pracy, po którym wysyłasz pierwszą odpowiedź.": "Average working time before you send the first reply."
   },
   "users": {
     "Nie udało się wygenerować bezpiecznego linku": "Could not generate a secure link",
@@ -1467,7 +1473,15 @@
     "Anuluj": "Cancel",
     "Spróbuj ponownie.": "Try again.",
     "Liczba użytkowników: {{count}}": "Users: {{count}}",
-    "to Ty": "you"
+    "to Ty": "you",
+    "Niestandardowy": "Custom",
+    "Superadmin": "Superadmin",
+    "tylko superadmin": "superadmin only",
+    "Dodatkowe uprawnienia": "Additional permissions",
+    "Pracuje na sprawach, widzi tylko własne statystyki i zarządza tylko swoim kontem.": "Works on cases, sees only their own statistics and manages only their own account.",
+    "Robi to samo co Użytkownik oraz to, co zaznaczysz poniżej.": "Does what a User does, plus what you tick below.",
+    "Zarządza wszystkim w tej firmie, także kontami innych osób. Musi mieć logowanie dwuetapowe.": "Manages everything in this company, including other people's accounts. Must use two-factor sign-in.",
+    "Ma dostęp do wszystkiego i zarządza wszystkimi firmami. Musi mieć logowanie dwuetapowe.": "Has access to everything and manages all companies. Must use two-factor sign-in."
   },
   "navigation": {
     "Ujednolicona skrzynka wsparcia dla zespołów obsługujących zgłoszenia ze Slacka, Microsoft Teams i Telegrama.": "A unified support inbox for teams handling requests from Slack, Microsoft Teams and Telegram.",
@@ -2206,7 +2220,37 @@
     "Utwórz": "Create",
     "Dodaj administratora": "Add administrator",
     "Dostanie pełne uprawnienia tylko w środowisku {{name}}. Po chwili pojawi się link do ustawienia hasła.": "They get full permissions in {{name}} only. A link for setting the password appears shortly.",
-    "Zaproś": "Invite"
+    "Zaproś": "Invite",
+    "Usuwanie danych": "Deleting data",
+    "usuwam bazę, pliki i kopie zapasowe": "deleting the database, files and backups",
+    "Nie udało się usunąć wszystkich danych. Można spróbować ponownie.": "Not all data could be deleted. You can try again.",
+    "Firma jeszcze działa. Najpierw musi się zatrzymać.": "The company is still running. It has to stop first.",
+    "Nie udało się przywrócić firmy": "The company could not be restored",
+    "Nie udało się przedłużyć": "The time could not be extended",
+    "Nie udało się usunąć firmy": "The company could not be removed",
+    "Nie udało się usunąć danych": "The data could not be deleted",
+    "Usuń firmę…": "Remove company…",
+    "Usuń firmę": "Remove company",
+    "Zarchiwizowana": "Archived",
+    "Dane zostaną usunięte w ciągu 1 dnia.": "The data will be deleted within 1 day.",
+    "Dane zostaną usunięte za {{days}} dni.": "The data will be deleted in {{days}} days.",
+    "Termin: {{date}}. Do tego czasu firmę można w całości przywrócić.": "Date: {{date}}. Until then the company can be fully restored.",
+    "Przedłuż": "Extend",
+    "o {{months}} mies.": "by {{months}} mo.",
+    "Usuń teraz…": "Delete now…",
+    "Usunąć firmę {{name}}?": "Remove the company {{name}}?",
+    "Wszyscy w tej firmie od razu stracą dostęp. Dane zostaną jeszcze 30 dni i przez ten czas można ją przywrócić. Potem zostaną usunięte na zawsze.": "Everyone in this company loses access at once. The data stays for 30 more days, during which the company can be restored. Then it is deleted for good.",
+    "Wpisz nazwę firmy: {{name}}": "Type the company name: {{name}}",
+    "Usunąć dane firmy {{name}} na zawsze?": "Delete the data of {{name}} for good?",
+    "Znikną rozmowy, pliki, konta i kopie zapasowe. Tego nie da się cofnąć.": "Conversations, files, accounts and backups will be gone. This cannot be undone.",
+    "Usuń na zawsze": "Delete for good",
+    "Nie udało się wysłać kodu": "The code could not be sent",
+    "Od usunięcia firmy nie minęło 30 dni, dlatego potrzebne jest potwierdzenie z maila. Wyślemy 6 cyfr, ważnych 5 minut.": "The company was removed less than 30 days ago, so a confirmation from an e-mail is needed. We will send 6 digits, valid for 5 minutes.",
+    "Od usunięcia firmy nie minęło 30 dni, dlatego potrzebne jest potwierdzenie z maila. Najpierw skonfiguruj pocztę w Ustawieniach.": "The company was removed less than 30 days ago, so a confirmation from an e-mail is needed. Set up mail in Settings first.",
+    "Wyślij nowy kod": "Send a new code",
+    "6 cyfr z maila": "6 digits from the e-mail",
+    "Potwierdzenie usunięcia zostało wysłane na maila. Kod jest ważny jeszcze {{time}}.": "The deletion confirmation has been sent by e-mail. The code is valid for another {{time}}.",
+    "Kod wygasł. Wyślij nowy.": "The code has expired. Send a new one."
   },
   "twoFactor": {
     "Hasło jest nieprawidłowe.": "The password is incorrect.",
@@ -2256,7 +2300,10 @@
     "Wróć do spraw": "Back to Cases",
     "Nie udało się wyświetlić tej strony": "This page could not be displayed",
     "Pokaż mniej": "Show fewer",
-    "Pokaż wszystkich ({{value0}})": "Show all ({{value0}})"
+    "Pokaż wszystkich ({{value0}})": "Show all ({{value0}})",
+    "Twój kod z aplikacji": "Your code from the app",
+    "Podaj kod z aplikacji na telefonie.": "Enter the code from the app on your phone.",
+    "Zawsze włączone. Administratorzy mogą zmienić wszystko, dlatego samo hasło nie wystarczy.": "Always on. Administrators can change everything, so a password alone is not enough."
   },
   "guide": {
     "Przekaż klucze aplikacji": "Hand over the app keys",

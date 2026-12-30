@@ -22,7 +22,7 @@ class PushEventProjector {
     static final Duration TTL = Duration.ofHours(24);
     private static final Duration ASSIGNMENT_RECENCY = Duration.ofMinutes(15);
     private static final String ELIGIBLE = """
-            u.active = TRUE AND u.role IN ('USER', 'ADMIN')
+            u.active = TRUE
               AND (u.valid_from IS NULL OR u.valid_from <= CURRENT_TIMESTAMP)
               AND (u.valid_until IS NULL OR u.valid_until > CURRENT_TIMESTAMP)
               AND EXISTS (SELECT 1 FROM push_subscriptions s WHERE s.user_id = u.id)

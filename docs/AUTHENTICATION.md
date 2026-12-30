@@ -6,7 +6,7 @@
 ## Baseline v1
 
 - Uwierzytelnianie: lokalny e-mail + hasło.
-- Kanoniczny użytkownik jest jeden; `USER` i `ADMIN` logują się tym samym mechanizmem.
+- Kanoniczny użytkownik jest jeden; wszystkie role logują się tym samym mechanizmem.
 - Sesja jest server-side przez Spring Session JDBC.
 - Future OIDC/SSO mapuje do tej samej lokalnej identity/session i nie nadaje roli ani permissions z nieufnych IdP claims.
 
@@ -77,6 +77,8 @@ Bootstrap pierwszego `ADMIN` odbywa się przez kontrolowaną lokalną/server ope
 ## Logowanie dwuetapowe (DEC-MANDATORY-TWO-FACTOR-001)
 
 - aplikacja uwierzytelniająca (TOTP, 6 cyfr), bez kodów zapasowych; zgubiony telefon resetuje administrator na stronie Użytkownicy,
+- Administrator i Superadmin zawsze muszą jej używać (DEC-ROLES-001),
+- świeżego kodu wymaga też nadanie lub odebranie roli Superadmin, usunięcie firmy i wyłączenie komuś drugiego kroku,
 - administrator z `manage_users` może wymagać jej od administratorów albo od wszystkich (Ustawienia → Dostęp → Logowanie dwuetapowe),
 - wymóg działa od następnego logowania; `/auth/me` zwraca wtedy `twoFactorSetupRequired`, a serwer odrzuca wszystko poza ustawieniem drugiego kroku i wylogowaniem.
 
@@ -99,7 +101,7 @@ Frontend nie przechowuje session identifiers, haseł ani action tokens w `localS
 
 ## Authorization boundary
 
-Admin capability zwykle wymaga jednocześnie roli `ADMIN` i odpowiedniego granular permission. `USER + permission` nie daje capability administracyjnego. General settings pozostaje ADMIN-only bez dodatkowego permission.
+O funkcji administracyjnej decyduje permission: `ADMIN` i `SUPERADMIN` mają wszystkie, `CUSTOM` tylko zaznaczone i nigdy `manage_users`, `USER` żadnego. Szczegóły: [PERMISSION_MATRIX.md](PERMISSION_MATRIX.md).
 
 ## Testy wymagane przy implementacji
 

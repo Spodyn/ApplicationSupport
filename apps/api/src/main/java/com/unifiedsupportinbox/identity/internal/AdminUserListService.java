@@ -47,9 +47,6 @@ class AdminUserListService {
             String cursor,
             Integer requestedLimit) {
         UsiSessionPrincipal actor = principal(authentication);
-        if (actor.role() != UserRole.ADMIN) {
-            throw ApiProblemException.accessDenied();
-        }
         permissions.requirePermission(actor, PermissionCatalog.MANAGE_USERS);
 
         String normalizedSearch = search == null ? "" : search.strip().toLowerCase(Locale.ROOT);

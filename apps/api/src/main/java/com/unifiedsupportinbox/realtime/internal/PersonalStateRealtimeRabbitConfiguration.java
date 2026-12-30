@@ -158,7 +158,6 @@ class PersonalStateRealtimeRabbitListener {
                     FROM users
                     WHERE id = ?
                       AND active = TRUE
-                      AND role IN ('USER', 'ADMIN')
                       AND (valid_from IS NULL OR valid_from <= CURRENT_TIMESTAMP)
                       AND (valid_until IS NULL OR valid_until > CURRENT_TIMESTAMP)
                     """, UUID.class, event.userId());
@@ -169,7 +168,6 @@ class PersonalStateRealtimeRabbitListener {
                 JOIN users recipient ON recipient.id = state.user_id
                 WHERE state.case_id = ?
                   AND recipient.active = TRUE
-                  AND recipient.role IN ('USER', 'ADMIN')
                   AND (recipient.valid_from IS NULL OR recipient.valid_from <= CURRENT_TIMESTAMP)
                   AND (recipient.valid_until IS NULL OR recipient.valid_until > CURRENT_TIMESTAMP)
                 ORDER BY state.user_id
