@@ -56,6 +56,21 @@ server's own IPv6 address. Use it only when the server really stands in a countr
   a server with another key must have them encrypted again. Never reuse the key from `.env.example`: it is public.
 - Only one installation may receive the events of an integration. Stop the old one before the provider addresses change.
 
+## Alarms
+
+`monitor.py` runs every minute from a systemd timer. It checks the services, the public address, the certificate, the companies'
+environments, disk space and the server agent, and reports to an outside watcher (a "dead man's switch" service that accepts
+`POST <address>` for success and `POST <address>/fail` for a problem). The watcher e-mails the owner when a problem lasts three minutes,
+when the reports stop because the whole server is down, and when everything works again. The report names only the failed part.
+
+Put the watcher's private address in `state/watcher-url` (mode 600). Without that file the results are only in
+`journalctl -u hdinbox-monitor`.
+
+```bash
+install -m 644 hdinbox-monitor.service hdinbox-monitor.timer /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now hdinbox-monitor.timer
+```
+
 ## Logs
 
 What the containers print is copied to text files, one per UTC day for all companies, for example `/srv/hdinbox/logs/2026-12-30.txt`.

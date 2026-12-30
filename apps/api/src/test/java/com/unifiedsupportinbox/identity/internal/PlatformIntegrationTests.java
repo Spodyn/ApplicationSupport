@@ -269,6 +269,17 @@ class PlatformIntegrationTests {
         assertThat(agent("jobs/claim", "").statusCode()).as("an hour between attempts").isEqualTo(204);
     }
 
+    @Test void aCompanyTheServerDoesNotKnowStopsLookingHealthy() throws Exception {
+        jdbc.update("""
+                INSERT INTO platform_environments (slug, name, port, public_url, state, healthy, created_at, observed_at) VALUES
+                    ('gone', 'Gone', 8201, 'http://gone.localhost:8201', 'RUNNING', TRUE, now() - interval '2 days', now() - interval '6 minutes'),
+                    ('fresh', 'Fresh', 8202, 'http://fresh.localhost:8202', 'RUNNING', NULL, now(), NULL)
+                """);
+        agent("heartbeat", "{\"releases\":[\"v1\"],\"environments\":[]}");
+        assertThat(jdbc.queryForObject("SELECT healthy FROM platform_environments WHERE slug = 'gone'", Boolean.class)).isFalse();
+        assertThat(jdbc.queryForObject("SELECT healthy FROM platform_environments WHERE slug = 'fresh'", Boolean.class)).isNull();
+    }
+
     @Test void theOwnerSetsTheAiLimitOfACompanyAndOfTheirOwnInstallation() throws Exception {
         owner.login("owner@example.test", null);
         enableTwoFactor(owner);

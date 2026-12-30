@@ -321,6 +321,11 @@ class PlatformService {
                     WHERE slug = ? AND state = 'RUNNING'
                     """, seen.healthy(), seen.activeUsers(), seen.connectedProviders(), seen.aiCostMicroUsd(), seen.slug());
         }
+        // An environment the agent does not know, for example after moving the console, must not look as if it worked.
+        jdbc.update("""
+                UPDATE platform_environments SET healthy = FALSE WHERE state = 'RUNNING' AND healthy IS DISTINCT FROM FALSE
+                    AND COALESCE(observed_at, created_at) < CURRENT_TIMESTAMP - INTERVAL '5 minutes'
+                """);
         Map<String, Integer> limits = new HashMap<>();
         jdbc.query("SELECT slug, ai_limit_cents FROM platform_environments WHERE state = 'RUNNING'",
                 rs -> { limits.put(rs.getString(1), rs.getInt(2)); });
