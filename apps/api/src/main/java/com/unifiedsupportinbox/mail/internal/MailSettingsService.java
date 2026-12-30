@@ -65,10 +65,43 @@ class MailSettingsService implements PlatformMail {
         this.jdbc = jdbc;
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public String providedVersion() {
+        MailSettings current = settings.load(Scope.PLATFORM);
+        return current.enabled() && current.complete() ? "v" + current.version() : ProvidedServer.OFF;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ProvidedServer provided() {
+        MailSettings current = settings.load(Scope.PLATFORM);
+        if (!current.enabled() || !current.complete()) return ProvidedServer.off();
+        String password = null;
+        if (current.passwordConfigured()) {
+            byte[] raw = cipher.decrypt(MailCredentialCipher.SMTP_LOGIN, current.passwordCiphertext());
+            password = new String(raw, StandardCharsets.UTF_8);
+            Arrays.fill(raw, (byte) 0);
+        }
+        return new ProvidedServer("v" + current.version(), true, current.host(), current.port(), current.security().name(),
+                current.username(), password, current.fromAddress(), current.fromName(), current.replyTo());
+    }
+
+    /** DEC-SHARED-MAIL-001: takes over the server handed out by the owner's console, or forgets it. */
+    @Transactional
+    void accept(ProvidedServer input) {
+        long version = settings.lock(Scope.PLATFORM).version();
+        boolean on = input.enabled() && !ProvidedServer.OFF.equals(input.version());
+        update(Scope.PLATFORM, AuditActorType.SYSTEM, null, new SettingsInput(on, on ? input.host() : null, on ? input.port() : null,
+                on ? input.security() : null, on ? input.username() : null, on ? input.password() : null, !on || input.password() == null,
+                on ? input.fromAddress() : null, on ? input.fromName() : null, on ? input.replyTo() : null, version));
+        settings.provide(on ? input.version() : null);
+    }
+
     @Transactional(readOnly = true)
     SettingsView get(Authentication actor) {
         requireAdmin(actor);
-        return view(settings.load(Scope.COMPANY));
+        return companyView(settings.load(Scope.COMPANY));
     }
 
     @Override
@@ -158,7 +191,7 @@ class MailSettingsService implements PlatformMail {
         audit.appendChange(actorType, actor, scope == Scope.PLATFORM ? "PLATFORM_MAIL_SETTINGS_UPDATED" : "MAIL_SETTINGS_UPDATED",
                 "MAIL_SETTINGS", scope == Scope.PLATFORM ? PLATFORM_SETTINGS_ENTITY : SETTINGS_ENTITY,
                 view(current), view(next), metadata);
-        return view(settings.load(scope));
+        return scope == Scope.COMPANY ? companyView(settings.load(scope)) : view(settings.load(scope));
     }
 
     /** Sends synchronously with the saved settings; deliberately not transactional (remote call). */
@@ -169,6 +202,7 @@ class MailSettingsService implements PlatformMail {
 
     private TestResult test(Scope scope, UUID actor, String requestedRecipient) {
         MailSettings current = settings.load(scope);
+        if (scope == Scope.COMPANY && !current.enabled() && settings.provided()) current = settings.load(Scope.PLATFORM);
         if (!current.complete()) throw ApiProblemException.validationFailed("Save the SMTP host and sender address first.");
         String recipient = requestedRecipient == null || requestedRecipient.isBlank()
                 ? ownEmail(actor) : MailAddresses.normalize(requestedRecipient);
@@ -306,10 +340,18 @@ class MailSettingsService implements PlatformMail {
         }
     }
 
+    private SettingsView companyView(MailSettings value) {
+        return view(value, !value.enabled() && settings.provided());
+    }
+
     private static SettingsView view(MailSettings value) {
+        return view(value, false);
+    }
+
+    private static SettingsView view(MailSettings value, boolean provided) {
         return new SettingsView(value.enabled(), value.host(), value.port(), value.security().name(), value.username(),
                 value.passwordConfigured(), value.fromAddress(), value.fromName(), value.replyTo(), value.lastTestAt(),
-                value.lastTestOutcome(), value.lastTestErrorCode(), value.version(), value.updatedAt());
+                value.lastTestOutcome(), value.lastTestErrorCode(), value.version(), value.updatedAt(), provided);
     }
 
     private static PlatformMail.Settings platformView(SettingsView value) {
@@ -330,7 +372,7 @@ class MailSettingsService implements PlatformMail {
 
     record SettingsView(boolean enabled, String host, int port, String security, String username, boolean passwordConfigured,
             String fromAddress, String fromName, String replyTo, Instant lastTestAt, String lastTestOutcome,
-            String lastTestErrorCode, long version, Instant updatedAt) {
+            String lastTestErrorCode, long version, Instant updatedAt, boolean provided) {
     }
 
     record TestResult(String outcome, String errorCode, Instant testedAt) {

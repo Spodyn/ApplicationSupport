@@ -163,7 +163,7 @@ class WeeklyReportScheduler {
                 case "ADDRESS" -> result.add(recipient.value());
                 case "ADMINS" -> result.addAll(jdbc.queryForList("""
                         SELECT lower(email) FROM users
-                        WHERE role IN ('ADMIN', 'SUPERADMIN') AND active AND (valid_until IS NULL OR valid_until > now())
+                        WHERE role IN ('ADMIN', 'SUPERADMIN') AND active AND NOT (role = 'SUPERADMIN' AND password_hash IS NULL) AND (valid_until IS NULL OR valid_until > now())
                         ORDER BY email
                         """, String.class));
                 default -> { } // A weekly summary belongs to no single Case, so "Case owner" selects nobody.

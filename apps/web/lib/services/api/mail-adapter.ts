@@ -30,6 +30,7 @@ function mapSettings(view: ApiMailSettingsServiceSettingsView): MailSettings {
     lastTestOutcome: view.lastTestOutcome ? (view.lastTestOutcome.toLowerCase() as "sent" | "failed") : undefined,
     lastTestErrorCode: view.lastTestErrorCode ?? undefined,
     version: view.version,
+    provided: view.provided ?? false,
   }
 }
 

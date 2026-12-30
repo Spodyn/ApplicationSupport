@@ -257,6 +257,10 @@ export type ApiAuditSearchServiceAuditEventItem = {
   "metadataJson"?: string
 }
 
+export type ApiAuthControllerEntryRequest = {
+  "token": string
+}
+
 export type ApiAwayStatusControllerAwayStatus = {
   "awayUntil"?: string
 }
@@ -545,6 +549,7 @@ export type ApiMailSettingsServiceSettingsView = {
   "lastTestErrorCode": string | null
   "version": number
   "updatedAt": string
+  "provided"?: boolean
 }
 
 export type ApiMailSettingsServiceTestResult = {
@@ -708,6 +713,7 @@ export type ApiPlatformAgentControllerEnvironment = {
   "activeUsers"?: number | null
   "connectedProviders"?: number | null
   "aiCostMicroUsd"?: number | null
+  "providedMail"?: string | null
 }
 
 export type ApiPlatformAgentControllerFinish = {
@@ -757,6 +763,10 @@ export type ApiPlatformControllerDeleteRequest = {
   "code": string
 }
 
+export type ApiPlatformControllerEntryRequest = {
+  "twoFactorCode"?: string | null
+}
+
 export type ApiPlatformControllerLinkRequest = {
   "email": string
 }
@@ -765,8 +775,25 @@ export type ApiPlatformControllerRetentionRequest = {
   "months": number
 }
 
+export type ApiPlatformControllerSharedMailRequest = {
+  "enabled": boolean
+}
+
 export type ApiPlatformMailControllerTestRequest = {
   "recipient"?: string | null
+}
+
+export type ApiPlatformMailProvidedServer = {
+  "version": string
+  "enabled": boolean
+  "host"?: string | null
+  "port"?: number | null
+  "security"?: string | null
+  "username"?: string | null
+  "password"?: string | null
+  "fromAddress"?: string | null
+  "fromName"?: string | null
+  "replyTo"?: string | null
 }
 
 export type ApiPlatformMailSettings = {
@@ -841,6 +868,7 @@ export type ApiPlatformServiceEnvironmentView = {
   "deletionNeedsEmailCode"?: boolean
   "aiLimitCents"?: number
   "aiCostMicroUsd"?: number | null
+  "sharedMail"?: boolean
 }
 
 export type ApiPlatformServiceJobView = {
@@ -860,6 +888,7 @@ export type ApiPlatformServiceOverview = {
 
 export type ApiPlatformServiceWanted = {
   "aiLimits": Record<string, number>
+  "mail"?: Record<string, ApiPlatformMailProvidedServer>
 }
 
 export type ApiPlatformServiceWork = {
@@ -885,8 +914,30 @@ export type ApiProblem = {
 
 export type ApiProblemCode = "VALIDATION_FAILED" | "INVALID_CURSOR" | "AUTHENTICATION_REQUIRED" | "ACCESS_DENIED" | "RESOURCE_NOT_FOUND" | "CONFLICT" | "CASE_ALREADY_CLAIMED" | "RATE_LIMITED" | "PROVIDER_FAILURE" | "APPLICATION_FAILURE" | "INTERNAL_ERROR" | "ATTACHMENT_TYPE_REJECTED" | "ATTACHMENT_TOO_LARGE" | "TEAMS_CONVERSATION_MODE_AMBIGUOUS" | "TEAMS_CONVERSATION_MODE_ACTIVE_CHANNEL_CASE" | "TEAMS_CONVERSATION_MODE_DELIVERY_PENDING" | "TWO_FACTOR_REQUIRED" | "TWO_FACTOR_SETUP_REQUIRED" | "TWO_FACTOR_CODE_INVALID" | "PASSWORD_INCORRECT"
 
+export type ApiProvidedMailControllerAccepted = {
+  "version": string
+}
+
+export type ApiProvidedMailControllerServer = {
+  "version": string
+  "enabled": boolean
+  "host"?: string | null
+  "port"?: number | null
+  "security"?: string | null
+  "username"?: string | null
+  "password"?: string | null
+  "fromAddress"?: string | null
+  "fromName"?: string | null
+  "replyTo"?: string | null
+}
+
 export type ApiProvisioningControllerAdminRequest = {
   "email": string
+  "fullName": string
+}
+
+export type ApiProvisioningControllerEntryRequest = {
+  "personId": string
   "fullName": string
 }
 
@@ -895,6 +946,7 @@ export type ApiProvisioningControllerStatus = {
   "connectedProviders": number
   "aiLimitCents"?: number
   "aiCostMicroUsd"?: number
+  "providedMail"?: string
 }
 
 export type ApiPushSubscriptionControllerKeys = {

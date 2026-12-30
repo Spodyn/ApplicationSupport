@@ -32,6 +32,9 @@ class UserAdministrationService {
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final Duration INVITATION_TTL = Duration.ofHours(24);
     private static final Duration RESET_TTL = Duration.ofMinutes(5);
+    private static final Duration ENTRY_TTL = Duration.ofMinutes(2);
+    /** How long a superadmin may stay in a company after one entry. */
+    private static final Duration VISIT = Duration.ofHours(8);
 
     private final UserAccountRepository users;
     private final PermissionStore permissionStore;
@@ -205,8 +208,46 @@ class UserAdministrationService {
             throw ApiProblemException.conflict("This account exists and is not an active administrator.");
         }
         boolean first = target.passwordHash() == null;
-        return issueToken(null, target, first ? "INVITATION" : "PASSWORD_RESET",
-                first ? INVITATION_TTL : RESET_TTL, "ADMIN_INVITED_BY_PLATFORM");
+        return mailed(target, first ? AccountMailer.Kind.INVITATION : AccountMailer.Kind.PASSWORD_RESET,
+                issueToken(null, target, first ? "INVITATION" : "PASSWORD_RESET",
+                        first ? INVITATION_TTL : RESET_TTL, "ADMIN_INVITED_BY_PLATFORM"));
+    }
+
+    /**
+     * DEC-SUPERADMIN-COMPANY-ACCESS-001: the owner of the service enters this company. Each superadmin has one account
+     * here without a password, open for a few hours after every entry, so the history always shows who did what.
+     */
+    @Transactional
+    CredentialToken admitSuperadmin(UUID personId, String fullName) {
+        lockAdministrators();
+        String email = "superadmin-" + personId + "@hdinbox.invalid";
+        UserAccount person = users.findByEmailIgnoreCase(email).orElse(null);
+        if (person == null) {
+            person = new UserAccount(email, fullName, null, UserRole.SUPERADMIN, true, null, null);
+        } else if (!person.visitingSuperadmin()) {
+            throw ApiProblemException.conflict("This account cannot be used to enter the company.");
+        }
+        person.updateProfile(email, fullName, UserRole.SUPERADMIN);
+        person.setActive(true);
+        person.setValidityWindow(null, Instant.now().plus(VISIT));
+        person = users.saveAndFlush(person);
+        return issueToken(null, person, "PLATFORM_ENTRY", ENTRY_TTL, "SUPERADMIN_ADMITTED");
+    }
+
+    /** Uses the entry link up and returns who came with it. */
+    @Transactional
+    UsiSessionPrincipal acceptEntry(String rawToken) {
+        UUID userId = jdbc.query("""
+                UPDATE account_action_tokens SET used_at = now()
+                WHERE token_hash = ? AND token_type = 'PLATFORM_ENTRY' AND used_at IS NULL AND expires_at > now()
+                RETURNING user_id
+                """, (rs, row) -> rs.getObject(1, UUID.class), hash(rawToken)).stream().findFirst()
+                .orElseThrow(ApiProblemException::authenticationRequired);
+        UserAccount person = requireUser(userId);
+        Instant now = Instant.now();
+        if (!person.visitingSuperadmin() || !person.isSessionEligibleAt(now)) throw ApiProblemException.authenticationRequired();
+        person.recordSuccessfulLogin(now);
+        return UsiSessionPrincipal.from(users.saveAndFlush(person));
     }
 
     @Transactional
@@ -222,7 +263,7 @@ class UserAdministrationService {
     void requestPasswordReset(String email) {
         users.findByEmailIgnoreCase(email == null ? "" : email.strip()).ifPresent(user -> {
             // Self-service reset is useful only when the link can be e-mailed; otherwise no token is created.
-            if (user.active() && mailer.available()) {
+            if (user.active() && !user.visitingSuperadmin() && mailer.available()) {
                 mailed(user, AccountMailer.Kind.PASSWORD_RESET,
                         issueToken(null, user, "PASSWORD_RESET", RESET_TTL, "USER_PASSWORD_RESET_REQUESTED"));
             }

@@ -91,6 +91,29 @@ class PlatformController {
         return platform.aiLimit(actor(authentication), environmentId, input.limitCents());
     }
 
+    /** DEC-SHARED-MAIL-001: whether this company may send through the owner's mail server. */
+    @PutMapping("/environments/{environmentId}/shared-mail")
+    PlatformService.EnvironmentView sharedMail(@PathVariable UUID environmentId, @Valid @RequestBody SharedMailRequest input,
+            Authentication authentication) {
+        return platform.sharedMail(actor(authentication), environmentId, input.enabled());
+    }
+
+    /** DEC-SUPERADMIN-COMPANY-ACCESS-001: asks for a one-time link that opens the company with administrator rights. */
+    @PostMapping("/environments/{environmentId}/entry")
+    ResponseEntity<Void> enter(@PathVariable UUID environmentId, @Valid @RequestBody EntryRequest input, Authentication authentication) {
+        UUID actor = actor(authentication);
+        stepUp.require(actor, input.twoFactorCode());
+        platform.enter(actor, environmentId);
+        return ResponseEntity.accepted().build();
+    }
+
+    /** 204 while the server is still preparing the link; the person who asked gets it once. */
+    @PostMapping("/environments/{environmentId}/entry/link")
+    ResponseEntity<PlatformService.ActivationLink> takeEntry(@PathVariable UUID environmentId, Authentication authentication) {
+        PlatformService.ActivationLink link = platform.takeEntry(actor(authentication), environmentId);
+        return link == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(link);
+    }
+
     /** E-mails the code that allows deletion in the first 30 days; the address is never returned. */
     @PostMapping("/environments/{environmentId}/deletion-code")
     PlatformService.DeletionCode deletionCode(@PathVariable UUID environmentId, Authentication authentication) {
@@ -123,6 +146,8 @@ class PlatformController {
     record ArchiveRequest(@Size(max = 120) String name, @Size(max = 64) String twoFactorCode) { }
     record RetentionRequest(@Min(1) @Max(12) int months) { }
     record AiLimitRequest(@NotNull @Min(0) @Max(100_000) Integer limitCents) { }
+    record SharedMailRequest(@NotNull Boolean enabled) { }
+    record EntryRequest(@Size(max = 64) String twoFactorCode) { }
     record DeleteRequest(@NotBlank @Size(max = 64) String code) { }
     record CommandRequest(@NotBlank @Size(max = 16) String command) { }
     record AdminRequest(@NotBlank @Email @Size(max = 320) String email, @NotBlank @Size(max = 200) String fullName) { }

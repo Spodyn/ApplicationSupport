@@ -95,6 +95,46 @@ describe("environment console", () => {
     await waitFor(() => expect(aiLimit).toHaveBeenCalledWith("e1", 250))
   })
 
+  it("enters a company with a code and a link that opens by the person's own click", async () => {
+    as("platform_operator")
+    vi.spyOn(serviceRegistry.platform, "overview").mockResolvedValue({ agentOnline: true, releases: ["1.0"], environments: [environment], deletionCodeAvailable: true })
+    const enter = vi.spyOn(serviceRegistry.platform, "enter").mockResolvedValue()
+    vi.spyOn(serviceRegistry.platform, "takeEntry").mockResolvedValueOnce(undefined).mockResolvedValue("http://acme.localhost:8201/entry#token=abc")
+    wrap(<EnvironmentsPage />)
+    fireEvent.click(await screen.findByRole("button", { name: "Actions for Acme" }))
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Enter company…" }))
+    fireEvent.change(await screen.findByLabelText("Your code from the app"), { target: { value: "123456" } })
+    fireEvent.click(screen.getByRole("button", { name: "Enter company" }))
+    await waitFor(() => expect(enter).toHaveBeenCalledWith("e1", "123456"))
+    expect(await screen.findByText(/Preparing the entry/)).toBeInTheDocument()
+    expect(await screen.findByRole("link", { name: "Open company" }, { timeout: 4000 })).toHaveAttribute("href", "http://acme.localhost:8201/entry#token=abc")
+  })
+
+  it("explains why a company did not open", async () => {
+    as("platform_operator")
+    vi.spyOn(serviceRegistry.platform, "overview").mockResolvedValue({ agentOnline: true, releases: ["1.0"], deletionCodeAvailable: true,
+      environments: [{ ...environment, job: { kind: "ENTER", status: "FAILED", errorCode: "ENTRY_REJECTED" } }] })
+    vi.spyOn(serviceRegistry.platform, "enter").mockResolvedValue()
+    vi.spyOn(serviceRegistry.platform, "takeEntry").mockRejectedValue(new Error("gone"))
+    wrap(<EnvironmentsPage />)
+    fireEvent.click(await screen.findByRole("button", { name: "Actions for Acme" }))
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Enter company…" }))
+    fireEvent.change(await screen.findByLabelText("Your code from the app"), { target: { value: "123456" } })
+    fireEvent.click(screen.getByRole("button", { name: "Enter company" }))
+    expect((await screen.findAllByText(/The company refused the entry/)).length).toBeGreaterThan(0)
+    fireEvent.click(screen.getAllByRole("button", { name: "Close" })[0])
+  })
+
+  it("turns the shared mail of a company off", async () => {
+    as("platform_operator")
+    vi.spyOn(serviceRegistry.platform, "overview").mockResolvedValue({ agentOnline: true, releases: ["1.0"], environments: [{ ...environment, sharedMail: true }], deletionCodeAvailable: true })
+    const sharedMail = vi.spyOn(serviceRegistry.platform, "sharedMail").mockResolvedValue()
+    wrap(<EnvironmentsPage />)
+    fireEvent.click(await screen.findByRole("button", { name: "Actions for Acme" }))
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Turn off HDInbox mail" }))
+    await waitFor(() => expect(sharedMail).toHaveBeenCalledWith("e1", false))
+  })
+
   it("removes a company only after its name and a code from the phone", async () => {
     as("platform_operator")
     vi.spyOn(serviceRegistry.platform, "overview").mockResolvedValue({ agentOnline: true, releases: ["1.0"], environments: [environment], deletionCodeAvailable: true })

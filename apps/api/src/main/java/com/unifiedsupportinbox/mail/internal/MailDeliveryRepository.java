@@ -48,21 +48,30 @@ class MailDeliveryRepository {
                 """);
     }
 
-    List<Claim> claimDue(MailSettingsRepository.Scope scope, int limit, Duration lease) {
+    /** Notifications of the last 24 hours that count towards the limit of the provided server. */
+    int notificationsSentToday() {
+        return jdbc.queryForObject("""
+                SELECT count(*) FROM mail_deliveries
+                WHERE category = 'NOTIFICATION' AND status = 'SENT' AND sent_at > now() - interval '24 hours'
+                """, Integer.class);
+    }
+
+    /** With {@code accountMailOnly} notifications keep waiting; sign-in links are never held up. */
+    List<Claim> claimDue(MailSettingsRepository.Scope scope, boolean accountMailOnly, int limit, Duration lease) {
         return jdbc.query("""
                 UPDATE mail_deliveries d
                 SET status = 'SENDING', attempts = d.attempts + 1, lease_until = now() + (? * interval '1 millisecond'),
                     updated_at = now()
                 WHERE d.id IN (
                     SELECT id FROM mail_deliveries
-                    WHERE expires_at > now() AND (category = 'PLATFORM') = ?
+                    WHERE expires_at > now() AND (category = 'PLATFORM') = ? AND (category <> 'NOTIFICATION' OR NOT ?)
                       AND ((status = 'PENDING' AND next_attempt_at <= now())
                         OR (status = 'SENDING' AND lease_until < now()))
                     ORDER BY next_attempt_at, id
                     LIMIT ?
                     FOR UPDATE SKIP LOCKED)
                 RETURNING d.id, d.category, d.template, d.recipient, d.locale, d.payload_ciphertext, d.attempts
-                """, (rs, row) -> claim(rs), lease.toMillis(), scope == MailSettingsRepository.Scope.PLATFORM, limit);
+                """, (rs, row) -> claim(rs), lease.toMillis(), scope == MailSettingsRepository.Scope.PLATFORM, accountMailOnly, limit);
     }
 
     boolean markSent(UUID id, String providerMessageId) {

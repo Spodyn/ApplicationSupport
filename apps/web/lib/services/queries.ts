@@ -1385,8 +1385,20 @@ export function usePlatformActions() {
   const restore = useMutation({ mutationFn: (id: string) => serviceRegistry.platform.restore(id), onSettled })
   const extend = useMutation({ mutationFn: ({ id, months }: { id: string; months: number }) => serviceRegistry.platform.extend(id, months), onSettled })
   const aiLimit = useMutation({ mutationFn: ({ id, limitCents }: { id: string; limitCents: number }) => serviceRegistry.platform.aiLimit(id, limitCents), onSettled })
+  const sharedMail = useMutation({ mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => serviceRegistry.platform.sharedMail(id, enabled), onSettled })
+  const enter = useMutation({ mutationFn: ({ id, code }: { id: string; code: string }) => serviceRegistry.platform.enter(id, code), gcTime: 0, onSettled })
   const sendDeletionCode = useMutation({ mutationFn: (id: string) => serviceRegistry.platform.sendDeletionCode(id), onSettled })
   const deleteNow = useMutation({ mutationFn: ({ id, code }: { id: string; code: string }) => serviceRegistry.platform.deleteNow(id, code), gcTime: 0, onSettled })
-  const pending = [create, command, inviteAdmin, takeLink, archive, restore, extend, aiLimit, sendDeletionCode, deleteNow].some((mutation) => mutation.isPending)
-  return { create, command, inviteAdmin, takeLink, archive, restore, extend, aiLimit, sendDeletionCode, deleteNow, pending }
+  const pending = [create, command, inviteAdmin, takeLink, archive, restore, extend, aiLimit, sharedMail, enter, sendDeletionCode, deleteNow].some((mutation) => mutation.isPending)
+  return { create, command, inviteAdmin, takeLink, archive, restore, extend, aiLimit, sharedMail, enter, sendDeletionCode, deleteNow, pending }
+}
+
+/** DEC-SUPERADMIN-COMPANY-ACCESS-001: waits for the one-time link; the server hands it out once, so it is never fetched again. */
+export function useCompanyEntry(id: string) {
+  return useQuery({
+    queryKey: ["platform-entry", id],
+    queryFn: async () => (await serviceRegistry.platform.takeEntry(id)) ?? null,
+    refetchInterval: (query) => query.state.data || query.state.error ? false : 1_500,
+    refetchOnWindowFocus: false, refetchOnReconnect: false, retry: false, staleTime: Infinity, gcTime: 0,
+  })
 }

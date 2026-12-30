@@ -14,6 +14,8 @@ import migrations  # noqa: E402
 
 RELEASES = [{"version": "2", "api": "api:2", "web": "web:2"}, {"version": "1", "api": "api:1", "web": "web:1"}]
 
+ENTRY = "one-time-value"
+
 
 class Fake(agent.Environment):
     """Records what would be done and can fail at a chosen moment."""
@@ -37,7 +39,9 @@ class Fake(agent.Environment):
     def request(self, colour, path, body=None, code=""):
         if body is not None:
             self.done.append(f"{path} {body}")
-        return {"activeUsers": 1, "connectedProviders": 0, "aiLimitCents": 300, "aiCostMicroUsd": 1500}
+        if path.endswith("/entry"):
+            return {"token": ENTRY, "expiresAt": "2026-12-30T12:00:00Z"}
+        return {"activeUsers": 1, "connectedProviders": 0, "aiLimitCents": 300, "aiCostMicroUsd": 1500, "providedMail": "off"}
 
     def watch(self, seconds):
         return self.broken != "watch"
@@ -129,6 +133,27 @@ class AgentTest(unittest.TestCase):
         self.assertEqual([], environment.done, "nothing before the first answer, nor when nothing changed")
         environment.apply_ai_limit(0)
         self.assertEqual(["/api/v1/provisioning/ai-limit {'limitCents': 0}"], environment.done)
+
+    def test_the_owners_mail_server_is_handed_over_only_when_it_differs_and_is_never_logged(self):
+        environment = Fake(self.state)
+        server = {"version": "v2", "enabled": True, "host": "smtp.example.test"}
+        environment.apply_mail(server)
+        with mock.patch.object(environment, "serving", return_value=True):
+            self.assertEqual("off", environment.observe()["providedMail"])
+        for same in (None, {"version": "off", "enabled": False}):
+            environment.apply_mail(same)
+        self.assertEqual([], environment.done)
+        with self.assertLogs("usi-agent") as log:
+            environment.apply_mail(server)
+        self.assertEqual([f"/api/v1/provisioning/mail {server}"], environment.done)
+        self.assertNotIn("smtp.example.test", " ".join(log.output))
+
+    def test_the_superadmin_gets_a_one_time_token_of_a_running_company(self):
+        environment = Fake(self.state)
+        steps = []
+        found = environment.enter({"payload": {"personId": "p", "name": "Owner"}}, steps.append)
+        self.assertEqual(ENTRY, found["activationToken"])
+        self.assertEqual(["OPENING"], steps)
 
     def test_the_owners_gemini_key_reaches_a_company_only_when_configured(self):
         images = {colour: {"api": "a", "web": "w"} for colour in agent.COLOURS}

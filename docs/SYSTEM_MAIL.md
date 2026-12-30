@@ -42,11 +42,21 @@ ADMIN and SUPERADMIN only. Both `/api/v1/admin/mail/**` and the service layer re
 ## Mail of the owner's console
 
 DEC-PLATFORM-MAIL-001. *Settings → Superadmin → Superadmin mail* holds a second set of the same settings (`mail_settings` row 2,
-`/api/v1/platform/mail/**`). It sends only messages about managing companies, today the company deletion code.
+`/api/v1/platform/mail/**`). It sends messages about managing companies, today the company deletion code, and the mail of companies without their own server.
 
 - It needs the `SUPERADMIN` role with two-factor sign-in, and saving needs a fresh code in `X-Two-Factor-Code`.
-- Its deliveries have the category `PLATFORM`. They never leave through the company's server, and company mail never leaves through this one.
+- Its deliveries have the category `PLATFORM`. They never leave through a company's server.
 - Company administrators see neither its settings nor its deliveries. Changes are audited as `PLATFORM_MAIL_SETTINGS_UPDATED`.
+
+**Shared with companies (DEC-SHARED-MAIL-001).** A company that has not switched on its own server sends through this one.
+
+- The server agent reports which version each company has. The console answers with the settings and password only when the version
+  differs, and the agent passes them to `POST /api/v1/provisioning/mail` of that company, normally within 30 seconds. The company stores
+  the password encrypted with its own key (its `mail_settings` row 2 with `provided_version`). The agent never logs it.
+- A superadmin turns it off per company in the menu on *Environments*; the company then forgets the server.
+- At most 50 notifications in 24 hours per company; the rest wait. Invitations and password resets are not limited.
+- The company's administrator sees "Mail provided by HDInbox", can send a test and can set up an own server, which then takes over.
+- In the owner's installation nothing falls back: without its own system mail it sends no company mail.
 
 ## Delivery
 

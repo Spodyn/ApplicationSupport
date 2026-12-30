@@ -26,11 +26,11 @@ class PlatformAgentController {
         this.platform = platform;
     }
 
-    /** Answers with the AI limits companies should have; the agent passes on those that differ. 204 while no company runs. */
+    /** Answers with the AI limits companies should have and the mail server of those that lack the current one; the agent passes them on. 204 while no company runs. */
     @PostMapping("/heartbeat")
     ResponseEntity<PlatformService.Wanted> heartbeat(@Valid @RequestBody Heartbeat input) {
         var wanted = platform.heartbeat(input.releases(), input.environments().stream().map(seen -> new PlatformService.Observation(
-                seen.slug(), seen.healthy(), seen.activeUsers(), seen.connectedProviders(), seen.aiCostMicroUsd())).toList());
+                seen.slug(), seen.healthy(), seen.activeUsers(), seen.connectedProviders(), seen.aiCostMicroUsd(), seen.providedMail())).toList());
         return wanted.aiLimits().isEmpty() ? ResponseEntity.noContent().build() : ResponseEntity.ok(wanted);
     }
 
@@ -56,7 +56,7 @@ class PlatformAgentController {
     record Heartbeat(@NotNull @Size(max = 50) List<@NotBlank @Size(max = 64) String> releases,
             @NotNull @Size(max = 1000) List<@Valid @NotNull Environment> environments) { }
     record Environment(@NotBlank @Size(max = 31) String slug, boolean healthy, Integer activeUsers, Integer connectedProviders,
-            @PositiveOrZero Long aiCostMicroUsd) { }
+            @PositiveOrZero Long aiCostMicroUsd, @Size(max = 64) String providedMail) { }
     record Progress(@NotNull UUID claimToken, @NotBlank @Pattern(regexp = "[A-Z_]{1,64}") String step) { }
     record Finish(@NotNull UUID claimToken, boolean succeeded, @Pattern(regexp = "[A-Z0-9_]{1,128}") String errorCode,
             @Size(max = 256) String activationToken, Instant activationExpiresAt) { }

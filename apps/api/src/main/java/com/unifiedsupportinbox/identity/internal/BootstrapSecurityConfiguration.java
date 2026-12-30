@@ -105,7 +105,7 @@ class BootstrapSecurityConfiguration {
                         .accessDeniedHandler(accessDeniedHandler))
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/entry").permitAll()
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/auth/invitations/accept",
                                 "/api/v1/auth/credentials/complete",

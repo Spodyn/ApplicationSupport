@@ -25,6 +25,8 @@ export class TwoFactorRequiredError extends Error {
 export interface CurrentUserRepository {
   get(): Promise<AuthenticatedUser>
   login(credentials: LoginCredentials): Promise<AuthenticatedUser>
+  /** Opens a company with the one-time link from the superadmin console. */
+  enter(token: string): Promise<AuthenticatedUser>
   logout(): Promise<void>
   /** Sets a password from an invitation or reset token; the server recognises the token type. */
   completeCredential(action: CredentialAction): Promise<void>

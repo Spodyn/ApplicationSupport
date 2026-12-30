@@ -49,6 +49,15 @@ describe("auth API adapter", () => {
     await expect(apiCurrentUserRepository.get()).resolves.toMatchObject({ role: expected })
   })
 
+  it("opens a company with the one-time link", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => new Response(
+      JSON.stringify({ ...session, role: "SUPERADMIN" }), { status: 200, headers: { "content-type": "application/json" } }))
+    vi.stubGlobal("fetch", fetchMock)
+
+    await expect(apiCurrentUserRepository.enter("test-only-entry-value")).resolves.toMatchObject({ role: "superadmin" })
+    expect(String(fetchMock.mock.calls.at(-1)![0])).toContain("/api/v1/auth/entry")
+  })
+
   it("asks for the code when a new password is set and two-step sign-in is on", async () => {
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => new Response(
       JSON.stringify({ code: "TWO_FACTOR_REQUIRED", title: "Two-factor code required", status: 401, detail: "Enter the code.", correlationId: "test-correlation" }),

@@ -140,6 +140,7 @@ class Environment:
         self.project = f"usi-env-{slug}"
         self.file = self.root / "environment.json"
         self.ai_limit = None
+        self.provided_mail = None
 
     def load(self):
         return json.loads(self.file.read_text(encoding="utf-8")) if self.file.exists() else None
@@ -391,8 +392,18 @@ class Environment:
                 raise Failed("DELETE_FAILED") from error
         LOG.info("%s: data, files and backups deleted", self.project)
 
+    def enter(self, work, step):
+        """DEC-SUPERADMIN-COMPANY-ACCESS-001: a one-time token that opens this company for the superadmin."""
+        step("OPENING")
+        answer = self.request(self.current()["active"], "/api/v1/provisioning/entry",
+                              {"personId": work["payload"]["personId"], "fullName": work["payload"]["name"]}, code="ENTRY_REJECTED")
+        return {"activationToken": answer["token"], "activationExpiresAt": answer["expiresAt"]}
+
     def invite(self, work, step):
         step("INVITING")
+        if work["payload"].get("mail") == "true":
+            # The heartbeat brings the mail server; without it the link still appears in the console.
+            wait_until(lambda: self.request(self.current()["active"], "/api/v1/provisioning/status").get("providedMail") != "off", 45)
         answer = self.request(self.current()["active"], "/api/v1/provisioning/admins",
                               {"email": work["payload"]["email"], "fullName": work["payload"]["name"]}, code="INVITATION_REJECTED")
         return {"activationToken": answer["token"], "activationExpiresAt": answer["expiresAt"]}
@@ -464,6 +475,12 @@ class Environment:
             self.request(self.load()["active"], "/api/v1/provisioning/ai-limit", {"limitCents": cents})
             LOG.info("%s: AI limit is now %s cents a month", self.project, cents)
 
+    def apply_mail(self, server):
+        """DEC-SHARED-MAIL-001: the owner's mail server for a company without its own. Never logged: it holds a password."""
+        if server and self.provided_mail is not None and server["version"] != self.provided_mail:
+            self.request(self.load()["active"], "/api/v1/provisioning/mail", server)
+            LOG.info("%s: provided mail server is now %s", self.project, server["version"])
+
     def observe(self):
         data = self.load()
         if not data or not data["running"]:
@@ -476,6 +493,9 @@ class Environment:
                 if "aiLimitCents" in status:  # versions before 2026.12.30-7 do not count AI
                     seen.update(aiCostMicroUsd=status["aiCostMicroUsd"])
                     self.ai_limit = status["aiLimitCents"]
+                if "providedMail" in status:  # versions before 2026.12.30-12 only have their own mail
+                    seen.update(providedMail=status["providedMail"])
+                    self.provided_mail = status["providedMail"]
         except (Failed, ValueError, KeyError):
             pass
         return seen
@@ -566,6 +586,10 @@ class Agent:
                         environment.apply_ai_limit(((wanted or {}).get("aiLimits") or {}).get(environment.slug))
                     except Failed as failure:  # tried again with the next heartbeat
                         LOG.warning("%s did not take the AI limit: %s", environment.project, failure.code)
+                    try:
+                        environment.apply_mail(((wanted or {}).get("mail") or {}).get(environment.slug))
+                    except Failed as failure:
+                        LOG.warning("%s did not take the mail server: %s", environment.project, failure.code)
             except (OSError, ValueError, KeyError, Failed) as error:
                 LOG.warning("The console did not take the heartbeat: %s", type(error).__name__)
             time.sleep(15)
@@ -608,6 +632,8 @@ class Agent:
             return None
         if kind == "INVITE_ADMIN":
             return environment.invite(work, self.step)
+        if kind == "ENTER":
+            return environment.enter(work, self.step)
         raise Failed("INVALID_WORK")
 
     def serve(self):
