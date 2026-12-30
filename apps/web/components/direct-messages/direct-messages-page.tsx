@@ -113,7 +113,7 @@ function Workspace({ accountId, initialConversation }: { accountId: string; init
               const latest = item.lastMessage
               return (
                 <button key={item.id} type="button" aria-pressed={selected === item.id} onClick={() => select(item.id)} className="usi-ci shrink-0">
-                  <InitialsAvatar name={item.recipient.displayName} seed={item.recipient.id} tone="color" size={36} />
+                  <InitialsAvatar name={item.recipient.displayName} src={item.recipient.pictureUrl} seed={item.recipient.id} tone="color" size={36} />
                   <span className="min-w-0 flex-1">
                     <span className="flex justify-between gap-2">
                       <span className="truncate text-[13.5px] font-semibold">{item.recipient.displayName}</span>
@@ -180,7 +180,9 @@ function RecipientDialog({ accountId, onClose, onStart }: { accountId: string; o
           {rows.map((recipient) => (
             <Button key={recipient.id} variant="ghost" disabled={start.isPending} className="h-auto w-full justify-start gap-3 px-2 py-2"
               onClick={() => start.mutate(recipient.id, { onSuccess: (conversation) => onStart(conversation.id) })}>
-              <InitialsAvatar name={recipient.displayName} seed={recipient.id} tone="color" size={32} /><span className="min-w-0 truncate">{recipient.displayName}</span>
+              <InitialsAvatar name={recipient.displayName} src={recipient.pictureUrl} seed={recipient.id} tone="color" size={32} />
+              <span className="grid min-w-0 text-left"><span className="truncate">{recipient.displayName}</span>
+                {recipient.jobTitle && <span className="truncate text-xs font-normal text-muted-foreground">{recipient.jobTitle}</span>}</span>
             </Button>
           ))}
           {recipients.hasNextPage && (
@@ -243,10 +245,10 @@ function ConversationPane({ accountId, conversation, back }: { accountId: string
     <section aria-label={t("Rozmowa {{value0}}", { value0: recipient.displayName })} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="flex min-h-[68px] min-w-0 shrink-0 items-center gap-3 border-b border-border px-4 sm:px-6">
         <Button aria-label={t("Wróć do listy")} variant="ghost" size="icon-sm" className="lg:hidden" onClick={back}><ArrowLeft /></Button>
-        <InitialsAvatar name={recipient.displayName} seed={recipient.id} tone="color" size={38} />
+        <InitialsAvatar name={recipient.displayName} src={recipient.pictureUrl} seed={recipient.id} tone="color" size={38} />
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-[15.5px] font-semibold">{recipient.displayName}</h2>
-          <p className="truncate text-[12.5px] text-muted-foreground">{recipientActive ? t("Aktywne konto") : t("Ten użytkownik jest obecnie niedostępny.")}</p>
+          <p className="truncate text-[12.5px] text-muted-foreground">{recipientActive ? recipient.jobTitle ?? t("Aktywne konto") : t("Ten użytkownik jest obecnie niedostępny.")}</p>
         </div>
       </header>
       <div ref={scroll} className="usi-scroll min-h-0 min-w-0 flex-1 overflow-y-auto">

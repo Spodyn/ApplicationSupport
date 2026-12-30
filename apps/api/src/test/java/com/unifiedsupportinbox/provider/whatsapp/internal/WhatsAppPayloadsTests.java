@@ -31,7 +31,7 @@ class WhatsAppPayloadsTests {
         assertThat(messages.get(0).profileName()).isEqualTo("Kasia");
         assertThat(messages.get(0).contextMessageId()).isEqualTo("wamid.0");
         assertThat(messages.get(0).sentAt().getEpochSecond()).isEqualTo(1764842400L);
-        assertThat(messages.get(1).body()).isEqualTo("[Document: faktura.pdf — attachments are not imported from WhatsApp]\nw załączniku");
+        assertThat(messages.get(1).body()).isEqualTo("[Document: faktura.pdf, attachments are not imported from WhatsApp]\nw załączniku");
         assertThat(messages.get(2).body()).isEqualTo("Tak");
     }
 

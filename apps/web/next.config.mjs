@@ -7,6 +7,7 @@ parsePublicEnvironment(process.env)
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: "standalone",
+  poweredByHeader: false,
   outputFileTracingRoot: fileURLToPath(new URL("../../", import.meta.url)),
   allowedDevOrigins: developmentPublicOrigin(process.env)
     ? [developmentPublicOrigin(process.env).hostname] : [],

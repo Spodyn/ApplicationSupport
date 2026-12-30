@@ -14,6 +14,14 @@ export class AuthenticationRequiredError extends Error {
   }
 }
 
+/** The password was right; the account also needs a code. */
+export class TwoFactorRequiredError extends Error {
+  constructor() {
+    super("Two-factor code required")
+    this.name = "TwoFactorRequiredError"
+  }
+}
+
 export interface CurrentUserRepository {
   get(): Promise<AuthenticatedUser>
   login(credentials: LoginCredentials): Promise<AuthenticatedUser>

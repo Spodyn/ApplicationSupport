@@ -17,15 +17,16 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { CodeDialog } from "@/components/design-system/code-dialog"
 import { ConfirmDialog } from "@/components/design-system/confirm-dialog"
 import { ErrorState } from "@/components/design-system/data-states"
 import { SettingsPageSkeleton } from "@/components/design-system/page-skeletons"
 import { notify } from "@/components/design-system/notify"
-import { mailPresets, weeklyReportReachesNobody, type MailDelivery, type MailEventType, type MailNotificationRule, type MailPreset, type MailSecurity, type MailSettings } from "@/lib/domain/mail"
+import { mailPresets, weeklyReportReachesNobody, type MailDelivery, type MailEventType, type MailNotificationRule, type MailPreset, type MailSecurity, type MailSettings, type MailSettingsInput, type MailTestResult } from "@/lib/domain/mail"
 import { formatDateTime } from "@/lib/format"
 import { userError } from "@/lib/i18n/errors"
 import { useT } from "@/lib/i18n/provider"
-import { useMailActions, useMailDeliveries, useMailNotificationRules, useMailSettings } from "@/lib/services/queries"
+import { useMailActions, useMailDeliveries, useMailNotificationRules, useMailSettings, usePlatformMailActions, usePlatformMailSettings } from "@/lib/services/queries"
 import { EnabledState, Field, Notice, SaveButton, SettingSwitch, SettingsCard, notificationTypeLabels } from "./settings-primitives"
 
 const securityLabels: Record<MailSecurity, string> = {
@@ -80,20 +81,52 @@ interface SettingsForm extends MailSettings {
 export function MailSettingsPanel() {
   const t = useT()
   const settings = useMailSettings()
+  const actions = useMailActions()
   if (settings.isLoading) return <SettingsPageSkeleton />
   if (settings.isError || !settings.data) return <div className="usi-card"><ErrorState onRetry={() => void settings.refetch()} /></div>
   return (
     <div className="grid gap-6">
-      <SmtpCard key={settings.data.version} data={settings.data} />
+      <SmtpCard key={settings.data.version} data={settings.data} title={t("Poczta systemowa (SMTP)")}
+        description={t("Jeden serwer wysyłkowy dla resetu hasła, zaproszeń i powiadomień o SLA.")}
+        offHint={t("Po wyłączeniu nic nie jest wysyłane, a samodzielny reset hasła jest niedostępny.")}
+        saving={actions.saveSettings.isPending} save={(input) => actions.saveSettings.mutateAsync(input)}
+        testing={actions.sendTest.isPending} test={(recipient) => actions.sendTest.mutateAsync(recipient)} />
       <DeliveriesCard />
       <p className="text-xs text-muted-foreground">{t("Konfigurację poczty widzi i zmienia wyłącznie Administrator.")}</p>
     </div>
   )
 }
 
-function SmtpCard({ data }: { data: MailSettings }) {
+/** DEC-PLATFORM-MAIL-001: mail of the owner's console. Companies set up their own under "Poczta systemowa". */
+export function PlatformMailPanel() {
   const t = useT()
-  const actions = useMailActions()
+  const settings = usePlatformMailSettings()
+  const actions = usePlatformMailActions()
+  if (settings.isLoading) return <SettingsPageSkeleton />
+  if (settings.isError || !settings.data) return <div className="usi-card"><ErrorState onRetry={() => void settings.refetch()} /></div>
+  return (
+    <SmtpCard key={settings.data.version} data={settings.data} confirmWithCode title={t("Poczta Superadmina (SMTP)")}
+      description={t("Wysyła wyłącznie wiadomości z zarządzania firmami, na przykład kod do usunięcia firmy. Powiadomienia i zaproszenia w firmie wysyła jej własna poczta systemowa.")}
+      offHint={t("Po wyłączeniu nie da się usunąć firmy przed upływem 30 dni.")}
+      saving={actions.saveSettings.isPending} save={(input, code) => actions.saveSettings.mutateAsync({ input, code })}
+      testing={actions.sendTest.isPending} test={(recipient) => actions.sendTest.mutateAsync(recipient)} />
+  )
+}
+
+function SmtpCard({ data, title, description, offHint, confirmWithCode = false, saving, save: store, testing, test }: {
+  data: MailSettings
+  title: string
+  description: string
+  offHint: string
+  /** Asks for a fresh authenticator code before saving. */
+  confirmWithCode?: boolean
+  saving: boolean
+  save: (input: MailSettingsInput, code: string) => Promise<unknown>
+  testing: boolean
+  test: (recipient?: string) => Promise<MailTestResult>
+}) {
+  const t = useT()
+  const [confirming, setConfirming] = useState(false)
   const [form, setForm] = useState<SettingsForm>({ ...data, password: "", clearPassword: false })
   const [preset, setPreset] = useState<MailPreset["id"]>(() => mailPresets.find((item) => item.host && item.host === data.host)?.id ?? "custom")
   const [testRecipient, setTestRecipient] = useState("")
@@ -102,7 +135,7 @@ function SmtpCard({ data }: { data: MailSettings }) {
 
   const choosePreset = (item: MailPreset) => {
     setPreset(item.id)
-    if (item.id !== "custom") setForm((current) => ({ ...current, host: item.host, port: item.port, security: item.security }))
+    if (item.id !== "custom") setForm((current) => ({ ...current, host: item.host, port: item.port, security: item.security, username: item.username ?? current.username }))
   }
 
   const updatePassword = (value: string) =>
@@ -113,12 +146,11 @@ function SmtpCard({ data }: { data: MailSettings }) {
       return { ...current, password: "", clearPassword: clearing }
     })
 
-  const save = async () => {
+  const save = async (code = "") => {
     const { enabled, host, port, security, username, password, clearPassword, fromAddress, fromName, replyTo, version } = form
     try {
-      await actions.saveSettings.mutateAsync({
-        enabled, host, port, security, username, password, clearPassword, fromAddress, fromName, replyTo, version,
-      })
+      await store({ enabled, host, port, security, username, password, clearPassword, fromAddress, fromName, replyTo, version }, code)
+      setConfirming(false)
       notify.success(t("Zapisano ustawienia poczty"))
     } catch (error) {
       notify.error(t("Nie udało się zapisać ustawień poczty"), userError(error))
@@ -127,7 +159,7 @@ function SmtpCard({ data }: { data: MailSettings }) {
 
   const sendTest = async () => {
     try {
-      const result = await actions.sendTest.mutateAsync(testRecipient || undefined)
+      const result = await test(testRecipient || undefined)
       if (result.outcome === "sent") notify.success(t("Wiadomość testowa wysłana"), t("Sprawdź skrzynkę odbiorcy."))
       else notify.error(t("Test nie powiódł się"), t(mailErrorLabels[result.errorCode ?? ""] ?? "Nie udało się połączyć z serwerem SMTP."))
     } catch (error) {
@@ -140,7 +172,7 @@ function SmtpCard({ data }: { data: MailSettings }) {
     || form.enabled !== data.enabled || form.password !== "" || form.clearPassword
 
   return (
-    <SettingsCard title={t("Poczta systemowa (SMTP)")} description={t("Jeden serwer wysyłkowy dla resetu hasła, zaproszeń i powiadomień o SLA.")}
+    <SettingsCard title={title} description={description}
       actions={<EnabledState enabled={data.enabled} />}>
       <fieldset className="grid gap-2">
         <legend className="mb-1 text-[13px] font-medium">{t("Dostawca")}</legend>
@@ -200,7 +232,7 @@ function SmtpCard({ data }: { data: MailSettings }) {
             onChange={(event) => setForm({ ...form, fromAddress: event.target.value })} />
         </Field>
         <Field label={t("Nazwa nadawcy")}>
-          <Input value={form.fromName} placeholder="Unified Support Inbox" maxLength={120}
+          <Input value={form.fromName} placeholder="HDInbox" maxLength={120}
             onChange={(event) => setForm({ ...form, fromName: event.target.value })} />
         </Field>
         <Field label={t("Adres do odpowiedzi")} hint={t("Opcjonalnie. Gdzie trafią odpowiedzi na e-maile systemowe.")}>
@@ -215,14 +247,19 @@ function SmtpCard({ data }: { data: MailSettings }) {
         </Notice>
       ) : null}
 
-      <SettingSwitch label={t("Wysyłaj e-maile")} description={t("Po wyłączeniu nic nie jest wysyłane, a samodzielny reset hasła jest niedostępny.")}
+      <SettingSwitch label={t("Wysyłaj e-maile")} description={offHint}
         checked={form.enabled} onChange={(enabled) => setForm({ ...form, enabled })} />
 
       <Notice tone="info" icon={ShieldCheck} title={t("Dostarczalność")}>
         {t("Skonfiguruj SPF, DKIM i DMARC dla domeny nadawcy, inaczej wiadomości mogą trafiać do spamu.")}
       </Notice>
 
-      <SaveButton pending={actions.saveSettings.isPending} disabled={!dirty || plaintextWithLogin} onClick={() => void save()} />
+      <SaveButton pending={saving} disabled={!dirty || plaintextWithLogin} onClick={() => confirmWithCode ? setConfirming(true) : void save()} />
+      {confirming ? (
+        <CodeDialog title={t("Zapisać pocztę Superadmina?")} description={t("Z tej poczty wychodzą kody usuwania firm, dlatego zmianę potwierdza kod z aplikacji.")}
+          codeLabel={t("Twój kod z aplikacji")} confirmLabel={t("Zapisz")} confirmVariant="default" pending={saving}
+          onClose={() => setConfirming(false)} onConfirm={(code) => void save(code)} />
+      ) : null}
 
       <div className="grid gap-2 border-t pt-4">
         <div className="flex flex-wrap items-center gap-2">
@@ -239,9 +276,9 @@ function SmtpCard({ data }: { data: MailSettings }) {
         <div className="flex max-w-xl flex-wrap gap-2">
           <Input className="min-w-56 flex-1" type="email" value={testRecipient} placeholder={t("Domyślnie Twój adres e-mail")}
             aria-label={t("Odbiorca wiadomości testowej")} onChange={(event) => setTestRecipient(event.target.value)} />
-          <Button type="button" variant="outline" disabled={actions.sendTest.isPending || dirty || !data.host || !data.fromAddress}
+          <Button type="button" variant="outline" disabled={testing || dirty || !data.host || !data.fromAddress}
             title={dirty ? t("Najpierw zapisz zmiany") : undefined} onClick={() => void sendTest()}>
-            <Send /> {actions.sendTest.isPending ? t("Wysyłanie…") : t("Wyślij test")}
+            <Send /> {testing ? t("Wysyłanie…") : t("Wyślij test")}
           </Button>
         </div>
         <p className="text-xs text-muted-foreground">{t("Test używa zapisanych ustawień, także gdy wysyłka jest jeszcze wyłączona.")}</p>
@@ -298,7 +335,7 @@ export function MailNotificationRules() {
     item.type === "admins" ? t("Administratorzy") : item.type === "case_owner" ? t("Właściciel sprawy") : item.value)
 
   return (
-    <SettingsCard title={t("Powiadomienia e-mail")} description={t("Kto dostaje e-mail przy przekroczeniu SLA i innych alertach. E-mail zawiera tylko numer sprawy, klienta i link — nigdy treść rozmowy.")}
+    <SettingsCard title={t("Powiadomienia e-mail")} description={t("Kto dostaje e-mail przy przekroczeniu SLA i innych alertach. E-mail zawiera tylko numer sprawy, klienta i link, nigdy treść rozmowy.")}
       actions={<Button size="sm" onClick={() => open(blankRule)}><Plus /> {t("Dodaj regułę")}</Button>}>
       {rules.isError ? <ErrorState onRetry={() => void rules.refetch()} /> : (
         <div className="overflow-x-auto rounded-[var(--usi-r)] border border-border">
@@ -408,7 +445,7 @@ function DeliveriesCard() {
                   <TableCell><Badge variant={delivery.status === "sent" ? "secondary" : delivery.status === "failed" ? "destructive" : "outline"}>{t(deliveryStatusLabels[delivery.status])}</Badge></TableCell>
                   <TableCell className="tabular-nums">{delivery.attempts}</TableCell>
                   <TableCell className="text-xs text-muted-foreground">{formatDateTime(delivery.createdAt)}</TableCell>
-                  <TableCell className="text-xs">{delivery.lastErrorCode ? t(mailErrorLabels[delivery.lastErrorCode] ?? "Nie udało się połączyć z serwerem SMTP.") : "—"}</TableCell>
+                  <TableCell className="text-xs">{delivery.lastErrorCode ? t(mailErrorLabels[delivery.lastErrorCode] ?? "Nie udało się połączyć z serwerem SMTP.") : "-"}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

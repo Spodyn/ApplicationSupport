@@ -2,7 +2,8 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AdministrationSettingsPage } from "@/components/settings/administration-settings-page"
 import { LanguageProvider } from "@/lib/i18n/provider"
-import type { AdministrationSettings } from "@/lib/domain/administration"
+import { allAdministrationPermissions } from "@/lib/domain/administration"
+import type { AdministrationSettings, WorkScheduleSettings } from "@/lib/domain/administration"
 
 const fixture = vi.hoisted(() => ({ data: null as AdministrationSettings | null, save: vi.fn() }))
 vi.mock("@/lib/services/queries", () => ({
@@ -35,21 +36,65 @@ function settings(): AdministrationSettings {
         customerId: "real-customer-id", customer: "Customer display name", ignored: false, groupingStrategy: "TEAMS_ROOT_REPLIES", active: true},
       {id: "unmapped", platform: "slack", externalChannelId: "unmapped", channelName: "unmapped-channel",
         customer: "", ignored: false, groupingStrategy: "SLACK_ROOT_THREAD", active: true},
-    ], notifications: [], rolePermissions: [],
+    ], notifications: [], rolePermissions: [], twoFactorPolicy: "OFF",
   }
 }
 
 function open(language: "en" | "pl" = "en") {
   document.documentElement.lang = language
-  return render(<LanguageProvider initialLanguage={language}><AdministrationSettingsPage /></LanguageProvider>)
+  return render(<LanguageProvider initialLanguage={language}><AdministrationSettingsPage permissions={allAdministrationPermissions} /></LanguageProvider>)
 }
+
+describe("Settings follow the permissions of the account", () => {
+  beforeEach(() => { fixture.data = settings(); fixture.save.mockReset().mockResolvedValue(undefined) })
+  const page = (permissions: string[]) => render(<LanguageProvider initialLanguage="en"><AdministrationSettingsPage permissions={permissions} /></LanguageProvider>)
+
+  it("hides every section the account may not use", () => {
+    fixture.data = { ...settings(), schedule: undefined, outOfOffice: undefined, integrations: [], channels: [] }
+    page(["manage_sla"])
+    expect(screen.getByRole("tab", { name: "SLA" })).toBeInTheDocument()
+    for (const name of ["General", "AI and translation", "Customers", "System mail", "Working hours", "Out of office", "Notifications", "Rules", "Integrations", "Channels", "Permissions", "Two-factor sign-in"]) {
+      expect(screen.queryByRole("tab", { name }), name).toBeNull()
+    }
+    expect(document.querySelector("[data-setup-step=integrations]")).toBeNull()
+    fireEvent.click(screen.getByRole("tab", { name: "SLA" }))
+    expect(screen.getByText("SLA policy")).toBeInTheDocument()
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("keeps the second step of administrators switched on when the server requires it", () => {
+    fixture.data = { ...settings(), twoFactorPolicy: "ADMINS", administratorTwoFactorRequired: true }
+    page([...allAdministrationPermissions])
+    fireEvent.click(screen.getByRole("tab", { name: "Two-factor sign-in" }))
+    const administrators = screen.getByRole("switch", { name: "Required for administrators" })
+    expect(administrators).toBeChecked()
+    expect(administrators).toHaveAttribute("aria-disabled", "true")
+  })
+
+  it("requires two-factor sign-in from administrators or from everyone", async () => {
+    const view = page([...allAdministrationPermissions])
+    const show = () => fireEvent.click(screen.getByRole("tab", { name: "Two-factor sign-in" }))
+    show()
+    fireEvent.click(screen.getByRole("switch", { name: "Required for administrators" }))
+    await waitFor(() => expect(fixture.save).toHaveBeenLastCalledWith({ key: "twoFactorPolicy", value: "ADMINS" }))
+    fireEvent.click(screen.getByRole("switch", { name: "Required for everyone" }))
+    await waitFor(() => expect(fixture.save).toHaveBeenLastCalledWith({ key: "twoFactorPolicy", value: "EVERYONE" }))
+    view.unmount()
+    fixture.data = { ...settings(), twoFactorPolicy: "EVERYONE" }
+    page([...allAdministrationPermissions])
+    show()
+    expect(screen.getByRole("switch", { name: "Required for administrators" })).toBeChecked()
+    fireEvent.click(screen.getByRole("switch", { name: "Required for everyone" }))
+    await waitFor(() => expect(fixture.save).toHaveBeenLastCalledWith({ key: "twoFactorPolicy", value: "ADMINS" }))
+  })
+})
 
 describe("Settings shows authoritative names and valid configuration choices", () => {
   beforeEach(() => { fixture.data = settings(); fixture.save.mockReset().mockResolvedValue(undefined) })
 
   it.each(["en", "pl"] as const)("offers Closed, Custom and All day and can configure all seven days in %s", async language => {
-    fixture.data!.schedule.days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((key, index) => ({
-      key: key as AdministrationSettings["schedule"]["days"][number]["key"],
+    fixture.data!.schedule!.days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((key, index) => ({
+      key: key as WorkScheduleSettings["days"][number]["key"],
       label: ["Poniedziałek", "Wtorek", "Środa", "Czwartek", "Piątek", "Sobota", "Niedziela"][index],
       enabled: index < 5, start: "09:00", end: "17:00", breakEnabled: false, breakStart: "12:00", breakEnd: "13:00",
     }))
@@ -122,7 +167,7 @@ describe("Settings shows authoritative names and valid configuration choices", (
     fireEvent.change(within(dialog).getByRole("textbox", {name: "Destination channel"}), {target: {value: "sandbox-channel"}})
     expect(within(dialog).getByRole("button", {name: "Save"})).toBeEnabled()
     fixture.data = {...fixture.data!, integrations: []}
-    view.rerender(<LanguageProvider initialLanguage="en"><AdministrationSettingsPage /></LanguageProvider>)
+    view.rerender(<LanguageProvider initialLanguage="en"><AdministrationSettingsPage permissions={allAdministrationPermissions} /></LanguageProvider>)
     expect(within(dialog).getByRole("textbox", {name: "Name"})).toHaveValue("Unsent configuration")
     expect(within(dialog).getByRole("button", {name: "Save"})).toBeDisabled()
     expect(fixture.save).not.toHaveBeenCalled()

@@ -206,7 +206,7 @@ class DiscordServerService {
 
     private static String snowflake(String value, String label) {
         String id = value == null ? null : DiscordGatewayProtocol.snowflake(value.strip());
-        if (id == null) throw ApiProblemException.validationFailed(label + " must be a Discord ID (17–20 digits).");
+        if (id == null) throw ApiProblemException.validationFailed(label + " must be a Discord ID (17-20 digits).");
         return id;
     }
 
@@ -245,7 +245,6 @@ class DiscordServerService {
 
     static void requireAdministrator(Authentication actor) {
         if (actor == null || !actor.isAuthenticated()
-                || actor.getAuthorities().stream().noneMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()))
                 || actor.getAuthorities().stream().noneMatch(authority -> "manage_integrations".equals(authority.getAuthority()))) {
             throw ApiProblemException.accessDenied();
         }

@@ -19,7 +19,7 @@ export function AwayStatusCard() {
   const current = away.data ?? undefined
   const input = value ?? toLocalInput((current ? new Date(current) : defaultAwayUntil()).toISOString())
   const submit = (until?: string) => save.mutate(until, {
-    onSuccess: (saved) => notify.success(saved ? t("Zapisano nieobecność do {{date}}.", { date: formatDateTime(saved) }) : t("Witaj z powrotem — reguły znów przydzielają Ci sprawy.")),
+    onSuccess: (saved) => notify.success(saved ? t("Zapisano nieobecność do {{date}}.", { date: formatDateTime(saved) }) : t("Witaj z powrotem, reguły znów przydzielają Ci sprawy.")),
     onError: (error) => notify.error(t("Nie udało się zapisać nieobecności."), userError(error)),
   })
   return (

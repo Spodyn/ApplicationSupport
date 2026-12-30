@@ -19,7 +19,7 @@ class WhatsAppNumberRepository {
     }
 
     record WhatsAppNumber(UUID integrationId, String phoneNumberId, String displayPhoneNumber, UUID defaultCustomerId,
-            String displayName, String status, String secretRef, Instant connectedAt) {}
+            String displayName, String status, String secretRef, Instant connectedAt, String businessAccountId, boolean webhookRegistered) {}
 
     Optional<WhatsAppNumber> find(UUID integrationId) {
         return select("WHERE w.integration_id = :id").param("id", integrationId).query(this::map).optional();
@@ -53,9 +53,20 @@ class WhatsAppNumberRepository {
                 """).param("id", integrationId).param("display", displayPhoneNumber).param("customer", defaultCustomerId).update();
     }
 
+    void businessAccount(UUID integrationId, String businessAccountId) {
+        jdbc.sql("UPDATE whatsapp_numbers SET business_account_id = :account WHERE integration_id = :id")
+                .param("account", businessAccountId).param("id", integrationId).update();
+    }
+
+    void webhookRegistered(UUID integrationId, boolean registered) {
+        jdbc.sql("UPDATE whatsapp_numbers SET webhook_registered = :registered WHERE integration_id = :id")
+                .param("registered", registered).param("id", integrationId).update();
+    }
+
     private JdbcClient.StatementSpec select(String where) {
         return jdbc.sql("""
                 SELECT w.integration_id, w.phone_number_id, w.display_phone_number, w.default_customer_id, w.created_at,
+                       w.business_account_id, w.webhook_registered,
                        i.display_name, i.status, i.secret_ref
                 FROM whatsapp_numbers w JOIN integrations i ON i.id = w.integration_id
                 """ + where);
@@ -65,6 +76,7 @@ class WhatsAppNumberRepository {
         return new WhatsAppNumber(rs.getObject("integration_id", UUID.class), rs.getString("phone_number_id"),
                 rs.getString("display_phone_number"), rs.getObject("default_customer_id", UUID.class),
                 rs.getString("display_name"), rs.getString("status"), rs.getString("secret_ref"),
-                rs.getObject("created_at", OffsetDateTime.class).toInstant());
+                rs.getObject("created_at", OffsetDateTime.class).toInstant(),
+                rs.getString("business_account_id"), rs.getBoolean("webhook_registered"));
     }
 }

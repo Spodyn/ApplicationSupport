@@ -52,7 +52,7 @@ def main():
             "USI_BIND_ADDRESS": "127.0.0.1", "USI_HTTP_PORT": str(port()), "USI_HTTPS_PORT": str(https_port),
             "STAGING_ADMIN_EMAIL": "admin@example.test", "STAGING_BOOTSTRAP_ENABLED": "true",
             "USI_API_IMAGE": "usi-staging-test-api:local", "USI_WEB_IMAGE": "usi-staging-test-web:local",
-            "USI_MINIO_IMAGE": "usi/minio:RELEASE.2025-09-07T16-13-09Z", "USI_MC_IMAGE": "usi/minio-mc:RELEASE.2025-08-13T08-35-41Z",
+            "USI_MINIO_IMAGE": "usi/minio:RELEASE.2025-10-15T17-29-55Z-usi1", "USI_MC_IMAGE": "usi/minio-mc:RELEASE.2025-08-13T08-35-41Z-usi1",
         }
         config = directory / "test.env"
 
@@ -71,7 +71,8 @@ def main():
             ca = directory / "caddy-ca.crt"
             run("docker", "cp", f"{caddy}:/data/caddy/pki/authorities/local/root.crt", str(ca), env=env)
             smoke = [sys.executable, str(ROOT / "infra/staging/smoke.py"), "--origin", f"https://localhost:{https_port}",
-                     "--email", "admin@example.test", "--password-file", str(state / "core/bootstrap-admin-password"), "--ca-file", str(ca)]
+                     "--email", "admin@example.test", "--password-file", str(state / "core/bootstrap-admin-password"), "--ca-file", str(ca),
+                     "--two-factor-file", str(directory / "smoke-two-factor")]
             if os.name == "posix" and os.geteuid() != 0:
                 smoke = ["sudo", *smoke]
             run(*smoke, env=env)

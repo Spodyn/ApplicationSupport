@@ -1,0 +1,10 @@
+[Unit]
+Description=HDInbox check, reported to the outside watcher
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /srv/hdinbox/app/monitor.py --host-file /srv/hdinbox/state/runtime.env --platform /srv/hdinbox/platform --memory %S/hdinbox-monitor/seen.json --watcher-file /srv/hdinbox/state/watcher-url
+StateDirectory=hdinbox-monitor
+TimeoutStartSec=55
+UMask=0077

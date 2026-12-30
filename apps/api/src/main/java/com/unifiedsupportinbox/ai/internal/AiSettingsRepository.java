@@ -27,19 +27,21 @@ class AiSettingsRepository {
 
     Settings load() {
         return jdbc.queryForObject("""
-                SELECT ai_enabled, translation_enabled, translation_monthly_limit, topics::text, version, updated_at
+                SELECT ai_enabled, translation_enabled, translation_monthly_limit, topics::text, version, updated_at, tag_on_close
                 FROM ai_settings WHERE id = 1
                 """, (rs, row) -> new Settings(rs.getBoolean(1), rs.getBoolean(2), rs.getInt(3),
-                json.readValue(rs.getString(4), STRINGS), rs.getLong(5), rs.getObject(6, OffsetDateTime.class).toInstant()));
+                json.readValue(rs.getString(4), STRINGS), rs.getLong(5), rs.getObject(6, OffsetDateTime.class).toInstant(),
+                rs.getBoolean(7)));
     }
 
     Optional<Settings> update(Settings next, long expectedVersion, UUID actor) {
         int updated = jdbc.update("""
                 UPDATE ai_settings SET ai_enabled = ?, translation_enabled = ?, translation_monthly_limit = ?, topics = ?::jsonb,
+                    tag_on_close = ?,
                     version = version + 1, updated_by = ?, updated_at = now()
                 WHERE id = 1 AND version = ?
                 """, next.aiEnabled(), next.translationEnabled(), next.translationMonthlyLimit(),
-                json.writeValueAsString(next.topics()), actor, expectedVersion);
+                json.writeValueAsString(next.topics()), next.tagOnClose(), actor, expectedVersion);
         return updated == 1 ? Optional.of(load()) : Optional.empty();
     }
 
@@ -74,6 +76,6 @@ class AiSettingsRepository {
     }
 
     record Settings(boolean aiEnabled, boolean translationEnabled, int translationMonthlyLimit, List<String> topics,
-            long version, Instant updatedAt) {
+            long version, Instant updatedAt, boolean tagOnClose) {
     }
 }

@@ -4,6 +4,7 @@ import com.unifiedsupportinbox.InboundEventStore;
 import com.unifiedsupportinbox.channel.ChannelDiscovery;
 import com.unifiedsupportinbox.channel.ChannelGroupingStrategy;
 import com.unifiedsupportinbox.channel.DiscoveredChannel;
+import com.unifiedsupportinbox.integration.IntegrationHealthReporter;
 import com.unifiedsupportinbox.provider.discord.internal.DiscordGatewayProtocol.GuildMessage;
 import com.unifiedsupportinbox.provider.discord.internal.DiscordServerRepository.DiscordServer;
 import java.util.List;
@@ -28,14 +29,16 @@ class DiscordInboundIntake {
     private final InboundEventStore events;
     private final ChannelDiscovery channels;
     private final ObjectMapper json;
+    private final IntegrationHealthReporter health;
     private final TransactionTemplate tx;
 
     DiscordInboundIntake(DiscordServerRepository servers, InboundEventStore events, ChannelDiscovery channels,
-            ObjectMapper json, PlatformTransactionManager transactions) {
+            ObjectMapper json, IntegrationHealthReporter health, PlatformTransactionManager transactions) {
         this.servers = servers;
         this.events = events;
         this.channels = channels;
         this.json = json;
+        this.health = health;
         this.tx = new TransactionTemplate(transactions);
     }
 
@@ -87,5 +90,6 @@ class DiscordInboundIntake {
                 .put("sentAt", message.sentAt().toString());
         events.persistAuthenticated(PROVIDER, server.integrationId(), message.messageId(), payload.toString(),
                 UUID.randomUUID().toString());
+        health.providerEventReceived(server.integrationId(), java.time.Instant.now());
     }
 }

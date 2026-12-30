@@ -1,0 +1,32 @@
+# Optional addition to compose.yaml, for a server whose IPv4 address Google places in the wrong country ("User location
+# is not supported" from Gemini although the server stands in a supported one). Gemini is then reached over the
+# server's own IPv6 address; everything else keeps using IPv4.
+#   docker compose --env-file runtime.env -f compose.yaml -f compose.gemini.yaml ...
+services:
+  api:
+    environment:
+      USI_AI_GEMINIBASEURL: https://generativelanguage.googleapis.com:8443
+    extra_hosts: ["generativelanguage.googleapis.com:host-gateway"]
+
+  gemini-relay:
+    image: ${USI_WEB_IMAGE:?Set an immutable Web image digest}
+    restart: unless-stopped
+    entrypoint: [node, /relay/gemini-relay.mjs]
+    volumes: ["./gemini-relay.mjs:/relay/gemini-relay.mjs:ro"]
+    # The address of Docker's own bridge: containers reach it as host-gateway, the network does not.
+    ports: ["${USI_RELAY_BIND:-172.17.0.1}:8443:8443"]
+    networks: [ipv6]
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    pids_limit: 64
+    mem_limit: 128m
+    healthcheck:
+      test: [CMD, node, -e, "require('net').connect(8443,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+networks:
+  ipv6:
+    enable_ipv6: true

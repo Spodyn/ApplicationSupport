@@ -10,6 +10,10 @@ export interface WhatsAppNumber {
   defaultCustomerId: string
   accessTokenConfigured: boolean
   appSecretConfigured: boolean
+  /** Enables the automatic webhook set-up in Meta. */
+  businessAccountId?: string
+  /** True when the server registered the webhook in Meta itself. */
+  webhookRegistered: boolean
   webhookUrl: string
   verifyToken?: string
   connectedAt: string
@@ -22,6 +26,37 @@ export interface WhatsAppNumberInput {
   /** Empty keeps the stored value when editing. */
   accessToken: string
   appSecret: string
+  businessAccountId: string
+  /** Six digits, only to register an own number; never stored. */
+  registrationPin: string
+}
+
+export function isRegistrationPin(value: string): boolean {
+  return /^[0-9]{6}$/.test(value.trim())
+}
+
+/** DEC-PROVIDER-TELEGRAM-001: a connected Telegram bot. The token never returns. */
+export interface TelegramBot {
+  integrationId: string
+  displayName: string
+  status: "configuring" | "enabled" | "disabled"
+  username: string
+  /** False while Telegram's privacy mode hides ordinary group messages from the bot. */
+  readsAllGroupMessages: boolean
+  defaultCustomerId: string
+  botTokenConfigured: boolean
+  connectedAt: string
+}
+
+export interface TelegramBotInput {
+  displayName: string
+  defaultCustomerId: string
+  /** Empty keeps the stored token when editing. */
+  botToken: string
+}
+
+export function isTelegramBotToken(value: string): boolean {
+  return /^[0-9]{5,20}:[A-Za-z0-9_-]{20,100}$/.test(value.trim())
 }
 
 /** DEC-DISCORD-CHANNEL-001: a connected Discord server with the organization's bot. */
@@ -48,6 +83,27 @@ export interface DiscordServerInput {
   botToken: string
 }
 
+/** DEC-TEAMS-PERSONAL-001: a personal Teams account; the session never reaches the browser. */
+export interface TeamsPersonalAccount {
+  integrationId: string
+  displayName: string
+  status: "configuring" | "enabled" | "disabled"
+  defaultCustomerId: string
+  /** False when the server has no bridge program installed. */
+  available: boolean
+  state: string
+  accountName?: string
+  loginCode?: string
+  loginUrl?: string
+  lastErrorCode?: string
+}
+
+export interface TeamsPersonalInput {
+  displayName: string
+  defaultCustomerId: string
+  unofficialAcknowledged?: boolean
+}
+
 /** VIEW_CHANNEL, SEND_MESSAGES, READ_MESSAGE_HISTORY and SEND_MESSAGES_IN_THREADS — nothing else. */
 export const discordBotPermissions = "274877975552"
 
@@ -70,10 +126,21 @@ export function acceptsAttachments(channel: Channel): boolean {
   return channel !== "whatsapp" && channel !== "discord"
 }
 
+/** Channels that show bold text, quotes, code and links the way they were written (DEC-RICH-TEXT-001). */
+export function acceptsFormatting(channel: Channel): boolean {
+  return channel !== "email" && channel !== "discord"
+}
+
+/** Channels where "@name" in a reply notifies the person. */
+export function acceptsMentions(channel: Channel): boolean {
+  return acceptsFormatting(channel) && channel !== "whatsapp"
+}
+
 /** The provider's maximum reply length, enforced again by the server. */
 export function replyLengthLimit(channel: Channel): number | undefined {
   if (channel === "whatsapp") return 4096
   if (channel === "discord") return 2000
+  if (channel === "teams_personal") return 20000
   return undefined
 }
 

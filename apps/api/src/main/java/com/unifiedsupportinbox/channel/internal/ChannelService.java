@@ -61,6 +61,7 @@ class ChannelService {
         ChannelRecord channel = channels.findById(channelId)
                 .orElseThrow(() -> ApiProblemException.notFound("Channel was not found."));
 
+        ChannelRecord before = channel;
         if (configurationRequested) {
             if (!channels.activeCustomerExists(customerId)) {
                 throw ApiProblemException.validationFailed("Customer must exist and be active.");
@@ -75,17 +76,14 @@ class ChannelService {
         metadata.put("customerId", channel.customerId());
         metadata.put("ignored", channel.ignored());
         metadata.put("groupingStrategy", channel.groupingStrategy().name());
-        auditEvents.append(AuditActors.type(actor), AuditActors.userId(actor), "CHANNEL_CONFIGURATION_UPDATED",
-                "CHANNEL", channel.id(), null, metadata);
+        auditEvents.appendChange(AuditActors.type(actor), AuditActors.userId(actor), "CHANNEL_CONFIGURATION_UPDATED",
+                "CHANNEL", channel.id(), settings(before), settings(channel), metadata);
         return channel.toView();
     }
 
     @Transactional
     int setTelegramMonitoring(Authentication actor, UUID integrationId, List<UUID> channelIds, boolean monitored) {
         requireManageIntegrations(actor);
-        if (actor.getAuthorities().stream().noneMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()))) {
-            throw ApiProblemException.accessDenied();
-        }
         if (new HashSet<>(channelIds).size() != channelIds.size()) {
             throw ApiProblemException.validationFailed("Channel selection contains duplicates.");
         }
@@ -107,6 +105,15 @@ class ChannelService {
         return changed;
     }
 
+    /** What a person can change on a channel, with the customer's name instead of its identifier. */
+    private static Map<String, Object> settings(ChannelRecord channel) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("customer", channel.customerName());
+        values.put("ignored", channel.ignored());
+        values.put("groupingStrategy", channel.groupingStrategy() == null ? null : channel.groupingStrategy().name());
+        return values;
+    }
+
     private static void validateGrouping(
             IntegrationProvider provider,
             ChannelGroupingStrategy groupingStrategy) {
@@ -118,6 +125,7 @@ class ChannelService {
             case EMAIL -> groupingStrategy == ChannelGroupingStrategy.EMAIL_THREAD;
             case WHATSAPP -> groupingStrategy == ChannelGroupingStrategy.WHATSAPP_CONTACT;
             case DISCORD -> groupingStrategy == ChannelGroupingStrategy.DISCORD_ROOT_THREAD;
+            case TEAMS_PERSONAL -> groupingStrategy == ChannelGroupingStrategy.TEAMS_PERSONAL_CHAT;
         };
         if (!supported) {
             throw ApiProblemException.validationFailed(
@@ -132,18 +140,13 @@ class ChannelService {
             throw ApiProblemException.validationFailed("Channel customer must be active.");
         }
         try {
+            ChannelRecord before = channels.findById(channelId).orElseThrow(() -> new IllegalArgumentException("Channel was not found."));
             ChannelRecord updated = channels.configure(channelId, customerId, ignored);
             Map<String, Object> metadata = new LinkedHashMap<>();
             metadata.put("customerId", customerId);
             metadata.put("ignored", updated.ignored());
-            auditEvents.append(
-                    AuditActors.type(actor),
-                    AuditActors.userId(actor),
-                    "CHANNEL_CONFIGURATION_UPDATED",
-                    "CHANNEL",
-                    updated.id(),
-                    null,
-                    metadata);
+            auditEvents.appendChange(AuditActors.type(actor), AuditActors.userId(actor), "CHANNEL_CONFIGURATION_UPDATED",
+                    "CHANNEL", updated.id(), settings(before), settings(updated), metadata);
             return updated.toView();
         } catch (IllegalArgumentException exception) {
             throw ApiProblemException.notFound("Channel was not found.");

@@ -118,7 +118,7 @@ class SecureAttachmentService {
         return security.scan(attachmentId);
     }
 
-    Download openForRead(UUID caseId, UUID attachmentId, UUID userId, boolean preview) {
+    Download openForRead(UUID caseId, UUID attachmentId, UUID userId, Use use) {
         if (!metadata.belongsToCase(attachmentId, caseId)) {
             throw ApiProblemException.notFound("Attachment was not found for this Case.");
         }
@@ -126,8 +126,11 @@ class SecureAttachmentService {
                 .orElseThrow(() -> ApiProblemException.notFound("Attachment was not found for this Case."));
         if (stored.messageId() == null) requireCurrentOwner(caseId, userId);
         AttachmentMetadata clean = security.requireClean(attachmentId);
-        if (preview && !AttachmentFilePolicy.supportsInlineImage(clean.detectedContentType())) {
+        if (use == Use.IMAGE && !AttachmentFilePolicy.supportsInlineImage(clean.detectedContentType())) {
             throw ApiProblemException.notFound("Image preview is unavailable.");
+        }
+        if (use == Use.PDF && !"application/pdf".equals(clean.detectedContentType())) {
+            throw ApiProblemException.notFound("PDF preview is unavailable.");
         }
         try {
             return new Download(clean, objects.open(clean.storageKey()));
@@ -187,6 +190,9 @@ class SecureAttachmentService {
             throw new IllegalStateException("SHA-256 is unavailable.", impossible);
         }
     }
+
+    /** What the browser does with the bytes; only verified raster images and PDF documents are ever shown inline. */
+    enum Use { DOWNLOAD, IMAGE, PDF }
 
     record Download(AttachmentMetadata metadata, InputStream content) {
     }

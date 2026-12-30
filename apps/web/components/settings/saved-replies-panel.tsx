@@ -1,5 +1,8 @@
 "use client"
 
+import { RichMessage } from "@/components/cases/rich-message"
+import { RichToolbar, useRichTool } from "@/components/cases/rich-toolbar"
+import { acceptsFormatting } from "@/lib/domain/messaging-channels"
 import { useRef, useState } from "react"
 import { Archive, ArchiveRestore, Copy, Pencil, Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -31,14 +34,14 @@ const previewContext = {
   agent: "Marek",
   kanał: "Slack",
   numer_sprawy: "USI-1042",
-  godziny_pracy: "pon.–pt. 08:00–16:00",
+  godziny_pracy: "pon.-pt. 08:00-16:00",
 }
 
 /** DEC-SAVED-REPLIES-001: personal templates for everyone, team templates edited by administrators. */
 export function SavedRepliesPanel() {
   const t = useT()
   const user = useCurrentUser()
-  const admin = user.data?.role === "admin"
+  const admin = user.data?.role === "admin" || user.data?.role === "superadmin"
   const [showArchived, setShowArchived] = useState(false)
   const [scope, setScope] = useState<ScopeFilter>("all")
   const [query, setQuery] = useState("")
@@ -95,7 +98,7 @@ export function SavedRepliesPanel() {
                       <p className="mt-0.5 line-clamp-2 whitespace-pre-line text-[12.5px] text-muted-foreground">{reply.body}</p>
                       <p className="mt-1 text-[11.5px] text-muted-foreground" data-saved-reply-usage>
                         {reply.usageCount === 0 ? t("Jeszcze nie użyty")
-                          : t("Użyty {{count}} razy · ostatnio {{date}}", { count: reply.usageCount, date: reply.lastUsedAt ? formatDateTime(reply.lastUsedAt) : "—" })}
+                          : t("Użyty {{count}} razy · ostatnio {{date}}", { count: reply.usageCount, date: reply.lastUsedAt ? formatDateTime(reply.lastUsedAt) : "-" })}
                       </p>
                     </div>
                     <div className="flex shrink-0 gap-1">
@@ -147,13 +150,14 @@ function SavedReplyDialog({ draft, admin, categories, onClose }: { draft: Draft;
   const submit = () => save.mutate({ id: form.id, input: form }, {
     onSuccess: () => { notify.success(creating ? t("Dodano szablon.") : t("Zapisano szablon.")); onClose() },
   })
-  const preview = formatForPlatform(fillVariables(form.body, { ...previewContext, kanał: channelLabels[previewPlatform] }).text, previewPlatform).text
+  const preview = formatForPlatform(fillVariables(form.body, { ...previewContext, kanał: channelLabels[previewPlatform] }).text, previewPlatform)
+  const richTool = useRichTool(() => body.current, (value) => setForm((current) => ({ ...current, body: value })))
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !save.isPending) onClose() }}>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{creating ? t("Nowy szablon") : t("Edytuj szablon")}</DialogTitle>
-          <DialogDescription>{t("Formatowanie: **pogrubienie**, lista od „- ” i link [tekst](https://…). Każdy kanał dostaje je w swoim formacie.")}</DialogDescription>
+          <DialogDescription>{t("Zaznacz tekst i użyj przycisków formatowania. Każdy kanał dostaje je w swoim formacie, a tam, gdzie go nie ma, sam tekst.")}</DialogDescription>
         </DialogHeader>
         <form className="grid min-w-0 gap-3" onSubmit={(event) => { event.preventDefault(); if (valid) submit() }}>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -184,7 +188,8 @@ function SavedReplyDialog({ draft, admin, categories, onClose }: { draft: Draft;
             </fieldset>
           )}
           <Field label={t("Treść")}>
-            <textarea ref={body} required maxLength={10000} value={form.body} onChange={(event) => setForm({ ...form, body: event.target.value })} className="usi-textarea h-36" />
+            <RichToolbar onTool={richTool.apply} disabled={save.isPending} />
+            <textarea ref={body} onKeyDown={(event) => { richTool.onKey(event) }} required maxLength={10000} value={form.body} onChange={(event) => setForm({ ...form, body: event.target.value })} className="usi-textarea h-36" />
           </Field>
           <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
             <span className="text-muted-foreground">{t("Wstaw zmienną:")}</span>
@@ -200,7 +205,7 @@ function SavedReplyDialog({ draft, admin, categories, onClose }: { draft: Draft;
                 {(Object.keys(channelLabels) as Channel[]).map((channel) => <option key={channel} value={channel}>{channelLabels[channel]}</option>)}
               </select>
             </div>
-            <div data-saved-reply-dialog-preview className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-[var(--usi-r)] border border-border bg-[var(--usi-inp)] p-2.5 text-[13px] text-ink2">{preview || "—"}</div>
+            <div data-saved-reply-dialog-preview className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-[var(--usi-r)] border border-border bg-[var(--usi-inp)] p-2.5 text-[13px] text-ink2">{preview ? acceptsFormatting(previewPlatform) ? <div className="usi-body !mt-0"><RichMessage content={preview} /></div> : preview : "-"}</div>
           </div>
           {save.isError && <p role="alert" className="text-[13px] text-destructive">{userError(save.error)}</p>}
           <DialogFooter>

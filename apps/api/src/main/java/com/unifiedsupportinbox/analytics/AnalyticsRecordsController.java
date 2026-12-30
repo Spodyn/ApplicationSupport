@@ -1,6 +1,11 @@
 package com.unifiedsupportinbox.analytics;
 
+import org.springframework.web.bind.annotation.RequestParam;
+import java.time.ZoneId;
+import java.time.LocalDate;
 import com.unifiedsupportinbox.ApiProblemException;
+import com.unifiedsupportinbox.sla.BusinessHoursScheduleView;
+import com.unifiedsupportinbox.sla.BusinessTimeCalculator;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -12,6 +17,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.ObjectMapper;
 
 /** Persisted case facts used by the interactive dashboard; no message body or secret is exposed. */
 @RestController
@@ -19,17 +25,18 @@ import org.springframework.web.bind.annotation.RestController;
 class AnalyticsRecordsController {
 
     static final String RECORDS_SQL = """
-                SELECT c.id, c.reference, c.created_at, c.claimed_at,
+                SELECT c.id, c.reference, c.created_at, claim.occurred_at AS claimed_at,
                        COALESCE(c.resolved_at, c.ignored_at) AS completed_at,
                        (c.created_at AT TIME ZONE business.timezone_id)::date::text AS created_date,
-                       (c.claimed_at AT TIME ZONE business.timezone_id)::date::text AS claimed_date,
+                       (claim.occurred_at AT TIME ZONE business.timezone_id)::date::text AS claimed_date,
                        (COALESCE(c.resolved_at, c.ignored_at) AT TIME ZONE business.timezone_id)::date::text AS resolved_date,
                        EXTRACT(isodow FROM c.created_at AT TIME ZONE business.timezone_id)::integer - 1 AS created_day_index,
                        EXTRACT(hour FROM c.created_at AT TIME ZONE business.timezone_id)::integer AS created_hour,
                        c.owner_user_id, u.display_name AS user_name,
                        COALESCE(c.customer_id, '00000000-0000-0000-0000-000000000000'::uuid) AS customer_id, COALESCE(customer.name, 'Nie przypisano') AS customer_name, c.provider,
-                       channel.name AS channel_name, c.status, c.workflow_status, c.resolution_category,
+                       c.channel_id, channel.name AS channel_name, c.status, c.workflow_status, c.resolution_category,
                        sla.first_response_completed_at, sla.first_response_due_at, sla.first_response_started_at, sla.first_response_stopped_at,
+                       sla.response_schedule::text AS response_schedule,
                        CASE
                            WHEN sla.first_response_due_at IS NULL THEN 'unmeasured'
                            WHEN sla.first_response_completed_at <= sla.first_response_due_at THEN 'met'
@@ -58,6 +65,11 @@ class AnalyticsRecordsController {
                             THEN responder.user_id END AS first_responder_id,
                        CASE WHEN business.global_access OR responder.user_id = business.viewer_id
                             THEN responder.display_name END AS first_responder_name,
+                       CASE WHEN business.global_access OR claim.user_id = business.viewer_id
+                            THEN claim.user_id END AS claimed_by_id,
+                       CASE WHEN business.global_access OR claim.user_id = business.viewer_id
+                            THEN claim.display_name END AS claimed_by_name,
+                       ai_tag.tag AS case_tag,
                        resolution.wall_seconds, resolution.working_seconds,
                        COALESCE(c.status = 'RESOLVED' AND (
                            SELECT a.action = 'CASE_FORCE_RESOLVE' FROM audit_events a
@@ -92,14 +104,29 @@ class AnalyticsRecordsController {
                     ORDER BY m.id
                     LIMIT 1
                 ) responder ON TRUE
+                -- cases.claimed_at also moves when an administrator assigns the Case, which is not a Claim.
+                LEFT JOIN LATERAL (
+                    SELECT a.occurred_at, a.actor_user_id AS user_id, claimer.display_name
+                    FROM audit_events a LEFT JOIN users claimer ON claimer.id = a.actor_user_id
+                    WHERE a.case_id = c.id AND a.action = 'CASE_CLAIM'
+                    ORDER BY a.occurred_at, a.id
+                    LIMIT 1
+                ) claim ON TRUE
                 LEFT JOIN case_resolution_times resolution ON resolution.case_id = c.id AND resolution.ended_at = c.resolved_at
+                -- DEC-AI-CASE-TAGS-001: only the tag of the closure the Case has now.
+                LEFT JOIN case_ai_tags ai_tag ON ai_tag.case_id = c.id AND ai_tag.status = 'DONE' AND ai_tag.resolved_at = c.resolved_at
                 CROSS JOIN (SELECT ?::text AS timezone_id, ?::timestamptz AS observed_at,
                                    ?::boolean AS global_access, ?::uuid AS viewer_id) business
-                WHERE business.global_access OR c.owner_user_id = business.viewer_id
+                WHERE (business.global_access OR c.owner_user_id = business.viewer_id)
+                  -- Everything a report from this moment on can count: still open then, or created or finished later.
+                  AND (?::timestamptz IS NULL OR COALESCE(c.resolved_at, c.ignored_at) IS NULL
+                       OR COALESCE(c.resolved_at, c.ignored_at) >= ?::timestamptz)
                 ORDER BY c.created_at, c.id
                 """;
 
     private final JdbcTemplate jdbc;
+    private final ObjectMapper json = new ObjectMapper();
+    private final BusinessTimeCalculator businessTime = new BusinessTimeCalculator();
     private final StatisticsOverviewRepository statistics;
 
     AnalyticsRecordsController(JdbcTemplate jdbc, StatisticsOverviewRepository statistics) {
@@ -108,7 +135,7 @@ class AnalyticsRecordsController {
     }
 
     @GetMapping("/records")
-    DashboardFacts records(Authentication authentication) {
+    DashboardFacts records(Authentication authentication, @RequestParam(required = false) LocalDate from) {
         if (authentication == null || !authentication.isAuthenticated()) throw ApiProblemException.authenticationRequired();
         UUID currentUser;
         try {
@@ -120,7 +147,8 @@ class AnalyticsRecordsController {
                 .anyMatch(value -> "view_global_statistics".equals(value.getAuthority()));
         String timezone = statistics.activeTimezone();
         Instant observedAt = jdbc.queryForObject("SELECT statement_timestamp()", OffsetDateTime.class).toInstant();
-        List<Fact> facts = jdbc.query(RECORDS_SQL, this::mapFact, timezone, observedAt.atOffset(java.time.ZoneOffset.UTC), global, currentUser);
+        OffsetDateTime since = from == null ? null : from.atStartOfDay(ZoneId.of(timezone)).toOffsetDateTime();
+        List<Fact> facts = jdbc.query(RECORDS_SQL, this::mapFact, timezone, observedAt.atOffset(java.time.ZoneOffset.UTC), global, currentUser, since, since);
         List<UserOption> users = global
                 ? jdbc.query("SELECT id, display_name FROM users WHERE active = TRUE ORDER BY display_name",
                         (rs, row) -> new UserOption(rs.getObject("id", UUID.class), rs.getString("display_name")))
@@ -145,14 +173,26 @@ class AnalyticsRecordsController {
                 rs.getObject("owner_user_id", UUID.class), rs.getString("user_name"),
                 rs.getObject("customer_id", UUID.class), rs.getString("customer_name"),
                 rs.getString("provider").toLowerCase(), rs.getString("channel_name"), status.toLowerCase(),
-                statusLabel(status), rs.getString("workflow_status"), "medium", List.of(), resolution, slaState,
+                statusLabel(status), rs.getString("workflow_status"), "medium",
+                rs.getString("case_tag") == null ? List.of() : List.of(rs.getString("case_tag")), resolution, slaState,
                 instant(rs, "first_response_due_at"), rs.getBoolean("force_resolved"),
                 rs.getObject("wall_seconds", Long.class), rs.getObject("working_seconds", Long.class),
                 instant(rs, "first_response_started_at"), instant(rs, "first_response_stopped_at"),
                 rs.getBoolean("historical_support_breach"), rs.getBoolean("historical_next_response_breach"),
                 rs.getString("operational_kind"), rs.getString("operational_state"),
                 rs.getObject("first_responder_id", UUID.class), rs.getString("first_responder_name"),
-                rs.getString("first_response_outcome"));
+                rs.getString("first_response_outcome"),
+                workingSeconds(rs.getString("response_schedule"), instant(rs, "first_response_started_at"),
+                        instant(rs, "first_response_completed_at")),
+                rs.getObject("channel_id", UUID.class), rs.getObject("claimed_by_id", UUID.class), rs.getString("claimed_by_name"),
+                workingSeconds(rs.getString("response_schedule"), instant(rs, "created_at"), instant(rs, "claimed_at")));
+    }
+
+    /** Opening-hours time between two moments, or null when the Case has no recorded calendar or the second did not come. */
+    private Long workingSeconds(String schedule, Instant started, Instant completed) {
+        if (schedule == null || started == null || completed == null) return null;
+        if (!completed.isAfter(started)) return 0L;
+        return businessTime.measure(json.readValue(schedule, BusinessHoursScheduleView.class), started, completed).toSeconds();
     }
 
     private static String resolution(String status, String category) {
@@ -189,5 +229,7 @@ class AnalyticsRecordsController {
                 boolean excludedFromUserPerformance, Long resolutionWallSeconds, Long resolutionWorkingSeconds,
                 Instant firstResponseStartedAt, Instant firstResponseStoppedAt, boolean historicalSupportBreach,
                 boolean historicalNextResponseBreach, String operationalDeadlineKind, String operationalDeadlineState,
-                UUID firstResponderId, String firstResponderName, String firstResponseOutcome) { }
+                UUID firstResponderId, String firstResponderName, String firstResponseOutcome,
+                Long firstResponseWorkingSeconds, UUID channelId, UUID claimedById, String claimedByName,
+                Long claimWorkingSeconds) { }
 }

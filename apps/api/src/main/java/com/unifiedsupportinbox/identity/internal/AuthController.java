@@ -1,5 +1,6 @@
 package com.unifiedsupportinbox.identity.internal;
 
+import com.unifiedsupportinbox.ApiProblemCode;
 import com.unifiedsupportinbox.ApiProblemException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -23,19 +24,27 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/auth")
 class AuthController {
 
+    private final ProfileService profiles;
     private final SessionAuthenticationService authentication;
     private final SecurityContextRepository securityContexts;
-    private final PermissionService permissions;
+    private final PlatformOperators permissions;
     private final AuthenticationAbuseGuard abuse;
+    private final TwoFactorService twoFactor;
+    private final SignInLog signIns;
 
     AuthController(
             SessionAuthenticationService authentication,
             SecurityContextRepository securityContexts,
-            PermissionService permissions, AuthenticationAbuseGuard abuse) {
+            PlatformOperators permissions, AuthenticationAbuseGuard abuse, TwoFactorService twoFactor,
+            SignInLog signIns,
+            ProfileService profiles) {
+        this.profiles = profiles;
         this.authentication = authentication;
         this.securityContexts = securityContexts;
         this.permissions = permissions;
         this.abuse = abuse;
+        this.twoFactor = twoFactor;
+        this.signIns = signIns;
     }
 
     @PostMapping("/login")
@@ -48,8 +57,19 @@ class AuthController {
             response.setHeader("Retry-After", Long.toString(retryAfter));
             throw ApiProblemException.rateLimited("Too many authentication attempts. Try again later.");
         }
-        UsiSessionPrincipal principal = authentication.authenticate(input.email(), input.password());
-        List<String> effectivePermissions = permissions.effectivePermissions(principal.userId());
+        UsiSessionPrincipal principal;
+        try {
+            principal = authentication.authenticate(input.email(), input.password(), input.code());
+        } catch (ApiProblemException refused) {
+            boolean password = refused.code() != ApiProblemCode.TWO_FACTOR_REQUIRED;
+            // Without a code this is only the first of the two steps.
+            if (password || input.code() != null && !input.code().isBlank()) {
+                signIns.refused(input.email(), password ? "PASSWORD" : "CODE", request.getRemoteAddr());
+            }
+            throw refused;
+        }
+        boolean setupRequired = twoFactor.setupMissing(principal.userId(), principal.role());
+        List<String> effectivePermissions = setupRequired ? List.of() : permissions.sessionPermissions(principal.userId());
 
         HttpSession existingSession = request.getSession(false);
         if (existingSession == null) {
@@ -57,6 +77,7 @@ class AuthController {
         } else {
             request.changeSessionId();
         }
+        TwoFactorSetupLock.set(request.getSession(), setupRequired);
 
         UsernamePasswordAuthenticationToken authenticated =
                 new UsernamePasswordAuthenticationToken(
@@ -68,21 +89,27 @@ class AuthController {
         SecurityContextHolder.setContext(context);
         securityContexts.saveContext(context, request, response);
 
-        return ResponseEntity.ok(CurrentSessionResponse.from(principal, effectivePermissions));
+        signIns.signedIn(principal, request.getRemoteAddr());
+        return ResponseEntity.ok(CurrentSessionResponse.from(principal, effectivePermissions, setupRequired,
+                profiles.pictureUrl(principal.userId())));
     }
 
     @GetMapping("/me")
-    CurrentSessionResponse current(Authentication currentAuthentication) {
+    CurrentSessionResponse current(Authentication currentAuthentication, HttpServletRequest request) {
         if (currentAuthentication == null
                 || !currentAuthentication.isAuthenticated()
                 || !(currentAuthentication.getPrincipal() instanceof UsiSessionPrincipal principal)) {
             throw ApiProblemException.authenticationRequired();
         }
+        boolean locked = TwoFactorSetupLock.held(request);
         return CurrentSessionResponse.from(
                 principal,
-                permissions.effectivePermissions(principal.userId()));
+                locked ? List.of() : permissions.sessionPermissions(principal.userId()),
+                locked,
+                profiles.pictureUrl(principal.userId()));
     }
 
-    record LoginRequest(@NotNull String email, @NotNull String password) {
+    record LoginRequest(@NotNull String email, @NotNull String password,
+            @jakarta.validation.constraints.Size(max = 64) String code) {
     }
 }

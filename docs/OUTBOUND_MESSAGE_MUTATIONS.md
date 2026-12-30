@@ -35,6 +35,8 @@ A later Teams edit sends the same quote entity again. The Teams wire shape follo
 | Telegram account mode, one confirmed support text message | TDLib edit against the original chat and message, subject to current provider capabilities | TDLib revoke against the same target, subject to current provider capabilities |
 | Telegram account mode, one confirmed support document | Add or edit the caption using the original chat and message | TDLib revoke against the same target, subject to current provider capabilities |
 | Telegram account message split into multiple provider parts | Unavailable | Unavailable |
+| Personal Teams text reply | Chat service edit of the same message | Chat service deletion |
+| Personal Teams reply with images | Unavailable: an edit would drop the images | Chat service deletion |
 
 Edits and permanent deletions made in a Telegram client to a message USI delivered with a confirmed single target are reconciled into the saved message while the conversation is monitored. Messages written directly in a Telegram client are not imported, and parts of a split message are not reconciled.
 

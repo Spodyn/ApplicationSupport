@@ -1,16 +1,21 @@
 package com.unifiedsupportinbox.provider.teams.internal;
 
 import com.unifiedsupportinbox.messaging.InboundMessageCommandHandler.Mutation;
+import com.unifiedsupportinbox.messaging.MessageBodyFormat;
+import com.unifiedsupportinbox.messaging.RichText;
+import com.unifiedsupportinbox.provider.internal.HtmlRichText;
 import java.time.Instant;
 import tools.jackson.databind.JsonNode;
 
 /** Canonical grouping identity is independent of Bot Connector's per-thread conversation ID. */
 record TeamsActivity(String id, String channelId, String conversationId, String thread,
         String author, String authorName, String body, Mutation mutation, Instant occurredAt,
-        String serviceUrl, String botId, String contextType) {
+        String serviceUrl, String botId, String contextType, MessageBodyFormat bodyFormat) {
     /** Teams mention markup, e.g. {@code <at id="0">Ada Lovelace</at>}, in every text format. */
     private static final java.util.regex.Pattern MENTION =
             java.util.regex.Pattern.compile("(?is)<at(?:\\s[^>]*)?>(.*?)</at>");
+    private static final tools.jackson.databind.ObjectMapper JSON = new tools.jackson.databind.ObjectMapper();
+    private static final int MAX_HTML = 200_000;
     static TeamsActivity parse(JsonNode a, String clientId) {
         return parse(a,clientId,false);
     }
@@ -48,15 +53,63 @@ record TeamsActivity(String id, String channelId, String conversationId, String 
             channel = conversation; thread = null; context = "groupChat";
         } else return null;
         Mutation mutation = switch (type) { case "messageUpdate" -> Mutation.EDIT; case "messageDelete" -> Mutation.DELETE; default -> Mutation.CREATE; };
-        String body = mutation == Mutation.DELETE ? null : a.path("text").asText("");
-        // USI stores plain text; Teams' HTML attachments are never rendered as trusted markup.
-        if (body != null) body = MENTION.matcher(body).replaceAll(match -> java.util.regex.Matcher.quoteReplacement("@" + match.group(1).strip()));
-        if (body != null && "xml".equals(a.path("textFormat").asText()))
-            body = org.springframework.web.util.HtmlUtils.htmlUnescape(body.replaceAll("(?i)<br\\s*/?>", "\n").replaceAll("<[^>]*>", ""));
+        RichText.Body body = mutation == Mutation.DELETE ? null : content(a).body();
         return new TeamsActivity(text(a, "id"), channel, conversation, thread, author,
-                a.path("from").path("name").asText(null), body, mutation,
+                a.path("from").path("name").asText(null), body == null ? null : body.text(), mutation,
                 timestamp(text(a, "timestamp")), text(a, "serviceUrl"),
-                text(a.path("recipient"), "id"), context);
+                text(a.path("recipient"), "id"), context, body == null ? MessageBodyFormat.PLAIN_TEXT : body.format());
+    }
+
+    /** Teams adds the formatted message as an HTML attachment; it is translated, never kept as markup. */
+    private static RichText content(JsonNode a) {
+        String text = a.path("text").asText("");
+        String html = "xml".equals(a.path("textFormat").asText()) ? text : "";
+        for (JsonNode attachment : a.path("attachments")) {
+            if (html.isEmpty() && "text/html".equals(attachment.path("contentType").asText())) html = attachment.path("content").asText("");
+        }
+        if (!html.isEmpty() && html.length() <= MAX_HTML) {
+            RichText formatted = HtmlRichText.parse(html, id -> quoted(a, id), id -> mentioned(a, id));
+            if (!formatted.text().isBlank() || text.isBlank() || html.equals(text)) return formatted;
+        }
+        var out = new RichText.Builder();
+        var mention = MENTION.matcher(text);
+        int at = 0;
+        for (int index = 0; mention.find(); index++) {
+            out.text.append(text, at, mention.start());
+            String id = mentioned(a, Integer.toString(index));
+            out.append("@" + mention.group(1).strip(), RichText.Style.MENTION, id == null ? "" : id);
+            at = mention.end();
+        }
+        out.text.append(text.substring(at));
+        return out.build();
+    }
+
+    private static String mentioned(JsonNode a, String index) {
+        if (!index.matches("[0-9]{1,4}")) return null;
+        int wanted = Integer.parseInt(index);
+        for (JsonNode entity : a.path("entities")) {
+            if ("mention".equals(entity.path("type").asText()) && wanted-- == 0) {
+                JsonNode who = entity.path("mentioned");
+                return who.path("aadObjectId").asText(who.path("id").asText(null));
+            }
+        }
+        return null;
+    }
+
+    /** Message history names the answered message in an attachment. */
+    private static HtmlRichText.Quoted quoted(JsonNode a, String id) {
+        for (JsonNode attachment : a.path("attachments")) {
+            if (!"messageReference".equals(attachment.path("contentType").asText()) || !id.equals(attachment.path("id").asText())) continue;
+            try {
+                JsonNode reference = JSON.readTree(attachment.path("content").asText("{}"));
+                JsonNode sender = reference.path("messageSender");
+                return new HtmlRichText.Quoted(sender.path("user").path("displayName").asText(sender.path("application").path("displayName").asText("")),
+                        RichText.plain(reference.path("messagePreview").asText("")));
+            } catch (tools.jackson.core.JacksonException malformed) {
+                return null;
+            }
+        }
+        return null;
     }
     private static Instant timestamp(String value) {
         try { return Instant.parse(value); }

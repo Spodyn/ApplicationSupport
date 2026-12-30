@@ -3,6 +3,7 @@ package com.unifiedsupportinbox.provider.slack.internal;
 import com.unifiedsupportinbox.integration.IntegrationProvider;
 import com.unifiedsupportinbox.messaging.InboundMessageCommandHandler.Command;
 import com.unifiedsupportinbox.messaging.InboundMessageCommandHandler.Mutation;
+import com.unifiedsupportinbox.messaging.RichText;
 import com.unifiedsupportinbox.provider.slack.internal.SlackInboundEventHandler.SlackInboundEvent;
 import java.time.DateTimeException;
 import java.time.Instant;
@@ -25,8 +26,9 @@ class SlackNormalizer {
         this.users = users;
     }
 
-    private String readable(SlackInboundEvent inbound, String body) {
-        return SlackText.readable(body, id -> users == null ? java.util.Optional.empty() : users.cachedName(inbound.integrationId(), id));
+    RichText.Body readable(SlackInboundEvent inbound, JsonNode message, String body) {
+        return SlackText.readable(message, body, id -> users == null ? java.util.Optional.empty()
+                : users.cachedName(inbound.integrationId(), id)).body();
     }
 
     private String authorName(SlackInboundEvent inbound, JsonNode message, String author) {
@@ -78,7 +80,7 @@ class SlackNormalizer {
         String body = (text == null || text.isNull()) && !SlackFileReference.from(message).isEmpty()
                 ? "" : requiredTextAllowEmpty(message, "text", "Slack message text is required.");
 
-        return accepted(inbound, channelId, channel, messageTs, threadKey, author, readable(inbound, body),
+        return accepted(inbound, channelId, channel, messageTs, threadKey, author, readable(inbound, message, body),
                 Mutation.CREATE, parseSlackTimestamp(messageTs), authorName(inbound, message, author));
     }
 
@@ -97,6 +99,11 @@ class SlackNormalizer {
         }
         String messageTs = requiredText(message, "ts", "Slack edited message ts is required.");
         String body = requiredTextAllowEmpty(message, "text", "Slack edited message text is required.");
+        // Reply count changes and link previews also arrive as message_changed; they are not edits.
+        JsonNode previousText = event.path("previous_message").path("text");
+        if (previousText.isTextual() && body.equals(previousText.stringValue())) {
+            return new Filtered(FilterReason.UNSUPPORTED_EVENT);
+        }
         String threadKey = threadKey(message, messageTs);
 
         JsonNode edited = message.get("edited");
@@ -104,7 +111,7 @@ class SlackNormalizer {
         if (occurredAt == null) occurredAt = optionalText(event, "event_ts");
         if (occurredAt == null) occurredAt = messageTs;
 
-        return accepted(inbound, channelId, channel, messageTs, threadKey, author, readable(inbound, body),
+        return accepted(inbound, channelId, channel, messageTs, threadKey, author, readable(inbound, message, body),
                 Mutation.EDIT, parseSlackTimestamp(occurredAt), null);
     }
 
@@ -153,7 +160,7 @@ class SlackNormalizer {
             String messageId,
             String threadKey,
             String author,
-            String body,
+            RichText.Body body,
             Mutation mutation,
             Instant occurredAt,
             String authorName) {
@@ -167,10 +174,10 @@ class SlackNormalizer {
                 messageId,
                 threadKey,
                 author,
-                body,
+                body == null ? null : body.text(),
                 mutation,
                 occurredAt,
-                inbound.correlationId(), authorName));
+                inbound.correlationId(), authorName, body == null ? null : body.format()));
     }
 
     private static String profileName(JsonNode message) {

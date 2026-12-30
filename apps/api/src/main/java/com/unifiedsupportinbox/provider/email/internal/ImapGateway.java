@@ -1,5 +1,6 @@
 package com.unifiedsupportinbox.provider.email.internal;
 
+import com.unifiedsupportinbox.OutboundAddressPolicy;
 import com.unifiedsupportinbox.provider.email.internal.EmailMailboxRepository.Mailbox;
 import com.unifiedsupportinbox.provider.email.internal.EmailMailboxRepository.Security;
 import com.unifiedsupportinbox.provider.email.internal.EmailParser.ParsedEmail;
@@ -42,8 +43,10 @@ class ImapGateway {
 
     static final int BATCH = 25;
     private final EmailTransportSecurity transportSecurity;
+    private final OutboundAddressPolicy addresses;
 
-    ImapGateway(EmailTransportSecurity transportSecurity) {
+    ImapGateway(EmailTransportSecurity transportSecurity, OutboundAddressPolicy addresses) {
+        this.addresses = addresses;
         this.transportSecurity = transportSecurity;
     }
 
@@ -213,6 +216,11 @@ class ImapGateway {
         transportSecurity.customize(protocol, properties);
         Session session = Session.getInstance(properties);
         Store store = session.getStore(protocol);
+        try {
+            addresses.requireAllowed(mailbox.imapHost());
+        } catch (UnknownHostException refused) {
+            throw new MessagingException("The mail server address is not allowed.", refused);
+        }
         store.connect(mailbox.imapHost(), mailbox.imapPort(), mailbox.username(), new String(password));
         try {
             Folder folder = store.getFolder(mailbox.folder());

@@ -146,7 +146,7 @@ function MailboxForm({ mailbox, customers, close }: { mailbox?: EmailMailbox; cu
             </Notice>
           )}
           <Notice tone="info" icon={Info} title={t("Jak powstają sprawy")}>
-            {t("Nowy e-mail tworzy nową sprawę, a odpowiedź w tym samym wątku trafia do istniejącej. Każdy nadawca jest osobnym kanałem — nowi nadawcy trafiają do klienta domyślnego, a w zakładce Kanały możesz przypisać ich do właściwego klienta.")}
+            {t("Nowy e-mail tworzy nową sprawę, a odpowiedź w tym samym wątku trafia do istniejącej. Każdy nadawca jest osobnym kanałem. Nowi nadawcy trafiają do klienta domyślnego, a w zakładce Kanały możesz przypisać ich do właściwego klienta.")}
           </Notice>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label={t("Adres skrzynki")}>
@@ -167,7 +167,7 @@ function MailboxForm({ mailbox, customers, close }: { mailbox?: EmailMailbox; cu
           </Field>
           {microsoft && (
             <Notice tone="warn" icon={TriangleAlert} title={t("Microsoft 365 i Outlook.com")}>
-              {t("Ta skrzynka działa u Microsoftu, który wymaga logowania OAuth. Ta metoda zostanie dodana później — na razie użyj innej skrzynki albo przekierowania poczty.")}
+              {t("Ta skrzynka działa u Microsoftu, który wymaga logowania OAuth. Ta metoda zostanie dodana później. Na razie użyj innej skrzynki albo przekierowania poczty.")}
             </Notice>
           )}
           {chosenPreset?.signInGuide && (

@@ -1,6 +1,7 @@
 package com.unifiedsupportinbox.messaging.internal;
 
 import com.unifiedsupportinbox.ApiProblemException;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -21,7 +22,7 @@ final class ProviderReplyRules {
     private ProviderReplyRules() {
     }
 
-    static void require(JdbcTemplate jdbc, UUID caseId, String body, boolean hasAttachments) {
+    static void require(JdbcTemplate jdbc, UUID caseId, String body, List<UUID> attachmentIds) {
         Rule rule = jdbc.query("""
                 SELECT i.provider,
                        CASE WHEN i.provider = 'WHATSAPP' THEN COALESCE((""" + WHATSAPP_WINDOW_SQL.formatted("c.channel_id") + """
@@ -33,16 +34,18 @@ final class ProviderReplyRules {
         if (rule == null) return;
         boolean whatsapp = "WHATSAPP".equals(rule.provider());
         boolean discord = "DISCORD".equals(rule.provider());
-        if ((whatsapp || discord) && hasAttachments) {
-            throw ApiProblemException.validationFailed("Attachments cannot be sent to " + (whatsapp ? "WhatsApp" : "Discord") + ".");
+        boolean teamsPersonal = "TEAMS_PERSONAL".equals(rule.provider());
+        String name = whatsapp ? "WhatsApp" : discord ? "Discord" : "personal Teams";
+        if ((whatsapp || discord) && !attachmentIds.isEmpty()) {
+            throw ApiProblemException.validationFailed("Attachments cannot be sent to " + name + ".");
         }
         if (whatsapp && !rule.windowOpen()) {
             throw ApiProblemException.conflict(
                     "The WhatsApp reply window is closed. You can reply when the customer writes again.");
         }
-        int limit = whatsapp ? 4096 : discord ? 2000 : Integer.MAX_VALUE;
+        int limit = whatsapp ? 4096 : discord ? 2000 : teamsPersonal ? 20000 : Integer.MAX_VALUE;
         if (body != null && body.length() > limit) {
-            throw ApiProblemException.validationFailed("The reply is too long for " + (whatsapp ? "WhatsApp" : "Discord")
+            throw ApiProblemException.validationFailed("The reply is too long for " + name
                     + " (at most " + limit + " characters).");
         }
     }

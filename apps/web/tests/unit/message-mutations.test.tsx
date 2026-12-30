@@ -60,6 +60,13 @@ describe("provider-neutral message mutations", () => {
     await waitFor(() => expect(reply).toHaveBeenCalledOnce())
   })
 
+  it("moves focus into the editor so typing never triggers a Case shortcut", async () => {
+    render(<LanguageProvider initialLanguage="en"><MessageMutationControls message={message} caseId="case" /></LanguageProvider>)
+    fireEvent.click(screen.getByRole("button", {name: "Message actions"}))
+    fireEvent.click(await screen.findByRole("menuitem", {name: "Edit message"}))
+    await waitFor(() => expect(screen.getByRole("textbox", {name: "New message text"})).toHaveFocus())
+  })
+
   it.each(["en", "pl"] as const)("keeps the editor open after acceptance until provider confirmation in %s", async (language) => {
     actions.mutate.mutateAsync.mockResolvedValue({operationId: "operation", state: "queued"})
     const labels = language === "en" ? ["Message actions", "Edit message", "New message text", "Save changes"] : ["Akcje wiadomości", "Edytuj wiadomość", "Nowa treść wiadomości", "Zapisz zmiany"]

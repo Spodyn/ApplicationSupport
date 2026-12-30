@@ -24,8 +24,8 @@ class SlaPolicyService {
                 input.inProgressWarningMinutes(), input.inProgressBreachMinutes(), input.pauseWaiting(),
                 input.nextResponseMinutes(), input.customerWaitingMinutes())
                 .orElseThrow(() -> ApiProblemException.conflict("SLA policy changed since it was loaded."));
-        audit.append(AuditActors.type(actor), AuditActors.userId(actor), "SLA_POLICY_UPDATED", "SLA_POLICY",
-                updated.id(), null, Map.of("version", updated.version(), "pauseWaiting", updated.pauseWaiting()));
+        audit.appendChange(AuditActors.type(actor), AuditActors.userId(actor), "SLA_POLICY_UPDATED", "SLA_POLICY",
+                updated.id(), current, updated, Map.of("version", updated.version(), "pauseWaiting", updated.pauseWaiting()));
         return updated;
     }
 

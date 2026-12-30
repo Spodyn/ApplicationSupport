@@ -19,8 +19,8 @@ class TeamsFilesAdminControllerTests {
     UsernamePasswordAuthenticationToken actor(String... authorities) {
         return new UsernamePasswordAuthenticationToken(user.toString(),null,Arrays.stream(authorities).map(SimpleGrantedAuthority::new).toList());
     }
-    @Test void requiresBothAdminRoleAndIntegrationCapability() {
-        for(var actor:List.of(actor("ROLE_ADMIN"),actor("manage_integrations"),actor("ROLE_USER")))
+    @Test void requiresTheIntegrationPermission() {
+        for(var actor:List.of(actor("ROLE_ADMIN"),actor("ROLE_USER")))
             assertThatThrownBy(()->controller.retry(integration,actor)).isInstanceOf(ApiProblemException.class);
         assertThatThrownBy(()->controller.retry(integration,null)).isInstanceOf(ApiProblemException.class);
         verifyNoInteractions(jobs,jdbc,audit);

@@ -42,7 +42,7 @@ public final class CaseTransitionPolicy {
             Objects.requireNonNull(role, "role");
             permissions = Set.copyOf(permissions);
         }
-        boolean admin(String permission) { return role == UserRole.ADMIN && permissions.contains(permission); }
+        boolean admin(String permission) { return role != UserRole.USER && permissions.contains(permission); }
     }
 
     /** Optional command inputs. Vote values are server-calculated, not request values. */

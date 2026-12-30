@@ -24,7 +24,7 @@ export function CaseDetails({ item, record, activity, items, contactName, curren
   const t = useT()
   const owner = record ? record.owner?.fullName : item.unassigned ? undefined : item.owner
   const ownerId = record ? record.owner?.id : item.ownerId
-  const breached = Boolean(record && (record.sla.previouslyBreached || (item.terminal && record.sla.state === "breached")))
+  const breached = Boolean(record && ((record.sla.previouslyBreached && item.slaTone !== "breached") || (item.terminal && record.sla.state === "breached")))
   const SlaIcon = item.slaTone === "breached" || item.slaTone === "warning" ? TriangleAlert : Clock3
   return (
     <div className="flex flex-col gap-3.5 px-4 pb-4 pt-3.5 text-[13px]">
@@ -48,10 +48,10 @@ export function CaseDetails({ item, record, activity, items, contactName, curren
           <dd><time dateTime={record.createdAt} title={timeLabel(record.createdAt)}>{longDateTimeLabel(record.createdAt)}</time></dd>
         </div>}
         {insight && <div className="usi-row" data-case-detail-insight>
-          <dt>{t("Temat (AI)")}</dt>
+          <dt>{t("Tag (AI)")}</dt>
           <dd className="flex flex-wrap items-center justify-end gap-1.5">
             {insight.urgent && <span className="usi-chip usi-c-br h-[18px] text-[10.5px]">{t("Pilne")}</span>}
-            <span>{insight.topic ?? "—"}</span>
+            <span>{insight.topic ?? "-"}</span>
           </dd>
         </div>}
         <div className="usi-row">
@@ -141,5 +141,5 @@ export function ActivityDescription({ event }: { event: InboxActivity }) {
   if (event.action === "CASE_SNOOZE" && event.snoozedUntil) {
     return <SnoozeTime until={event.snoozedUntil} from={event.snoozedAt} />
   }
-  return <>{t(event.label)} · {event.author ?? t("System")}{event.historicalSlaBreach && <> · {t("po terminie SLA")}</>}{event.snoozedUntil && <> · <SnoozeTime until={event.snoozedUntil} from={event.snoozedAt} /></>}</>
+  return <>{t(event.label)} · {t(event.author ?? "System")}{event.historicalSlaBreach && <> · {t("po terminie SLA")}</>}{event.snoozedUntil && <> · <SnoozeTime until={event.snoozedUntil} from={event.snoozedAt} /></>}</>
 }

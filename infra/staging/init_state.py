@@ -15,14 +15,14 @@ def initialize(root: Path, email: str) -> None:
         raise ValueError("A valid staging administrator email is required")
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(root, 0o700)
-    for directory in ("core", "integrations", "minio-tls", "trust", "trust/CAs", "ca", "recovery"):
+    for directory in ("core", "integrations", "minio-tls", "trust", "trust/CAs", "ca", "recovery", "addons"):
         path = root / directory
         if path.is_symlink():
             raise ValueError("Secret directories must not be symlinks")
         path.mkdir(exist_ok=True, mode=0o750)
         if os.name == "posix":
             os.chown(path, 0, 10001)
-        os.chmod(path, 0o700 if directory == "recovery" else 0o750 if directory in ("core", "integrations", "minio-tls", "ca") else 0o755)
+        os.chmod(path, 0o700 if directory == "recovery" else 0o750 if directory in ("core", "integrations", "minio-tls", "ca", "addons") else 0o755)
 
     values = {
         "spring.datasource.username": "usi_staging",

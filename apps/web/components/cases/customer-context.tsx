@@ -102,7 +102,8 @@ function CustomerHistorySection({ customerId, currentCaseId }: { customerId: str
                     <time dateTime={item.createdAt} className="truncate text-[11.5px] text-muted-foreground">{longDateTimeLabel(item.createdAt)}</time>
                     <InboxStatusBadge status={item.status} compact className="ml-auto shrink-0" />
                   </span>
-                  <span className="truncate text-[12.5px] text-ink2">{firstLine(item.lastMessagePreview) || t("Bez treści")}</span>
+                  <span className="truncate text-[12.5px] text-ink2">{item.lastMessageDeleted ? t("Wiadomość została usunięta.")
+                    : firstLine(item.lastMessagePreview) || (item.lastMessageFile ? t("Plik: {{value0}}", { value0: item.lastMessageFile }) : t("Bez treści"))}</span>
                 </Link>
               </li>
             ))}

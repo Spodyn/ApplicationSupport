@@ -38,7 +38,7 @@ class TranslationService {
         String target = settings.interfaceLanguage();
         Map<UUID, Item> items = new java.util.LinkedHashMap<>();
         jdbc.query("""
-                SELECT id, body FROM messages
+                SELECT id, words FROM messages
                 WHERE case_id = ? AND deleted_at IS NULL AND inbound AND kind = 'CUSTOMER'
                 ORDER BY created_at DESC, id DESC LIMIT 200
                 """, rs -> {
@@ -67,7 +67,7 @@ class TranslationService {
     Item translateMessage(UUID messageId, UUID actor) {
         AiSettingsRepository.Settings current = requireEnabled();
         List<String[]> message = jdbc.query("""
-                SELECT body, inbound AND kind = 'CUSTOMER' AND deleted_at IS NULL FROM messages WHERE id = ?
+                SELECT words, inbound AND kind = 'CUSTOMER' AND deleted_at IS NULL FROM messages WHERE id = ?
                 """, (rs, row) -> new String[] {rs.getString(1), String.valueOf(rs.getBoolean(2))}, messageId);
         if (message.isEmpty()) throw ApiProblemException.notFound("Message not found.");
         if (!Boolean.parseBoolean(message.getFirst()[1])) throw ApiProblemException.validationFailed("Only customer messages can be translated.");

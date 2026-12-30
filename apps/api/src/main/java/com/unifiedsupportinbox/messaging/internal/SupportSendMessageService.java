@@ -5,6 +5,8 @@ import com.unifiedsupportinbox.IdempotencyResponse;
 import com.unifiedsupportinbox.IdempotencyResult;
 import com.unifiedsupportinbox.IdempotentCommandExecutor;
 import com.unifiedsupportinbox.OutboxEventStore;
+import com.unifiedsupportinbox.audit.AuditActorType;
+import com.unifiedsupportinbox.audit.AuditEventStore;
 import com.unifiedsupportinbox.cases.CaseStatus;
 import com.unifiedsupportinbox.messaging.MessageBodyFormat;
 import java.util.HashSet;
@@ -33,13 +35,16 @@ class SupportSendMessageService {
     private final IdempotentCommandExecutor idempotency;
     private final ObjectMapper json;
     private final MessageCreatedOutboxPublisher messageCreated;
+    private final AuditEventStore audit;
 
     SupportSendMessageService(
             JdbcTemplate jdbc,
             OutboxEventStore outbox,
             IdempotentCommandExecutor idempotency,
             ObjectMapper json,
-            MessageCreatedOutboxPublisher messageCreated) {
+            MessageCreatedOutboxPublisher messageCreated,
+            AuditEventStore audit) {
+        this.audit = audit;
         this.jdbc = jdbc;
         this.outbox = outbox;
         this.idempotency = idempotency;
@@ -112,8 +117,11 @@ class SupportSendMessageService {
         return executeSend(caseId, userId, body, bodyFormat, attachmentIds, null, correlationId);
     }
 
-    private IdempotencyResponse executeSend(UUID caseId, UUID userId, String body, MessageBodyFormat bodyFormat,
+    private IdempotencyResponse executeSend(UUID caseId, UUID userId, String text, MessageBodyFormat format,
             List<UUID> attachmentIds, UUID replyToMessageId, String correlationId) {
+        var content = com.unifiedsupportinbox.messaging.RichText.canonical(text, format);
+        String body = content.text();
+        MessageBodyFormat bodyFormat = content.format();
         requireEligibleUser(userId);
         CaseSendContext context = jdbc.query("""
                 SELECT owner_user_id, status, external_thread_key, version,
@@ -139,13 +147,14 @@ class SupportSendMessageService {
             throw ApiProblemException.conflict("A user who has voted Ignore cannot reply to this Case.");
         }
 
-        ProviderReplyRules.require(jdbc, caseId, body, !attachmentIds.isEmpty());
+        ProviderReplyRules.require(jdbc, caseId, body, attachmentIds);
         MessageReplyTargets.Target reply = replyToMessageId == null ? null
                 : MessageReplyTargets.find(
                         new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(jdbc), caseId, replyToMessageId).orElseThrow(() ->
                         ApiProblemException.validationFailed("The selected message cannot be replied to."));
         String threadKey = reply == null ? context.externalThreadKey() : reply.threadKey();
         lockAndValidateAttachments(caseId, attachmentIds);
+        SenderSnapshot sender = senderSnapshot(caseId);
 
         UUID messageId = jdbc.queryForObject("""
                 INSERT INTO messages (
@@ -163,8 +172,9 @@ class SupportSendMessageService {
                     provider_created_at,
                     edited_at,
                     deleted_at,
-                    correlation_id, created_at, reply_wait_case_version
-                ) VALUES (?, NULL, ?, 'SUPPORT', ?, NULL, (SELECT display_name FROM users WHERE id = ?), ?, ?, FALSE, 'QUEUED', NULL, NULL, NULL, ?, statement_timestamp(), ?)
+                    correlation_id, created_at, reply_wait_case_version,
+                    sender_mode, sender_version, sender_identity_ref
+                ) VALUES (?, NULL, ?, 'SUPPORT', ?, NULL, (SELECT display_name FROM users WHERE id = ?), ?, ?, FALSE, 'QUEUED', NULL, NULL, NULL, ?, statement_timestamp(), ?, ?, ?, ?)
                 RETURNING id
                 """, UUID.class,
                 caseId,
@@ -173,13 +183,17 @@ class SupportSendMessageService {
                 userId,
                 body,
                 bodyFormat.name(),
-                correlationId, context.version());
+                correlationId, context.version(),
+                sender == null ? "BOT" : sender.mode(), sender == null ? null : sender.version(),
+                sender == null ? null : sender.identityRef());
 
         if (messageId == null) {
             throw new IllegalStateException("Support Message insert returned no id.");
         }
+        if (sender != null) auditSender(userId, caseId, messageId, sender);
 
-        if (reply != null && "TELEGRAM".equals(reply.provider())) {
+        // A message from before the group became a supergroup cannot be quoted in the new chat.
+        if (reply != null && "TELEGRAM".equals(reply.provider()) && reply.externalMessageId().matches("\\d+")) {
             jdbc.update("INSERT INTO telegram_account_reply_targets(message_id, external_message_id) VALUES (?,?)",
                     messageId, Long.parseLong(reply.externalMessageId()));
         } else if (reply != null && ("TEAMS".equals(reply.provider()) || "WHATSAPP".equals(reply.provider())
@@ -202,11 +216,32 @@ class SupportSendMessageService {
         return new IdempotencyResponse(202, response);
     }
 
+    /** Shares the connection's sender row so a concurrent mode change cannot slip between snapshot and insert. */
+    private SenderSnapshot senderSnapshot(UUID caseId) {
+        return jdbc.query("""
+                SELECT s.mode, s.version, c.integration_id
+                FROM cases c JOIN integration_senders s ON s.integration_id = c.integration_id
+                WHERE c.id = ?
+                FOR SHARE OF s
+                """, (rs, rowNum) -> new SenderSnapshot(
+                rs.getString("mode"), rs.getLong("version"),
+                "SUPPORT_ACCOUNT".equals(rs.getString("mode")) ? null
+                        : "integration:" + rs.getObject("integration_id", UUID.class)), caseId)
+                .stream().findFirst().orElse(null);
+    }
+
+    private void auditSender(UUID userId, UUID caseId, UUID messageId, SenderSnapshot sender) {
+        Map<String, Object> metadata = new java.util.LinkedHashMap<>();
+        metadata.put("senderMode", sender.mode());
+        metadata.put("senderVersion", sender.version());
+        if (sender.identityRef() != null) metadata.put("senderIdentityRef", sender.identityRef());
+        audit.append(AuditActorType.USER, userId, "CASE_REPLY_SENDER", "message", messageId, caseId, metadata);
+    }
+
     private void requireEligibleUser(UUID userId) {
         Integer count = jdbc.queryForObject("""
                 SELECT count(*) FROM users
                 WHERE id = ? AND active = TRUE
-                  AND role IN ('USER', 'ADMIN')
                   AND (valid_from IS NULL OR valid_from <= CURRENT_TIMESTAMP)
                   AND (valid_until IS NULL OR valid_until > CURRENT_TIMESTAMP)
                 """, Integer.class, userId);
@@ -306,6 +341,9 @@ class SupportSendMessageService {
             throw new IllegalArgumentException(field + " exceeds max length " + maxLength + ".");
         }
         return normalized;
+    }
+
+    private record SenderSnapshot(String mode, long version, String identityRef) {
     }
 
     private record CaseSendContext(UUID ownerUserId, CaseStatus status, String externalThreadKey, long version,

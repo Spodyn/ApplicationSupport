@@ -90,6 +90,22 @@ public class ApiProblemControllerAdvice {
         return exception.isForReturnValue() ? handleUnexpectedFailure(exception, request) : handleInvalidParameter(request);
     }
 
+    @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ApiProblem> handleUnsupportedMediaType(HttpServletRequest request) {
+        return response(problemFactory.create(HttpStatus.UNSUPPORTED_MEDIA_TYPE, ApiProblemCode.VALIDATION_FAILED,
+                "Unsupported media type", "The request content type is not supported.", request, List.of()));
+    }
+
+    @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiProblem> handleUnsupportedMethod(
+            org.springframework.web.HttpRequestMethodNotSupportedException exception,
+            HttpServletRequest request) {
+        ApiProblem problem = problemFactory.create(HttpStatus.METHOD_NOT_ALLOWED, ApiProblemCode.VALIDATION_FAILED,
+                "Method not allowed", "The request method is not supported here.", request, List.of());
+        return ResponseEntity.status(problem.status()).headers(exception.getHeaders())
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON).body(problem);
+    }
+
     @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
     public ResponseEntity<ApiProblem> handleMaximumUploadSize(HttpServletRequest request) {
         return response(problemFactory.fromException(ApiProblemException.attachmentTooLarge(), request));
@@ -106,6 +122,7 @@ public class ApiProblemControllerAdvice {
     public ResponseEntity<ApiProblem> handleUnexpectedFailure(
             Exception exception,
             HttpServletRequest request) {
+        if (isUnstorableText(exception)) return handleInvalidParameter(request);
         // Throwable messages/cause chains may contain SQL parameters, provider payloads
         // and credentials. Emit only the failure type; correlation/trace IDs are in MDC.
         LOGGER.error("Unexpected API failure of type {}", exception.getClass().getName());
@@ -117,6 +134,16 @@ public class ApiProblemControllerAdvice {
                 request,
                 List.of());
         return response(problem);
+    }
+
+    /** Text with U+0000 or a broken encoding: PostgreSQL refuses it, and only the caller can correct it. */
+    private static boolean isUnstorableText(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof java.sql.SQLException sql) {
+                return "22021".equals(sql.getSQLState()) || "22P05".equals(sql.getSQLState());
+            }
+        }
+        return false;
     }
 
     private ApiProblem.FieldError toFieldError(FieldError error) {

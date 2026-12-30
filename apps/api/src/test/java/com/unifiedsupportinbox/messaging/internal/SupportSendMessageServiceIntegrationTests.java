@@ -193,6 +193,20 @@ class SupportSendMessageServiceIntegrationTests {
     }
 
     @Test
+    void personalTeamsAcceptsAnyFileAndDiscordAcceptsNone() {
+        for (String provider : List.of("TEAMS_PERSONAL", "DISCORD")) {
+            UUID ownerId = createUser("owner-" + provider.toLowerCase());
+            UUID caseId = createCase(ownerId, "VERIFICATION");
+            jdbc.update("UPDATE integrations SET provider = ? WHERE id = (SELECT integration_id FROM cases WHERE id = ?)", provider, caseId);
+            List<UUID> document = List.of(createAttachment(caseId, "CLEAN", 1024));
+            org.assertj.core.api.ThrowableAssert.ThrowingCallable send = () -> service.send(caseId, ownerId, "file-" + provider,
+                    "Please see the file", MessageBodyFormat.PLAIN_TEXT, document, "corr-file");
+            if ("DISCORD".equals(provider)) assertThatThrownBy(send).hasMessageContaining("Discord");
+            else org.assertj.core.api.Assertions.assertThatCode(send).doesNotThrowAnyException();
+        }
+    }
+
+    @Test
     void crossCaseAttachmentIsRejectedWithoutCreatingMessage() {
         UUID ownerId = createUser("owner-cross-case");
         UUID caseId = createCase(ownerId, "VERIFICATION");

@@ -6,7 +6,7 @@
 ## Baseline v1
 
 - Uwierzytelnianie: lokalny e-mail + hasło.
-- Kanoniczny użytkownik jest jeden; `USER` i `ADMIN` logują się tym samym mechanizmem.
+- Kanoniczny użytkownik jest jeden; wszystkie role logują się tym samym mechanizmem.
 - Sesja jest server-side przez Spring Session JDBC.
 - Future OIDC/SSO mapuje do tej samej lokalnej identity/session i nie nadaje roli ani permissions z nieufnych IdP claims.
 
@@ -53,13 +53,14 @@ Plaintext password nie trafia do DB, logów, audit, events ani command line.
 - nowy invite unieważnia wcześniejsze aktywne invite tego usera,
 - user nie loguje się przed ustawieniem pierwszego hasła.
 
-Gdy administrator skonfiguruje pocztę systemową (DEC-SYSTEM-MAIL-001, [SYSTEM_MAIL.md](SYSTEM_MAIL.md)), link zaproszenia i resetu jest dodatkowo wysyłany e-mailem, a użytkownik może sam poprosić o reset na stronie `/forgot-password`. Bez skonfigurowanej poczty administrator nadal przekazuje jednorazowy token bezpiecznym kanałem; samodzielny reset nie tworzy wtedy tokenu, a odpowiedź pozostaje neutralna.
+Gdy administrator skonfiguruje pocztę systemową (DEC-SYSTEM-MAIL-001, [SYSTEM_MAIL.md](SYSTEM_MAIL.md)), link zaproszenia i resetu jest dodatkowo wysyłany e-mailem, a użytkownik może sam poprosić o reset na stronie `/forgot-password`. Bez skonfigurowanej poczty administrator nadal przekazuje jednorazowy link bezpiecznym kanałem; samodzielny reset nie tworzy wtedy tokenu, a odpowiedź pozostaje neutralna.
 
 ## Password reset
 
 - minimum 256-bit CSPRNG entropy,
 - hash-only persistence,
-- TTL: 30 minut,
+- link w adresie (`/activate#reset=…`), TTL: 5 minut,
+- konto z włączonym 2FA podaje przy resecie także kod z aplikacji; brak lub zły kod nie zużywa linku, próby liczy wspólny limit 2FA,
 - nowy reset invaliduje wcześniejsze aktywne reset tokens,
 - request endpoint zwraca neutralną odpowiedź,
 - sukces invaliduje wszystkie reset tokens i wszystkie istniejące sessions tego usera.
@@ -73,6 +74,14 @@ Bootstrap pierwszego `ADMIN` odbywa się przez kontrolowaną lokalną/server ope
 - hasło przez stdin/secret input, nie command-line argument,
 - credentiali nie logować,
 - drugi bootstrap jest odrzucany.
+
+## Logowanie dwuetapowe (DEC-MANDATORY-TWO-FACTOR-001)
+
+- aplikacja uwierzytelniająca (TOTP, 6 cyfr), bez kodów zapasowych; zgubiony telefon resetuje administrator na stronie Użytkownicy,
+- Administrator i Superadmin zawsze muszą jej używać (DEC-ROLES-001),
+- świeżego kodu wymaga też nadanie lub odebranie roli Superadmin, usunięcie firmy i wyłączenie komuś drugiego kroku,
+- administrator z `manage_users` może wymagać jej od administratorów albo od wszystkich (Ustawienia → Dostęp → Logowanie dwuetapowe),
+- wymóg działa od następnego logowania; `/auth/me` zwraca wtedy `twoFactorSetupRequired`, a serwer odrzuca wszystko poza ustawieniem drugiego kroku i wylogowaniem.
 
 ## API boundary
 
@@ -93,7 +102,7 @@ Frontend nie przechowuje session identifiers, haseł ani action tokens w `localS
 
 ## Authorization boundary
 
-Admin capability zwykle wymaga jednocześnie roli `ADMIN` i odpowiedniego granular permission. `USER + permission` nie daje capability administracyjnego. General settings pozostaje ADMIN-only bez dodatkowego permission.
+O funkcji administracyjnej decyduje permission: `ADMIN` i `SUPERADMIN` mają wszystkie, `CUSTOM` tylko zaznaczone i nigdy `manage_users`, `USER` żadnego. Szczegóły: [PERMISSION_MATRIX.md](PERMISSION_MATRIX.md).
 
 ## Testy wymagane przy implementacji
 

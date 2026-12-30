@@ -30,7 +30,7 @@ export function ForgotPasswordForm() {
         <div>
           <h1>{t("Sprawdź skrzynkę e-mail")}</h1>
           <p>
-            {t("Jeśli konto o tym adresie istnieje, wyślemy na nie jednorazowy link do ustawienia nowego hasła. Link jest ważny 30 minut.")}{" "}
+            {t("Jeśli konto o tym adresie istnieje, wyślemy na nie jednorazowy link do ustawienia nowego hasła. Link jest ważny 5 minut.")}{" "}
             {t("Nie dostałeś wiadomości? Sprawdź folder spam albo poproś administratora o link resetu.")}
           </p>
         </div>

@@ -52,7 +52,7 @@ class AssignmentRuleRouter implements NewCaseRouting {
         if (topic == null || topic.isBlank()) return null;
         List<NewCase> pending = jdbc.query("""
                 SELECT c.id, c.channel_id, c.customer_id,
-                       (SELECT m.body FROM messages m WHERE m.case_id = c.id AND m.inbound AND m.kind = 'CUSTOMER'
+                       (SELECT m.words FROM messages m WHERE m.case_id = c.id AND m.inbound AND m.kind = 'CUSTOMER'
                         ORDER BY m.created_at, m.id LIMIT 1) AS first_body
                 FROM cases c WHERE c.id = ? AND c.status = 'NEW' AND c.owner_user_id IS NULL
                 FOR UPDATE OF c
@@ -116,7 +116,6 @@ class AssignmentRuleRouter implements NewCaseRouting {
                 SELECT id FROM users
                 WHERE id = ANY (?)
                   AND active = TRUE
-                  AND role IN ('USER', 'ADMIN')
                   AND (valid_from IS NULL OR valid_from <= CURRENT_TIMESTAMP)
                   AND (valid_until IS NULL OR valid_until > CURRENT_TIMESTAMP)
                   AND (away_until IS NULL OR away_until <= CURRENT_TIMESTAMP)

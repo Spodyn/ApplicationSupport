@@ -122,7 +122,7 @@ class SlackOAuthInstallationIntegrationTests {
 
         var response = controller.callback(admin, session, "synthetic-code", state, null);
 
-        assertThat(response.getHeaders().getLocation()).hasToString("https://usi.example.test/settings?tab=integrations&slack=connected");
+        assertThat(response.getHeaders().getLocation()).asString().startsWith("https://usi.example.test/settings?tab=integrations&slack=connected" + "&integration=");
         assertThat(RECEIVED_AUTHORIZATION.get()).isEqualTo("Basic " + java.util.Base64.getEncoder()
                 .encodeToString("1111.2222:synthetic-client-secret".getBytes(StandardCharsets.UTF_8)));
         assertThat(RECEIVED_BODY.get()).contains("code=synthetic-code");

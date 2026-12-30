@@ -125,7 +125,7 @@ class CaseDetailService {
     private static List<String> availableActions(CaseStatus status, Actor actor, Set<CaseTransitionPolicy.Action> actions) {
         var names = new java.util.ArrayList<>(actions.stream().map(Enum::name).toList());
         if (actor.activeIgnoreVoter()) names.remove("IGNORE");
-        if (status == CaseStatus.RESOLVED && actor.active() && actor.role() == UserRole.ADMIN
+        if (status == CaseStatus.RESOLVED && actor.active() && actor.role() != UserRole.USER
                 && actor.permissions().contains("force_resolve")) names.add("REOPEN");
         names.sort(String::compareTo);
         return List.copyOf(names);
@@ -134,7 +134,6 @@ class CaseDetailService {
     private Actor actor(UUID caseId, UUID userId) {
         return jdbc.query("""
                 SELECT u.active
-                           AND u.role IN ('USER', 'ADMIN')
                            AND (u.valid_from IS NULL OR u.valid_from <= CURRENT_TIMESTAMP)
                            AND (u.valid_until IS NULL OR u.valid_until > CURRENT_TIMESTAMP) AS eligible,
                        u.role,
@@ -144,7 +143,7 @@ class CaseDetailService {
                 """, (rs, rowNum) -> {
             UserRole role = UserRole.valueOf(rs.getString("role"));
             List<String> permissions = jdbc.query("""
-                    SELECT code FROM permissions WHERE ? = 'ADMIN'
+                    SELECT code FROM permissions WHERE ? IN ('ADMIN', 'SUPERADMIN')
                     UNION
                     SELECT permission_code AS code FROM user_permissions WHERE user_id = ?
                     """, (permissionsRs, ignored) -> permissionsRs.getString("code"), role.name(), userId);

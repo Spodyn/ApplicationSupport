@@ -81,6 +81,7 @@ import type {
   ClientPerformance,
   DistributionPoint,
   HeatmapPoint,
+  TagPerformance,
   UserPerformance,
 } from "@/lib/domain/analytics"
 import { channelLabels } from "@/lib/domain/labels"
@@ -88,10 +89,11 @@ import type { Channel } from "@/lib/domain/shared"
 import { formatDuration, formatNumber, formatPercent } from "@/lib/format"
 import { analyticsPresetRange, reportingDate } from "@/lib/services/analytics"
 import { buildCsv, buildXlsx, downloadFile } from "@/lib/services/analytics-export"
-import { useAnalytics } from "@/lib/services/queries"
+import { useAiStatus, useAnalytics, useCurrentUser } from "@/lib/services/queries"
 import { cn } from "@/lib/utils"
 
 type DatePreset = AnalyticsDatePreset | "custom"
+type AnalyticsSelection = "platform" | "status" | "customer" | "tag"
 const chartTooltipStyle = {
   backgroundColor: "var(--popover)",
   border: "1px solid var(--usi-bd2)",
@@ -107,6 +109,7 @@ const platformColors: Record<Channel, string> = {
   email: "var(--usi-orange)",
   whatsapp: "var(--usi-ok)",
   discord: "var(--usi-vio)",
+  teams_personal: "var(--usi-viot)",
 }
 const statusColors: Record<string, string> = {
   new: "var(--usi-okl)", open: "var(--usi-ac)", verification: "var(--usi-ac)",
@@ -127,8 +130,8 @@ const metricDefinitions = {
   sla: "Odsetek spraw z pierwszą odpowiedzią w terminie wśród spraw z rozstrzygniętym wynikiem SLA pierwszej odpowiedzi.",
   userSla: "Odsetek terminowych pierwszych odpowiedzi wysłanych przez tego użytkownika w sprawach z wybranego okresu.",
   breached: "Sprawy utworzone w wybranym okresie, w których przekroczono pierwotny termin pierwszej odpowiedzi.",
-  claim: "Średni czas od utworzenia case’a do przypisania pierwszego właściciela.",
-  response: "Średni czas od utworzenia case’a do pierwszej wiadomości wysłanej przez wsparcie.",
+  claim: "Średni czas w godzinach pracy od utworzenia case’a do przejęcia go przez agenta.",
+  response: "Średni czas w godzinach pracy od utworzenia case’a do pierwszej wiadomości wysłanej przez wsparcie.",
   median: "Połowa pierwszych odpowiedzi została wysłana w czasie równym lub krótszym od tej wartości.",
   p90: "90% pierwszych odpowiedzi zostało wysłanych w czasie równym lub krótszym od tej wartości.",
   resolution: "Średni czas od utworzenia case’a do jego finalnego zamknięcia.",
@@ -146,6 +149,52 @@ const presets: [DatePreset, string][] = [
 ]
 
 export default function StatisticsRoute() {
+  const user = useCurrentUser().data
+  if (!user) return null
+  return user.effectivePermissions.includes("view_global_statistics") ? <TeamStatistics /> : <OwnStatistics userId={user.id} />
+}
+
+const ownPresets = presets.filter(([value]) => ["7days", "30days", "90days", "this_month"].includes(value))
+
+/** DEC-ROLES-001: a person sees only a few basic numbers about their own work; the API returns nothing else. */
+function OwnStatistics({ userId }: { userId: string }) {
+  const t = useT()
+  const [preset, setPreset] = useState<AnalyticsDatePreset>("7days")
+  const query = useAnalytics(useMemo<AnalyticsFilters>(() => ({ dateFrom: "", dateTo: "", datePreset: preset, userId, comparePrevious: true }), [preset, userId]))
+  const data = query.data
+  const label = getComparisonLabel(preset, data?.comparison?.label)
+  const cards = data && ([
+    ["backlog", t("Twoje otwarte sprawy"), formatNumber(data.kpis.backlog), Inbox, "info", t("Sprawy przypisane do Ciebie, które nie są jeszcze zamknięte."), "lower"],
+    ["resolved", t("Rozwiązane"), formatNumber(data.kpis.resolved), CheckCircle2, "success", t("Twoje sprawy zamknięte w wybranym okresie."), "higher"],
+    ["averageFirstResponseMinutes", t("Śr. pierwsza odpowiedź"), formatMaybeDuration(data.kpis.averageFirstResponseMinutes), TimerReset, "violet", t("Średni czas w godzinach pracy, po którym wysyłasz pierwszą odpowiedź."), "lower"],
+    ["averageResolutionMinutes", t("Śr. całkowity czas rozwiązania"), formatMaybeDuration(data.kpis.averageResolutionMinutes), Clock3, "neutral", t(metricDefinitions.resolution), "lower"],
+  ] as const)
+  return (
+    <TooltipProvider>
+      <PageHeader title={t("Moje statystyki")} description={t("Podstawowe liczby o Twojej pracy. Widzisz je Ty i administratorzy.")}
+        actions={<Button variant="outline" onClick={() => void query.refetch()} disabled={query.isFetching}><RefreshCw className={cn("size-[15px]", query.isFetching && "animate-spin")} /> {t("Odśwież")}</Button>} />
+      <main className="usi-scroll min-h-0 flex-1 overflow-y-auto bg-panel">
+        <div className="mx-auto flex w-full max-w-[1760px] flex-col gap-4 p-3 md:px-7 md:pb-8 md:pt-5">
+          <div role="group" aria-label={t("Zakres czasu")} className="flex flex-wrap items-center gap-1.5">
+            {ownPresets.map(([value, text]) => (
+              <button key={value} type="button" className="usi-pre" aria-pressed={preset === value} onClick={() => setPreset(value as AnalyticsDatePreset)}>{t(text)}</button>
+            ))}
+          </div>
+          {query.isLoading ? <DashboardPageSkeleton />
+            : query.isError || !data || !cards ? <div className="usi-card"><ErrorState onRetry={() => void query.refetch()} /></div>
+              : <section data-own-statistics className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label={t("Moje statystyki")}>
+                {cards.map(([key, name, value, icon, tone, definition, direction]) => (
+                  <MetricCard key={key} metricKey={key} label={name} value={value} icon={icon} tone={tone} definition={definition} direction={direction}
+                    current={data.kpis[key]} previous={data.comparison?.kpis[key]} comparisonLabel={label} />
+                ))}
+              </section>}
+        </div>
+      </main>
+    </TooltipProvider>
+  )
+}
+
+function TeamStatistics() {
   const t = useT()
   const [preset, setPreset] = useState<DatePreset>("7days")
   const [customFrom, setCustomFrom] = useState("")
@@ -160,6 +209,7 @@ export default function StatisticsRoute() {
   const [slaOutcome, setSlaOutcome] = useState(ALL_VALUE)
   const [resolutionReason, setResolutionReason] = useState(ALL_VALUE)
   const [deadlineState, setDeadlineState] = useState(ALL_VALUE)
+  const [tag, setTag] = useState(ALL_VALUE)
   const [clock, setClock] = useState(() => Date.now())
 
   useEffect(() => {
@@ -180,9 +230,10 @@ export default function StatisticsRoute() {
       firstResponseOutcome: slaOutcome === ALL_VALUE ? undefined : slaOutcome as AnalyticsFilters["firstResponseOutcome"],
       resolutionReason: resolutionReason === ALL_VALUE ? undefined : resolutionReason as AnalyticsFilters["resolutionReason"],
       deadlineState: deadlineState === ALL_VALUE ? undefined : deadlineState as AnalyticsFilters["deadlineState"],
+      tag: tag === ALL_VALUE ? undefined : tag,
       comparePrevious,
     }),
-    [comparePrevious, customer, customFrom, customTo, deadlineState, platform, preset, resolutionReason, slaOutcome, sourceChannel, status, user],
+    [comparePrevious, customer, customFrom, customTo, deadlineState, platform, preset, resolutionReason, slaOutcome, sourceChannel, status, tag, user],
   )
   const analyticsQuery = useAnalytics(filters)
   const analytics = analyticsQuery.data
@@ -203,9 +254,10 @@ export default function StatisticsRoute() {
     setSlaOutcome(ALL_VALUE)
     setResolutionReason(ALL_VALUE)
     setDeadlineState(ALL_VALUE)
+    setTag(ALL_VALUE)
   }
 
-  const extraFilters = [resolutionReason, deadlineState].filter((value) => value !== ALL_VALUE).length
+  const extraFilters = [resolutionReason, deadlineState, tag].filter((value) => value !== ALL_VALUE).length
   const filtersChanged = preset !== "7days" || !comparePrevious || extraFilters > 0 || [user, customer, platform, sourceChannel, status, slaOutcome].some((value) => value !== ALL_VALUE)
 
   const exportData = (format: "csv" | "xlsx") => {
@@ -220,9 +272,10 @@ export default function StatisticsRoute() {
     }
   }
 
-  const applyDimension = (dimension: "platform" | "status" | "customer", value: string) => {
+  const applyDimension = (dimension: AnalyticsSelection, value: string) => {
     if (dimension === "platform") { setPlatform(value); setSourceChannel(ALL_VALUE) }
     else if (dimension === "status") setStatus(value)
+    else if (dimension === "tag") setTag(value)
     else setCustomer(value)
   }
 
@@ -320,6 +373,8 @@ export default function StatisticsRoute() {
                     options={[{ value: "resolved", label: t("Rozwiązane") }, { value: "not_applicable", label: t("Nie dotyczy") }, { value: "spam", label: "Spam" }]} />
                   <DashboardFilterSelect value={deadlineState} onChange={setDeadlineState} label={t("Bieżący stan terminu")} allLabel={t("Wszystkie stany terminu")}
                     options={[{ value: "ON_TRACK", label: t("W normie") }, { value: "WARNING", label: t("Zagrożone") }, { value: "BREACHED", label: t("Po terminie") }, { value: "FOLLOW_UP_DUE", label: t("Kontakt z klientem wymagany") }]} />
+                  <DashboardFilterSelect value={tag} onChange={setTag} label={t("Tag")} allLabel={t("Wszystkie tagi")}
+                    options={(analytics?.options.tags ?? []).map((item) => ({ value: item, label: item }))} />
                 </PopoverContent>
               </Popover>
             </div>
@@ -334,7 +389,7 @@ export default function StatisticsRoute() {
             <DashboardPageSkeleton />
           ) : analyticsQuery.isError || !analytics ? (
             <div className="usi-card"><ErrorState onRetry={() => void analyticsQuery.refetch()} /></div>
-          ) : analytics.kpis.created === 0 && analytics.kpis.resolved === 0 ? (
+          ) : analytics.kpis.created + analytics.kpis.resolved + analytics.kpis.ignored + analytics.kpis.claimed + analytics.kpis.backlog === 0 ? (
             <div className="usi-card"><EmptyState icon={BarChart3} title={t("Brak danych dla wybranego zakresu")} description={t("Zmień daty lub filtry, aby zobaczyć statystyki.")} action={<Button variant="outline" onClick={resetFilters}>{t("Pokaż ostatnie 7 dni")}</Button>} /></div>
           ) : (
             <AnalyticsDashboard data={analytics} preset={preset} onSelect={applyDimension} view={dashboardView} onViewChange={setDashboardView} />
@@ -345,7 +400,7 @@ export default function StatisticsRoute() {
   )
 }
 
-function AnalyticsDashboard({ data, preset, onSelect, view, onViewChange: setView }: { data: AnalyticsResult; preset: DatePreset; onSelect: (dimension: "platform" | "status" | "customer", value: string) => void; view: "overview" | "details"; onViewChange: (view: "overview" | "details") => void }) {
+function AnalyticsDashboard({ data, preset, onSelect, view, onViewChange: setView }: { data: AnalyticsResult; preset: DatePreset; onSelect: (dimension: AnalyticsSelection, value: string) => void; view: "overview" | "details"; onViewChange: (view: "overview" | "details") => void }) {
   const t = useT()
   // DEC-SCREEN-REVIEW-P2-001 (#27): an overview with the four numbers a team lead checks first; every chart and
   // table stays one click away under "Szczegóły".
@@ -365,7 +420,7 @@ function AnalyticsDashboard({ data, preset, onSelect, view, onViewChange: setVie
     { metricKey: "ignored", label: t("Zignorowane"), value: formatNumber(data.kpis.ignored), icon: Activity, tone: "neutral", definition: t(metricDefinitions.ignored), direction: "neutral" },
     { metricKey: "claimed", label: t("Przejęte"), value: formatNumber(data.kpis.claimed), icon: Inbox, tone: "info", definition: t(metricDefinitions.claimed), direction: "higher" },
     { metricKey: "backlog", label: t("Aktualny backlog"), value: formatNumber(data.kpis.backlog), icon: Activity, tone: "info", definition: t(metricDefinitions.backlog), direction: "lower" },
-    { metricKey: "slaFirstResponsePercentage", label: t("SLA – pierwsza odpowiedź"), value: formatMaybePercent(data.kpis.slaFirstResponsePercentage), icon: Gauge, tone: "success", definition: t(metricDefinitions.sla), direction: "higher", percentagePoints: true },
+    { metricKey: "slaFirstResponsePercentage", label: t("SLA: pierwsza odpowiedź"), value: formatMaybePercent(data.kpis.slaFirstResponsePercentage), icon: Gauge, tone: "success", definition: t(metricDefinitions.sla), direction: "higher", percentagePoints: true },
     { metricKey: "breachedSla", label: t("Przekroczony SLA pierwszej odpowiedzi"), value: formatNumber(data.kpis.breachedSla), icon: AlertTriangle, tone: "danger", definition: t(metricDefinitions.breached), direction: "lower" },
     { metricKey: "averageClaimMinutes", label: t("Śr. czas przejęcia"), value: formatMaybeDuration(data.kpis.averageClaimMinutes), icon: Clock3, tone: "warning", definition: t(metricDefinitions.claim), direction: "lower" },
     { metricKey: "averageFirstResponseMinutes", label: t("Śr. pierwsza odpowiedź"), value: formatMaybeDuration(data.kpis.averageFirstResponseMinutes), icon: TimerReset, tone: "violet", definition: t(metricDefinitions.response), direction: "lower" },
@@ -393,6 +448,7 @@ function AnalyticsDashboard({ data, preset, onSelect, view, onViewChange: setVie
             current={data.kpis[metricKey]} previous={data.comparison?.kpis[metricKey]} comparisonLabel={comparisonLabel} />
         })}
       </section>
+      <TagPerformanceCard data={data.tagPerformance} onSelect={(value) => onSelect("tag", value)} />
       <p className="text-[12.5px] text-muted-foreground">{t("Wykresy, rozkłady i wyniki zespołu są w zakładce Szczegóły.")}</p>
     </div>
   )
@@ -436,7 +492,7 @@ function AnalyticsDashboard({ data, preset, onSelect, view, onViewChange: setVie
           </ResponsiveContainer>
         </ChartCard>
 
-        <ChartCard title={t("SLA – pierwsza odpowiedź w czasie")} description={t("Rozstrzygnięte wyniki SLA pierwszej odpowiedzi według daty utworzenia sprawy.")}
+        <ChartCard title={t("SLA: pierwsza odpowiedź w czasie")} description={t("Rozstrzygnięte wyniki SLA pierwszej odpowiedzi według daty utworzenia sprawy.")}
           legend={[[t("W terminie"), "var(--usi-okl)"], [t("Przekroczony termin"), "var(--usi-brl)"]]}>
           <ResponsiveContainer key={locale()} width="100%" height="100%" minWidth={0}>
             <BarChart data={data.slaTimeSeries} stackOffset="expand" margin={{ top: 8, right: 8, bottom: 0, left: 0 }} accessibilityLayer>
@@ -474,6 +530,7 @@ function AnalyticsDashboard({ data, preset, onSelect, view, onViewChange: setVie
         <HeatmapCard data={data.heatmap} />
       </div>
 
+      <TagPerformanceCard data={data.tagPerformance} onSelect={(value) => onSelect("tag", value)} />
       <PerformanceTable data={data.userPerformance} />
       {data.currentWork && <CurrentWorkTable data={data.currentWork} />}
     </div>
@@ -550,7 +607,7 @@ function CurrentWorkTable({ data }: { data: NonNullable<AnalyticsResult["current
                 ? t(item.operationalDeadlineState === "FOLLOW_UP_DUE" ? "Kontakt z klientem wymagany" : "Oczekuje na klienta")
                 : `${item.operationalDeadlineKind} · ${t(item.operationalDeadlineState === "BREACHED" ? "Po terminie" : item.operationalDeadlineState === "WARNING" ? "Zagrożone" : "W normie")}`}
             </span>
-          ) : "—"}</TableCell>
+          ) : "-"}</TableCell>
           <TableCell className="usi-mono-p text-right text-muted-foreground">{new Intl.DateTimeFormat(locale(), { dateStyle: "short", timeStyle: "short" }).format(new Date(item.createdAt))}</TableCell>
         </TableRow>)}</TableBody>
       </EdgeTable>
@@ -700,12 +757,13 @@ function BacklogAgeCard({ data }: { data: BacklogAgePoint[] }) {
 
 function ClientPerformanceTable({ data, onSelect }: { data: ClientPerformance[]; onSelect: (customerId: string) => void }) {
   const t = useT()
+  const [showAll, setShowAll] = useState(false)
   return (
     <Section title={t("Case’y według klienta")} description={t("Najaktywniejsi klienci i jakość ich obsługi.")} className="min-w-0">
       <EdgeTable className="[&_td]:px-2.5 [&_th]:px-2.5">
-        <TableHeader><TableRow><TableHead>{t("Klient")}</TableHead><TableHead className="text-right">{t("Utworzone")}</TableHead><TableHead className="text-right">{t("Rozwiązane")}</TableHead><TableHead className="text-right">{t("Nie dotyczy")}</TableHead><TableHead className="text-right">Spam</TableHead><TableHead className="text-right"><span className="inline-flex items-center gap-1">SLA<MetricHint label={t("SLA – pierwsza odpowiedź")} definition={metricDefinitions.sla} /></span></TableHead><TableHead className="text-right">{t("Śr. odpowiedź")}</TableHead><TableHead className="text-right">{t("Śr. rozwiązanie")}</TableHead></TableRow></TableHeader>
+        <TableHeader><TableRow><TableHead>{t("Klient")}</TableHead><TableHead className="text-right">{t("Utworzone")}</TableHead><TableHead className="text-right">{t("Rozwiązane")}</TableHead><TableHead className="text-right">{t("Nie dotyczy")}</TableHead><TableHead className="text-right">Spam</TableHead><TableHead className="text-right"><span className="inline-flex items-center gap-1">SLA<MetricHint label={t("SLA: pierwsza odpowiedź")} definition={metricDefinitions.sla} /></span></TableHead><TableHead className="text-right">{t("Śr. odpowiedź")}</TableHead><TableHead className="text-right">{t("Śr. rozwiązanie")}</TableHead></TableRow></TableHeader>
         <TableBody>
-          {data.slice(0, 6).map((item) => (
+          {(showAll ? data : data.slice(0, 6)).map((item) => (
             <TableRow key={item.customerId}>
               <TableCell><button type="button" className="rounded text-left hover:underline" onClick={() => onSelect(item.customerId)} title={t("Filtruj statystyki: {{value0}}", { value0: customerLabel(item.customerId, item.customerName) })}>{customerLabel(item.customerId, item.customerName)}</button></TableCell>
               <TableCell className="usi-mono-p text-right tabular-nums">{item.created}</TableCell>
@@ -719,6 +777,40 @@ function ClientPerformanceTable({ data, onSelect }: { data: ClientPerformance[];
           ))}
         </TableBody>
       </EdgeTable>
+      {data.length > 6 && <button type="button" aria-expanded={showAll} onClick={() => setShowAll(!showAll)} className="usi-btn usi-btn-g usi-btn-sm mt-2 !text-link">
+        {showAll ? t("Pokaż mniej") : t("Pokaż wszystkich ({{value0}})", { value0: data.length })}
+      </button>}
+    </Section>
+  )
+}
+
+/** DEC-AI-CASE-TAGS-001: what the resolved Cases were about. */
+function TagPerformanceCard({ data, onSelect }: { data: TagPerformance[]; onSelect: (tag: string) => void }) {
+  const t = useT()
+  const enabled = useAiStatus().data?.caseTagsAvailable
+  const tagged = data.some((item) => item.tag)
+  const compared = data.some((item) => item.previousResolved !== undefined)
+  return (
+    <Section title={t("Tagi zamkniętych spraw")} description={t("Czego dotyczyły sprawy rozwiązane w wybranym okresie. Tag nadaje AI po zamknięciu.")} className="min-w-0">
+      {!tagged ? <p data-tags-empty className="mt-3 text-[13px] text-muted-foreground">
+        {enabled ? t("W tym okresie nie ma jeszcze otagowanych spraw. Tag pojawia się zwykle do minuty po zamknięciu.")
+          : t("Tagowanie jest wyłączone. Administrator włącza je w Ustawienia → AI i tłumaczenie.")}
+      </p> : <EdgeTable className="[&_td]:px-2.5 [&_th]:px-2.5">
+        <TableHeader><TableRow><TableHead>{t("Tag")}</TableHead><TableHead className="w-[28%]">{t("Udział")}</TableHead><TableHead className="text-right">{t("Rozwiązane")}</TableHead>{compared && <TableHead className="text-right">{t("Poprzedni okres")}</TableHead>}<TableHead className="text-right"><span className="inline-flex items-center gap-1">SLA<MetricHint label={t("SLA: pierwsza odpowiedź")} definition={metricDefinitions.sla} /></span></TableHead><TableHead className="text-right">{t("Śr. rozwiązanie")}</TableHead></TableRow></TableHeader>
+        <TableBody>{data.map((item) => <TableRow key={item.tag ?? ""} data-tag-row={item.tag ?? ""}>
+          <TableCell>{item.tag
+            ? <button type="button" className="rounded text-left hover:underline" onClick={() => onSelect(item.tag!)} title={t("Filtruj statystyki: {{value0}}", { value0: item.tag })}>{item.tag}</button>
+            : <span className="text-muted-foreground">{t("Bez tagu")}</span>}</TableCell>
+          <TableCell><span className="flex items-center gap-2">
+            <span aria-hidden="true" className="h-2 min-w-0 flex-1 overflow-hidden rounded bg-border"><span className={cn("block h-full rounded", item.tag ? "bg-primary" : "bg-[var(--usi-pal)]")} style={{ width: `${item.share * 100}%` }} /></span>
+            <span className="usi-mono-p w-[42px] text-right tabular-nums">{formatPercent(item.share)}</span>
+          </span></TableCell>
+          <TableCell className="usi-mono-p text-right tabular-nums">{formatNumber(item.resolved)}</TableCell>
+          {compared && <TableCell className="usi-mono-p text-right text-muted-foreground tabular-nums">{formatNumber(item.previousResolved ?? 0)}</TableCell>}
+          <TableCell className="text-right"><SlaBadge value={item.slaPercentage} /></TableCell>
+          <TableCell className="usi-mono-p text-right tabular-nums">{formatMaybeDuration(item.averageResolutionMinutes)}</TableCell>
+        </TableRow>)}</TableBody>
+      </EdgeTable>}
     </Section>
   )
 }
@@ -752,7 +844,7 @@ function HeatmapRow({ day, dayIndex, hours, max, getPoint }: { day: string; dayI
       <span className="text-[11.5px] leading-[26px] text-muted-foreground">{day}</span>
       {hours.map((hour) => {
         const value = getPoint(dayIndex, hour)?.value ?? 0
-        const label = t("{{value0}}, {{value1}}:00–{{value2}}:00 · {{value3}} case’ów", { value0: day, value1: hour, value2: hour + 3, value3: value })
+        const label = t("{{value0}}, {{value1}}:00-{{value2}}:00 · {{value3}} case’ów", { value0: day, value1: hour, value2: hour + 3, value3: value })
         return <span key={`${day}-${hour}`} role="img" aria-label={label} title={label} data-heat={value} className="h-[26px] rounded bg-primary" style={{ opacity: 0.08 + value / max * 0.92 }} />
       })}
     </>
@@ -788,7 +880,7 @@ function PerformanceTable({ data }: { data: UserPerformance[] }) {
             <SortableHead label={t("Mediana odpowiedzi")} sortKey="medianResponseMinutes" sort={sort} onSort={setSorting} align="right" definition={metricDefinitions.median} />
             <SortableHead label={t("P90 odpowiedzi")} sortKey="p90ResponseMinutes" sort={sort} onSort={setSorting} align="right" definition={metricDefinitions.p90} />
             <SortableHead label={t("Śr. rozwiązanie")} sortKey="averageResolutionMinutes" sort={sort} onSort={setSorting} align="right" definition={metricDefinitions.resolution} />
-            <SortableHead label="SLA" hint={t("SLA – pierwsza odpowiedź")} sortKey="slaPercentage" sort={sort} onSort={setSorting} align="right" definition={metricDefinitions.userSla} />
+            <SortableHead label="SLA" hint={t("SLA: pierwsza odpowiedź")} sortKey="slaPercentage" sort={sort} onSort={setSorting} align="right" definition={metricDefinitions.userSla} />
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -829,7 +921,7 @@ function SortableHead({ label, hint, sortKey, sort, onSort, align = "left", defi
 }
 
 function SlaBadge({ value }: { value: number | null }) {
-  if (value === null) return <span className="usi-chip usi-c-pa">—</span>
+  if (value === null) return <span className="usi-chip usi-c-pa">-</span>
   return <span className={cn("usi-chip usi-mono-p tabular-nums", value >= 0.85 ? "usi-c-ok" : value >= 0.7 ? "usi-c-rk" : "usi-c-br")}>{formatPercent(value)}</span>
 }
 
@@ -854,11 +946,11 @@ function DashboardFilterSelect({ value, onChange, options, label, allLabel }: { 
 const axisTick = { fill: "var(--usi-mu)", fontSize: 11 }
 
 function formatMaybeDuration(value: number | null) {
-  return value === null ? "—" : formatDuration(value)
+  return value === null ? "-" : formatDuration(value)
 }
 
 function formatMaybePercent(value: number | null) {
-  return value === null ? "—" : formatPercent(value)
+  return value === null ? "-" : formatPercent(value)
 }
 
 function getComparisonLabel(preset: DatePreset, range?: string) {
@@ -880,6 +972,6 @@ function formatLongDate(value: ReactNode) {
 function formatRange(from: string, to: string) {
   const format = (value: string) => value
     ? new Intl.DateTimeFormat(locale(), { day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(`${value}T12:00:00.000Z`))
-    : "—"
-  return `${format(from)} – ${format(to)}`
+    : "-"
+  return `${format(from)} - ${format(to)}`
 }

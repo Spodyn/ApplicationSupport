@@ -11,14 +11,15 @@ import {
   useTranslateMessage, type useInboxWorkflow,
 } from "@/lib/services/queries"
 import { aiError, userError } from "@/lib/i18n/errors"
-import { languageName, replyLanguage } from "@/lib/domain/ai"
+import { aiPauseReason, languageName, replyLanguage } from "@/lib/domain/ai"
 import { useLanguagePreference, useT } from "@/lib/i18n/provider"
 import { cn } from "@/lib/utils"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { InitialsAvatar } from "@/components/design-system/initials-avatar"
 import { notify } from "@/components/design-system/notify"
 import { channelLabels } from "@/lib/domain/labels"
-import { acceptsAttachments, replyLengthLimit, whatsappWindowClosed } from "@/lib/domain/messaging-channels"
+import { applyMentions, hasRichFormatting, richWords } from "@/lib/domain/rich-text"
+import { acceptsAttachments, acceptsFormatting, acceptsMentions, replyLengthLimit, whatsappWindowClosed } from "@/lib/domain/messaging-channels"
 import type { ReplyContext } from "@/lib/domain/saved-replies"
 import { useSendShortcut } from "@/lib/services/send-shortcut"
 import { useInboxDraft } from "./inbox-drafts"
@@ -65,8 +66,7 @@ export function ConversationPanel({
   const t = useT()
   const [savedDraft, updateDraft] = useInboxDraft(item.id)
   const { body: draft, note: noteDraft, noteMode, files } = savedDraft
-  // Clearing the reply also drops the markdown flag set by an inserted formatted template.
-  const setDraft = (body: string) => updateDraft({ body, submission: undefined, ...(body.trim() ? {} : { markdown: false }) })
+  const setDraft = (body: string) => updateDraft({ body, submission: undefined, ...(body.trim() ? {} : { mentions: undefined }) })
   const setNoteDraft = (note: string) => updateDraft({ note, noteKey: undefined })
   const setNoteMode = (noteMode: boolean) => updateDraft({ noteMode })
   const setFiles = (files: File[]) => updateDraft({ files, submission: undefined })
@@ -100,10 +100,11 @@ export function ConversationPanel({
   const assignees = useInboxAssignees(record?.id, actionDialog === "admin")
   const { data: currentUser } = useCurrentUser()
   const sendShortcut = useSendShortcut(currentUser?.id)
-  const canManageIntegrations = currentUser?.role === "admin" && currentUser.effectivePermissions.includes("manage_integrations")
+  const canManageIntegrations = Boolean(currentUser?.effectivePermissions.includes("manage_integrations"))
   // DEC-AI-GEMINI-001 / DEC-TRANSLATION-001: the server's status decides which assistance is offered.
   const interfaceLanguage = useLanguagePreference().selectedLanguage
   const ai = useAiStatus().data
+  const aiPaused = ai && aiPauseReason(ai)
   const summary = useAiSummary(item.id)
   const suggestion = useAiReplySuggestion(item.id)
   const translations = useCaseTranslations(record?.id, Boolean(ai?.translationAvailable))
@@ -135,6 +136,7 @@ export function ConversationPanel({
     : item.platform === "teams" ? t("Odpowiedź w Microsoft Teams")
     : item.platform === "email" ? t("Odpowiedź e-mailem")
     : item.platform === "whatsapp" ? t("Odpowiedź w WhatsApp")
+    : item.platform === "teams_personal" ? t("Odpowiedź w prywatnym Teams")
     : item.platform === "discord" ? t("Odpowiedź w Discordzie") : t("Odpowiedź w Telegramie")
   // The server withholds REPLY once the window closes; the banner only explains why (DEC-WHATSAPP-CHANNEL-001).
   const windowClosed = Boolean(record) && whatsappWindowClosed(item.platform, record?.replyWindowClosesAt)
@@ -158,6 +160,13 @@ export function ConversationPanel({
     setFiles(next)
   }
 
+  /** Text without formatting is sent exactly as written. */
+  const formatted = (text: string): Pick<InboxSendInput, "body" | "bodyFormat"> => {
+    if (!acceptsFormatting(item.platform)) return { body: text, bodyFormat: "plain" }
+    const body = acceptsMentions(item.platform) ? applyMentions(text, savedDraft.mentions) : text
+    return { body, bodyFormat: hasRichFormatting(body) ? "markdown" : "plain" }
+  }
+
   const send = async () => {
     if (!(noteMode ? canNote : canReply) || !hasContent || sending.current || submitting) return
     sending.current = true
@@ -178,14 +187,13 @@ export function ConversationPanel({
       return
     }
     const submission: InboxSendInput = savedDraft.submission ?? {
-      body: draft, attachments: files, idempotencyKey: crypto.randomUUID(), replyToMessageId: quotedId,
-      bodyFormat: savedDraft.markdown && (item.platform === "slack" || item.platform === "teams") ? "markdown" : "plain",
+      ...formatted(draft), attachments: files, idempotencyKey: crypto.randomUUID(), replyToMessageId: quotedId,
     }
     updateDraft({ submission })
     setSendError(null)
     try {
       await workflow.sendMessage.mutateAsync(submission)
-      updateDraft({ body: "", files: [], submission: undefined, replyToMessageId: undefined, markdown: false })
+      updateDraft({ body: "", files: [], submission: undefined, replyToMessageId: undefined, mentions: undefined })
     } catch (error) {
       setSendError(error instanceof Error ? error : new Error(t("Nie udało się wysłać odpowiedzi.")))
     } finally {
@@ -202,7 +210,7 @@ export function ConversationPanel({
   const suggestReply = () => suggestion.mutate(draft, {
     onSuccess: (text) => {
       if (!text.trim()) return
-      updateDraft({ body: text, submission: undefined, markdown: false })
+      updateDraft({ body: text, submission: undefined })
       requestAnimationFrame(() => replyInput.current?.focus())
     },
   })
@@ -218,10 +226,10 @@ export function ConversationPanel({
     const original = draft
     try {
       const sent = await workflow.sendMessage.mutateAsync({
-        body: translated, attachments: files, idempotencyKey: translatedAttempt.current.key, replyToMessageId: quotedId, bodyFormat: "plain",
+        ...formatted(translated), attachments: files, idempotencyKey: translatedAttempt.current.key, replyToMessageId: quotedId,
       })
       translatedAttempt.current = null
-      updateDraft({ body: "", files: [], submission: undefined, replyToMessageId: undefined, markdown: false })
+      updateDraft({ body: "", files: [], submission: undefined, replyToMessageId: undefined, mentions: undefined })
       setTranslatedOpen(false)
       if (sent.id) recordOrigin.mutate({ messageId: sent.id, originalText: original, targetLanguage: customerLanguage })
     } catch (error) {
@@ -377,8 +385,8 @@ export function ConversationPanel({
           {canReassign && <button type="button" onClick={() => setActionDialog("admin")} className="usi-btn usi-btn-sm usi-btn-adm"><ShieldCheck className="size-[15px]" aria-hidden="true" />{t("Przypisz innemu agentowi…")}</button>}
           {canForceResolve && <button type="button" onClick={() => setActionDialog("force")} className="usi-btn usi-btn-sm usi-btn-adm"><ShieldCheck className="size-[15px]" aria-hidden="true" />{t("Wymuś rozwiązanie…")}</button>}
           {ai?.aiAvailable && record && <button type="button" data-ai-summary-trigger onClick={() => summary.mutate()}
-            disabled={summary.isPending || ai.aiQuotaExhausted || messages.length === 0} aria-busy={summary.isPending}
-            title={ai.aiQuotaExhausted ? t("Limit AI na dziś wyczerpany") : t("Krótkie podsumowanie rozmowy przygotowane przez AI")}
+            disabled={summary.isPending || Boolean(aiPaused) || messages.length === 0} aria-busy={summary.isPending}
+            title={aiPaused ? t(aiPaused) : t("Krótkie podsumowanie rozmowy przygotowane przez AI")}
             className="usi-btn usi-btn-sm usi-btn-g sm:ml-auto"><Sparkles className="size-4" aria-hidden="true" />{summary.isPending ? t("Podsumowywanie…") : t("Podsumuj")}</button>}
         </div>
         {record?.snoozedForCurrentUserUntil && <p className="mt-2 text-xs text-ink2" data-active-snooze>
@@ -393,6 +401,9 @@ export function ConversationPanel({
       <div ref={scroller} data-conversation-scroller onScroll={(event) => {
         const element = event.currentTarget
         following.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80
+      }} onLoadCapture={(event) => {
+        // A picture gets its height only after it loads and would push the newest message out of view.
+        if (following.current) event.currentTarget.scrollTop = event.currentTarget.scrollHeight
       }} className="usi-scroll min-h-0 min-w-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-[900px] flex-col gap-3.5 px-3 py-[18px] sm:px-6">
           {record?.relatedCase?.id && !hasOlderMessages && <PreviousCaseHistory key={record.relatedCase.id}
@@ -423,7 +434,7 @@ export function ConversationPanel({
 
       {quotedId && !noteMode && (
         <div data-quoted-message className="flex items-center justify-between gap-2 border-t border-border px-3 py-1 text-xs">
-          <span className="min-w-0 truncate">{quoted ? quoted.body || quoted.attachments?.map((file) => file.fileName).join(", ") : t("Wybrana wiadomość")}</span>
+          <span className="min-w-0 truncate">{quoted ? (quoted.format === "markdown" ? richWords(quoted.body) : quoted.body) || quoted.attachments?.map((file) => file.fileName).join(", ") : t("Wybrana wiadomość")}</span>
           <button type="button" disabled={submitting} className="usi-btn usi-btn-g usi-btn-sm shrink-0" onClick={() => setQuotedId(undefined)}>
             {t("Usuń cytowaną wiadomość")}
           </button>
@@ -439,8 +450,8 @@ export function ConversationPanel({
         attachmentsAllowed={acceptsAttachments(item.platform)} replyLimit={replyLengthLimit(item.platform)}
         replyUnavailable={windowClosed ? t("Okno odpowiedzi zamknięte, możesz odpisać, gdy klient napisze ponownie") : undefined}
         assist={!noteMode && canReply && (ai?.aiAvailable || customerLanguage) ? <>
-          {ai?.aiAvailable && (ai.aiQuotaExhausted
-            ? <span data-ai-quota className="whitespace-nowrap text-[12.5px] text-muted-foreground">{t("Limit AI na dziś wyczerpany")}</span>
+          {ai?.aiAvailable && (aiPaused
+            ? <span data-ai-quota className="whitespace-nowrap text-[12.5px] text-muted-foreground">{t(aiPaused)}</span>
             : <button type="button" data-ai-suggest onClick={suggestReply} disabled={submitting || suggestion.isPending} aria-busy={suggestion.isPending}
               title={t("AI przygotuje szkic na podstawie rozmowy i tego, co już napisałeś. Sprawdź go przed wysłaniem.")}
               className="inline-flex items-center gap-1.5 whitespace-nowrap rounded text-[12.5px] text-ink2 hover:text-foreground disabled:pointer-events-none disabled:opacity-50">
@@ -457,8 +468,14 @@ export function ConversationPanel({
         savedReplies={{
           platform: item.platform,
           context: replyContext,
-          onInsert: (body, markdown) => updateDraft({ body, submission: undefined, markdown: markdown || Boolean(savedDraft.markdown && body.trim()) }),
-        }} />
+          onInsert: (body) => updateDraft({ body, submission: undefined }),
+        }}
+        formatting={acceptsFormatting(item.platform) ? {
+          slack: item.platform === "slack",
+          mentionCaseId: acceptsMentions(item.platform) ? record?.id : undefined,
+          mentions: savedDraft.mentions,
+          onMention: (target) => updateDraft({ mentions: { ...savedDraft.mentions, [target.name]: target.id }, submission: undefined }),
+        } : undefined} />
 
       {translatedOpen && customerLanguage && <SendTranslatedDialog draft={draft} language={customerLanguage} submitting={submitting}
         sendError={translatedError} onClose={() => setTranslatedOpen(false)} onSend={(text) => void sendTranslated(text)} />}

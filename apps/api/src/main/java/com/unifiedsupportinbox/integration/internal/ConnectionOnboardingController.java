@@ -29,7 +29,11 @@ class ConnectionOnboardingController {
     record RuntimeView(IntegrationProvider provider,String callbackUrl,boolean botConfigured,String clientId) { }
     record View(UUID integrationId,boolean automaticDiscovery,String state,String callbackUrl,boolean botConfigured,
             UUID teamId,UUID defaultCustomerId,Instant lastDiscoveredAt,Instant nextDiscoveryAt,String errorCode,int discoveredChannels) { }
-    record TeamsInput(String displayName,String team,UUID defaultCustomerId,Boolean automaticDiscovery) { }
+    record TeamsInput(String displayName,String team,UUID defaultCustomerId,Boolean automaticDiscovery,TeamsApplicationInput application) { }
+    /** Optional own Microsoft application of the connection; without it the application of this server is used. */
+    record TeamsApplicationInput(UUID clientId,UUID tenantId,String clientSecret) {
+        @Override public String toString(){return "TeamsApplicationInput[redacted]";}
+    }
     record SlackInput(String displayName,String workspaceExternalId,String workspaceName,String secretRef,Boolean automaticDiscovery) { }
     record DiscoveryInput(boolean automaticDiscovery) { }
 
@@ -46,14 +50,17 @@ class ConnectionOnboardingController {
         if (!telegramConfigured()) {
             throw ApiProblemException.conflict("Telegram account integration is unavailable on this deployment.");
         }
-        var existing = repository.findAll().stream()
-                .filter(row -> row.provider() == IntegrationProvider.TELEGRAM
-                        && TelegramAccountRuntime.WORKSPACE.equals(row.workspaceExternalId()))
-                .findFirst();
-        if (existing.isPresent()) return existing.get().toView();
+        var accounts = repository.findAll().stream().filter(row -> row.provider() == IntegrationProvider.TELEGRAM
+                && TelegramAccountRuntime.accountWorkspace(row.workspaceExternalId())).toList();
+        // An account nobody has signed in to yet is finished first; otherwise every call adds another account.
+        var unfinished = accounts.stream().filter(row -> row.status() != IntegrationStatus.DISABLED
+                && !telegram.getObject().signedIn(row.id())).findFirst();
+        if (unfinished.isPresent()) return unfinished.get().toView();
+        String name = accounts.isEmpty() ? "Telegram" : "Telegram " + (accounts.size() + 1);
         return integrations.create(actor, new IntegrationService.IntegrationConfigurationInput(
-                IntegrationProvider.TELEGRAM, "Telegram", TelegramAccountRuntime.WORKSPACE,
-                "Telegram", TelegramAccountRuntime.SECRET_REF));
+                IntegrationProvider.TELEGRAM, name,
+                accounts.isEmpty() ? TelegramAccountRuntime.WORKSPACE : TelegramAccountRuntime.WORKSPACE + ":" + UUID.randomUUID(),
+                name, TelegramAccountRuntime.SECRET_REF));
     }
 
     private boolean telegramConfigured() {
@@ -115,7 +122,12 @@ class ConnectionOnboardingController {
     @PutMapping("/{integrationId}/teams") @Transactional
     IntegrationView updateTeams(@PathVariable UUID integrationId,@RequestBody TeamsInput input,Authentication actor) {return saveTeams(integrationId,input,actor);}
     private IntegrationView saveTeams(UUID id,TeamsInput input,Authentication actor) {
-        authorize(actor);var r=runtime(IntegrationProvider.TEAMS,id);
+        authorize(actor);var r=runtime(IntegrationProvider.TEAMS,id);var own=input.application();
+        if(own!=null) {
+            if(own.clientId()==null||own.tenantId()==null||own.clientSecret()==null||own.clientSecret().isBlank()||own.clientSecret().length()>512)
+                throw ApiProblemException.validationFailed("Enter the application ID, the tenant ID and the client secret.");
+            r=new ProviderConnectionRuntime.Runtime(r.callbackUrl(),own.clientId().toString(),own.tenantId().toString(),r.secretRef(),true);
+        }
         UUID team=TeamIdentifier.parse(input.team(),r.tenantId());
         var current=id==null?null:existing(id,IntegrationProvider.TEAMS);
         var previous=id==null?Optional.<ProviderConnectionConfiguration.TeamScope>empty():configuration.teamScope(id);
@@ -132,13 +144,22 @@ class ConnectionOnboardingController {
                 repository.updateHealthPreservingLastEvent(id,current.health(),current.lastErrorCode());saved=repository.findById(id).orElseThrow().toView();
             }
         }
+        if(own!=null) {
+            byte[] secret=own.clientSecret().strip().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            try {
+                String ref=runtimeOf(IntegrationProvider.TEAMS).useOwnApplication(saved.id(),own.clientId().toString(),own.tenantId().toString(),secret);
+                boolean enabled=saved.status()==IntegrationStatus.ENABLED;
+                saved=integrations.update(actor,saved.id(),new IntegrationService.IntegrationConfigurationInput(IntegrationProvider.TEAMS,input.displayName(),tenant,input.displayName(),ref));
+                if(enabled)saved=integrations.setStatus(actor,saved.id(),IntegrationStatus.ENABLED);
+            } finally{java.util.Arrays.fill(secret,(byte)0);}
+        }
         if(input.automaticDiscovery()!=null)configuration.configure(saved.id(),input.automaticDiscovery());
         audit.append(AuditActors.type(actor),AuditActors.userId(actor),"TEAMS_TEAM_SELECTED","integration",saved.id(),null,Map.of("teamId",team.toString(),"defaultCustomerId",input.defaultCustomerId().toString()));
         return saved;
     }
     @GetMapping(value="/teams/package",produces="application/octet-stream")
-    ResponseEntity<org.springframework.core.io.Resource> installationPackage(Authentication actor) {
-        authorize(actor);var r=runtime(IntegrationProvider.TEAMS,null);
+    ResponseEntity<org.springframework.core.io.Resource> installationPackage(@RequestParam(required=false) UUID integrationId,Authentication actor) {
+        authorize(actor);var r=runtime(IntegrationProvider.TEAMS,integrationId);
         if(!r.configured())throw ApiProblemException.validationFailed("Configure the Teams bot on this server before downloading its installation package.");
         return ResponseEntity.ok().header(HttpHeaders.CONTENT_DISPOSITION,"attachment; filename=application-support-teams.zip")
                 .cacheControl(CacheControl.noStore()).body(new org.springframework.core.io.ByteArrayResource(packages.create(r.clientId(),r.callbackUrl())));
@@ -152,7 +173,10 @@ class ConnectionOnboardingController {
                 team.map(ProviderConnectionConfiguration.TeamScope::defaultCustomerId).orElse(null),settings.lastDiscoveredAt(),settings.nextDiscoveryAt(),settings.errorCode(),settings.discoveredChannels());
     }
     private ProviderConnectionRuntime.Runtime runtime(IntegrationProvider provider,UUID id) {
-        return runtime.stream().filter(r->r.provider()==provider).findFirst().orElseThrow(()->ApiProblemException.validationFailed("Provider setup is not supported.")).runtime(id);
+        return runtimeOf(provider).runtime(id);
+    }
+    private ProviderConnectionRuntime runtimeOf(IntegrationProvider provider) {
+        return runtime.stream().filter(r->r.provider()==provider).findFirst().orElseThrow(()->ApiProblemException.validationFailed("Provider setup is not supported."));
     }
     private static RuntimeView view(IntegrationProvider provider,ProviderConnectionRuntime.Runtime r){return new RuntimeView(provider,r.callbackUrl(),r.configured(),r.clientId());}
     private IntegrationRecord existing(UUID id,IntegrationProvider provider) {
@@ -160,7 +184,6 @@ class ConnectionOnboardingController {
         if(current.provider()!=provider)throw ApiProblemException.validationFailed("Integration provider cannot be changed.");return current;
     }
     private static void authorize(Authentication actor) {
-        if(actor==null||!actor.isAuthenticated()||actor.getAuthorities().stream().noneMatch(a->a.getAuthority().equals("ROLE_ADMIN"))
-                ||actor.getAuthorities().stream().noneMatch(a->a.getAuthority().equals("manage_integrations")))throw ApiProblemException.accessDenied();
+        if(actor==null||!actor.isAuthenticated()||actor.getAuthorities().stream().noneMatch(a->a.getAuthority().equals("manage_integrations")))throw ApiProblemException.accessDenied();
     }
 }

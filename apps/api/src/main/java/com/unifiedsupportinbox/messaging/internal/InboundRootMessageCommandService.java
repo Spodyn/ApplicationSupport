@@ -4,6 +4,7 @@ import com.unifiedsupportinbox.cases.CaseCreationService;
 import com.unifiedsupportinbox.cases.CaseStatus;
 import com.unifiedsupportinbox.integration.IntegrationProvider;
 import com.unifiedsupportinbox.messaging.InboundMessageCommandHandler;
+import com.unifiedsupportinbox.messaging.InboundMessageMutationPendingException;
 import com.unifiedsupportinbox.readstate.CustomerMessageUnreadService;
 import com.unifiedsupportinbox.ooo.OutOfOfficeResponder;
 import com.unifiedsupportinbox.sla.CaseResponseCycles;
@@ -64,8 +65,11 @@ class InboundRootMessageCommandService implements InboundMessageCommandHandler {
         if (command.mutation() != Mutation.CREATE) return mutations.apply(command);
 
         if (command.provider() == IntegrationProvider.SLACK || command.provider() == IntegrationProvider.TEAMS) {
-            Result existing = findSlackMessage(command);
+            Result existing = findProviderMessage(command);
             if (existing != null) return existing;
+            if (command.provider() == IntegrationProvider.TEAMS && supportReplyInFlight(command)) {
+                throw new InboundMessageMutationPendingException();
+            }
         }
 
         var recovery = jdbc.query("""
@@ -101,7 +105,7 @@ class InboundRootMessageCommandService implements InboundMessageCommandHandler {
                     created_at,
                     correlation_id, recovery_source, resync_task_id
                 )
-                VALUES (?, ?, ?, 'CUSTOMER', NULL, ?, ?, ?, 'PLAIN_TEXT', TRUE, NULL, ?, %s, ?, ?, ?)
+                VALUES (?, ?, ?, 'CUSTOMER', NULL, ?, ?, ?, ?, TRUE, NULL, ?, %s, ?, ?, ?)
                 ON CONFLICT (case_id, external_message_id)
                     WHERE external_message_id IS NOT NULL
                 DO NOTHING
@@ -114,10 +118,11 @@ class InboundRootMessageCommandService implements InboundMessageCommandHandler {
                     preparedStatement.setString(4, command.authorExternalId());
                     preparedStatement.setString(5, command.authorName());
                     preparedStatement.setString(6, command.body());
-                    preparedStatement.setObject(7, utc(command.providerOccurredAt()));
-                    preparedStatement.setString(8, command.correlationId());
-                    preparedStatement.setString(9, recovery == null ? null : recovery.source());
-                    preparedStatement.setObject(10, recovery == null ? null : recovery.task());
+                    preparedStatement.setString(7, command.bodyFormat().name());
+                    preparedStatement.setObject(8, utc(command.providerOccurredAt()));
+                    preparedStatement.setString(9, command.correlationId());
+                    preparedStatement.setString(10, recovery == null ? null : recovery.source());
+                    preparedStatement.setObject(11, recovery == null ? null : recovery.task());
                 },
                 (resultSet, rowNumber) -> new PersistedMessage(resultSet.getObject("id", UUID.class),
                         resultSet.getObject("created_at", OffsetDateTime.class).toInstant()));
@@ -158,13 +163,14 @@ class InboundRootMessageCommandService implements InboundMessageCommandHandler {
         if (caseResult.created() && caseResult.status() == CaseStatus.NEW) {
             // DEC-ROUTING-RULES-001: rules give a brand-new Case its owner; a follow-up message never re-routes.
             routing.route(new NewCaseRouting.NewCase(caseResult.caseId(), caseResult.channelId(), caseResult.customerId(),
-                    command.body(), null, command.correlationId()));
+                    com.unifiedsupportinbox.messaging.RichText.words(command.body(), command.bodyFormat()), null, command.correlationId()));
         }
         outOfOffice.customerMessageReceived(caseResult.caseId(), null, command.correlationId());
         return new Result(messageId, caseResult.caseId(), true);
     }
 
-    private Result findSlackMessage(Command command) {
+    /** A customer Message, or our own SUPPORT_ACCOUNT reply coming back from a webhook or history. */
+    private Result findProviderMessage(Command command) {
         // Serialize equivalent callbacks even if their Case is resolved between deliveries.
         String identity = command.integrationId() + ":" + command.channelId() + ":" + command.externalMessageId();
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> { }, identity);
@@ -172,12 +178,26 @@ class InboundRootMessageCommandService implements InboundMessageCommandHandler {
                 SELECT m.id, m.case_id
                 FROM cases c JOIN messages m ON m.case_id = c.id
                 WHERE c.integration_id = ? AND c.channel_id = ? AND m.external_message_id = ?
-                  AND m.inbound AND m.kind = 'CUSTOMER'
+                  AND ((m.inbound AND m.kind = 'CUSTOMER')
+                    OR (m.kind = 'SUPPORT' AND m.sender_mode = 'SUPPORT_ACCOUNT'))
                 ORDER BY m.created_at, m.id
                 LIMIT 1
                 """, (rs, row) -> new Result(rs.getObject("id", UUID.class),
                 rs.getObject("case_id", UUID.class), false),
                 command.integrationId(), command.channelId(), command.externalMessageId()).stream().findFirst().orElse(null);
+    }
+
+    /**
+     * Graph returns a reply's id only with the send result and accepts no client id, so an early echo cannot be
+     * told from a customer message. Intake of the channel waits (the event is retried) until the result is stored.
+     */
+    private boolean supportReplyInFlight(Command command) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM cases c JOIN messages m ON m.case_id = c.id
+                    WHERE c.integration_id = ? AND c.channel_id = ? AND m.kind = 'SUPPORT'
+                      AND m.sender_mode = 'SUPPORT_ACCOUNT' AND m.delivery_status = 'SENDING'
+                      AND m.external_message_id IS NULL)
+                """, Boolean.class, command.integrationId(), command.channelId()));
     }
 
     private UUID existingMessageId(UUID caseId, String externalMessageId) {

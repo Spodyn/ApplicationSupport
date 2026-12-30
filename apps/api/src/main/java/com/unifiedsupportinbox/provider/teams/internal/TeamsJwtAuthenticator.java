@@ -12,7 +12,6 @@ import java.time.*;
 import java.util.List;
 import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
@@ -20,21 +19,24 @@ import tools.jackson.databind.JsonNode;
 @Component
 class TeamsJwtAuthenticator {
     private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger(TeamsJwtAuthenticator.class);
-    private final String clientId, tenantId;
+    private final TeamsApplications applications;
     private final Supplier<SigningKeys> keys;
     private final Clock clock;
 
-    @Autowired TeamsJwtAuthenticator(@Value("${usi.providers.teams.client-id:}") String clientId,
-            @Value("${usi.providers.teams.tenant-id:}") String tenantId) {
-        this(clientId, tenantId, new MicrosoftKeys(), Clock.systemUTC());
+    @Autowired TeamsJwtAuthenticator(TeamsApplications applications) {
+        this(applications, new MicrosoftKeys(), Clock.systemUTC());
     }
     TeamsJwtAuthenticator(String clientId, String tenantId, Supplier<SigningKeys> keys, Clock clock) {
-        this.clientId = clientId; this.tenantId = tenantId; this.keys = keys; this.clock = clock;
+        this(new TeamsApplications(clientId, tenantId), keys, clock);
     }
-    void authenticate(String authorization, JsonNode activity) {
+    TeamsJwtAuthenticator(TeamsApplications applications, Supplier<SigningKeys> keys, Clock clock) {
+        this.applications = applications; this.keys = keys; this.clock = clock;
+    }
+    /** Returns the application whose bot sent the activity. */
+    TeamsApplications.Application authenticate(String authorization, JsonNode activity) {
         String stage = "TOKEN_FORMAT";
         try {
-            if (clientId.isBlank() || tenantId.isBlank() || authorization == null
+            if (authorization == null
                     || !authorization.startsWith("Bearer ") || authorization.length() > 16384) throw denied();
             SignedJWT jwt = SignedJWT.parse(authorization.substring(7));
             if (!JWSAlgorithm.RS256.equals(jwt.getHeader().getAlgorithm())) throw denied();
@@ -48,9 +50,10 @@ class TeamsJwtAuthenticator {
             if (endorsements != null && (!(endorsements instanceof List<?> list) || !list.contains("msteams"))) throw denied();
             stage = "TOKEN_CLAIMS";
             var claims = jwt.getJWTClaimsSet();
+            var audience = claims.getAudience();
             Instant now = clock.instant();
             if (!"https://api.botframework.com".equals(claims.getIssuer())
-                    || !claims.getAudience().contains(clientId)
+                    || audience.isEmpty()
                     || claims.getExpirationTime() == null || claims.getNotBeforeTime() == null
                     || claims.getExpirationTime().toInstant().isBefore(now.minusSeconds(60))
                     || claims.getNotBeforeTime().toInstant().isAfter(now.plusSeconds(60))) throw denied();
@@ -60,9 +63,12 @@ class TeamsJwtAuthenticator {
             stage = "CHANNEL_BINDING";
             if (!"msteams".equals(activity.path("channelId").asText())) throw denied();
             stage = "TENANT_BINDING";
-            if (!tenantId.equals(activity.path("channelData").path("tenant").path("id").asText())) throw denied();
+            var tenants = applications.ofTenant(activity.path("channelData").path("tenant").path("id").asText());
+            var application = tenants.stream().filter(candidate -> audience.contains(candidate.clientId())).findFirst()
+                    .orElseThrow(TeamsJwtAuthenticator::denied);
             stage = "RECIPIENT_BINDING";
-            if (!List.of(clientId, "28:" + clientId).contains(activity.path("recipient").path("id").asText())) throw denied();
+            if (!application.isBot(activity.path("recipient").path("id").asText())) throw denied();
+            return application;
         } catch (Exception failure) {
             // Provider key/token details must never reach logs or problem responses.
             LOGGER.warn("Teams callback authentication rejected; stage={}", stage);

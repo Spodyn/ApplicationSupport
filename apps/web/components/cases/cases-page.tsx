@@ -181,7 +181,7 @@ function CaseWorkspace({
   const now = useSlaClock(Boolean(detailQuery.data?.sla.operational || records.some((record) => record.sla.operational)))
   const presentations = useMemo(() => records.map((record) => toPresentation(record, t, now)), [records, t, now])
   const aiStatus = useAiStatus()
-  const insightsQuery = useCaseInsights(records.map((record) => record.id), Boolean(aiStatus.data?.aiAvailable))
+  const insightsQuery = useCaseInsights(records.map((record) => record.id), Boolean(aiStatus.data?.aiAvailable || aiStatus.data?.caseTagsAvailable))
   const insights = useMemo(() => new Map((insightsQuery.data ?? []).map((insight) => [insight.caseId, insight])), [insightsQuery.data])
   const detail = detailQuery.data
   const listed = presentations.find((item) => item.id === selectedId)
@@ -347,7 +347,7 @@ function CaseWorkspace({
               <PanelLeft />
             </Button>
             <h1 className="usi-h1">{t("Sprawy")}</h1>
-            <span aria-label={t("Liczba spraw")} className="h-[21px] rounded-[11px] border border-border bg-surface2 px-2 text-[11.5px] font-semibold leading-[19px] text-ink2 tabular-nums" data-header-count>{totalCount(quickFilter) ?? "—"}</span>
+            <span aria-label={t("Liczba spraw")} className="h-[21px] rounded-[11px] border border-border bg-surface2 px-2 text-[11.5px] font-semibold leading-[19px] text-ink2 tabular-nums" data-header-count>{totalCount(quickFilter) ?? "-"}</span>
             <NotificationBell onSelect={onOpenCase} />
             <button
               type="button"
@@ -366,7 +366,7 @@ function CaseWorkspace({
               return <QuickFilterButton key={provider} active={provider === activeProvider} label={providerLabel(provider)}
                 descriptionId={`inbox-platform-${provider}-count`}
                 onClick={() => onProviderChange(provider)}>
-                {providerLabel(provider)}<span data-count id={`inbox-platform-${provider}-count`} title={t("Liczba spraw")}>{total ?? "—"}</span>
+                {providerLabel(provider)}<span data-count id={`inbox-platform-${provider}-count`} title={t("Liczba spraw")}>{total ?? "-"}</span>
               </QuickFilterButton>
             })}
             {!providers.length && <p className="text-[13px] text-muted-foreground">{t("Brak skonfigurowanych platform.")}</p>}
@@ -422,7 +422,7 @@ function CaseWorkspace({
                     {!separated && <FilterSelect label={t("Dostawca")} value={providerFilter} onChange={(value) => {
                       setProviderFilter(value as typeof providerFilter)
                       onProviderChange(value ? value as Channel : undefined)
-                    }} options={[{ value: "slack", label: "Slack" }, { value: "teams", label: "Teams" }, { value: "telegram", label: "Telegram" }, { value: "email", label: "E-mail" }, { value: "whatsapp", label: "WhatsApp" }, { value: "discord", label: "Discord" }]} />}
+                    }} options={[{ value: "slack", label: "Slack" }, { value: "teams", label: "Teams" }, { value: "telegram", label: "Telegram" }, { value: "email", label: "E-mail" }, { value: "whatsapp", label: "WhatsApp" }, { value: "discord", label: "Discord" }, { value: "teams_personal", label: "Teams Free" }]} />}
                     <FilterSelect label={t("Właściciel")} value={ownerFilter} onChange={setOwnerFilter} options={(filterOptions.data?.owners ?? []).map((item) => ({ value: item.id, label: item.name }))} />
                     <FilterSelect label={t("Klient")} value={customerFilter} onChange={setCustomerFilter} options={(filterOptions.data?.customers ?? []).map((item) => ({ value: item.id, label: item.name }))} />
                     <FilterSelect label={t("Kanał")} value={channelFilter} onChange={setChannelFilter} options={(filterOptions.data?.channels ?? []).map((item) => ({ value: item.id, label: item.name }))} />
@@ -437,7 +437,7 @@ function CaseWorkspace({
           <div className="grid grid-cols-2 gap-1.5" role="group" aria-label={separated && activeProvider ? t("Szybkie filtry · {{platform}}", { platform: providerLabel(activeProvider) }) : t("Szybkie filtry")}>
             {quickViews.map(([view, label]) => (
               <QuickFilterButton key={view} label={t(label)} descriptionId={"quick-view-count-" + view} active={quickFilter === view} onClick={() => setQuickFilter(view)}>
-                {t(label)} <span data-count data-count-tone={view === "sla" && counts?.sla ? "bad" : undefined} id={"quick-view-count-" + view} data-quick-view-count={view}>{counts?.[view] ?? "—"}</span>
+                {t(label)} <span data-count data-count-tone={view === "sla" && counts?.sla ? "bad" : undefined} id={"quick-view-count-" + view} data-quick-view-count={view}>{counts?.[view] ?? "-"}</span>
               </QuickFilterButton>
             ))}
           </div>

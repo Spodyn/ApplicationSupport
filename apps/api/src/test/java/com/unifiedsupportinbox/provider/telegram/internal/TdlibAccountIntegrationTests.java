@@ -95,11 +95,11 @@ class TdlibAccountIntegrationTests {
                 INSERT INTO integrations(provider,display_name,status,workspace_external_id,secret_ref)
                 VALUES ('TELEGRAM','Synthetic Telegram','CONFIGURING',?,?) RETURNING id
                 """, UUID.class, TelegramAccountRuntime.WORKSPACE, TelegramAccountRuntime.SECRET_REF);
-        var delegatedUser = UsernamePasswordAuthenticationToken.authenticated("synthetic-user", null,
-                List.of(new SimpleGrantedAuthority("ROLE_USER"), new SimpleGrantedAuthority("manage_integrations")));
+        var ordinaryUser = UsernamePasswordAuthenticationToken.authenticated("synthetic-user", null,
+                List.of(new SimpleGrantedAuthority("ROLE_USER")));
         var administrator = UsernamePasswordAuthenticationToken.authenticated("synthetic-admin", null,
                 List.of(new SimpleGrantedAuthority("ROLE_ADMIN"), new SimpleGrantedAuthority("manage_integrations")));
-        assertThatThrownBy(() -> controller.view(delegatedUser, integration)).isInstanceOf(ApiProblemException.class);
+        assertThatThrownBy(() -> controller.view(ordinaryUser, integration)).isInstanceOf(ApiProblemException.class);
         await().atMost(Duration.ofSeconds(15)).until(() -> "WAIT_LOGIN".equals(account.view(integration).state()));
         account.authorize(integration, "phone", "+9996610000");
         await().atMost(Duration.ofSeconds(5)).until(() -> "WAIT_CODE".equals(account.view(integration).state())
@@ -134,6 +134,22 @@ class TdlibAccountIntegrationTests {
         await().atMost(Duration.ofSeconds(12)).until(() -> account.view(integration).discoveredAt() != null);
         assertThat(account.view(integration).state()).isEqualTo("READY");
         assertThatThrownBy(() -> account.provision(2, "1".repeat(32))).isInstanceOf(ApiProblemException.class);
+        // A second account runs beside the first one, but nobody can sign in with the same account twice.
+        assertThat(account.signedIn(integration)).isTrue();
+        UUID another = jdbc.queryForObject("""
+                INSERT INTO integrations(provider,display_name,status,workspace_external_id,secret_ref)
+                VALUES ('TELEGRAM','Second Telegram','CONFIGURING',?,?) RETURNING id
+                """, UUID.class, TelegramAccountRuntime.WORKSPACE + ":second", TelegramAccountRuntime.SECRET_REF);
+        await().atMost(Duration.ofSeconds(15)).until(() -> "WAIT_LOGIN".equals(account.view(another).state()));
+        assertThat(account.view(integration).state()).isEqualTo("READY");
+        account.authorize(another, "qr", null);
+        await().atMost(Duration.ofSeconds(5)).until(() -> "WAIT_PASSWORD".equals(account.view(another).state()));
+        account.authorize(another, "password", "synthetic-passphrase");
+        await().atMost(Duration.ofSeconds(20)).until(() -> java.util.Set.of("ACCOUNT_IN_USE", "WAIT_LOGIN")
+                .contains(account.view(another).state()));
+        assertThat(account.signedIn(another)).isFalse();
+        assertThat(account.view(integration).connected()).isTrue();
+        jdbc.update("UPDATE integrations SET status='DISABLED' WHERE id=?", another);
         assertThat(jdbc.queryForObject("SELECT name FROM channels WHERE integration_id = ?", String.class, integration))
                 .isEqualTo("Synthetic support");
         assertThat(jdbc.queryForObject("SELECT ignored FROM channels WHERE integration_id = ?", Boolean.class, integration))

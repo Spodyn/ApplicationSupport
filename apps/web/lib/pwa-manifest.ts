@@ -4,8 +4,8 @@ import { translate, type Language } from "@/lib/i18n/catalog"
 /** Public, locale-keyed install metadata. Never includes request/user data. */
 export function pwaManifest(language: Language): MetadataRoute.Manifest {
   return {
-    name: "Unified Support Inbox",
-    short_name: "Support Inbox",
+    name: "HDInbox",
+    short_name: "HDInbox",
     description: translate("Ujednolicona skrzynka wsparcia dla Slacka, Microsoft Teams i Telegrama.", undefined, language),
     start_url: "/cases",
     scope: "/",

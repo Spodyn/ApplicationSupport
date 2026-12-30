@@ -70,7 +70,7 @@ const caseDetail = {
   customer: { id: id(2548), name: "Northstar Retail", externalRef: null },
   owner: { id: admin.id, displayName: admin.displayName },
   channel: { id: id(2748), name: "rozliczenia-premium", externalChannelId: "C07RZL2K9QF", groupingStrategy: "SLACK_ROOT_THREAD" },
-  integration: { id: id(8001), provider: "SLACK", displayName: "Slack — Support", workspaceExternalId: "T01", workspaceName: "Firma" },
+  integration: { id: id(8001), provider: "SLACK", displayName: "Slack Support", workspaceExternalId: "T01", workspaceName: "Firma" },
   relatedCase: { id: id(1982), reference: "CASE-00001982" },
   personalState: { lastReadMessageId: null, lastReadAt: null, snoozedUntil: null, snoozedAt: null },
   sla: null, ignoreScore: 0, currentUserHasActiveIgnoreVote: false,
@@ -126,7 +126,7 @@ const conversations = people.map((person) => ({
 }))
 const directMessages = [
   { id: id(7104), senderId: id(4), body: "Can you take #rozliczenia-premium after 15:00?", createdAt: at("14:41") },
-  { id: id(7203), senderId: id(4), body: "Great. I’m in a call 15:00–16:00.", createdAt: at("14:40") },
+  { id: id(7203), senderId: id(4), body: "Great. I’m in a call 15:00-16:00.", createdAt: at("14:40") },
   { id: id(7202), senderId: admin.id, body: "I’ve got it — waiting for the capture log from billing.", createdAt: at("13:53") },
   { id: id(7201), senderId: id(4), body: "Morning! Northstar is asking about the double charge again.", createdAt: at("13:51") },
 ]
@@ -182,7 +182,7 @@ function statisticsFacts() {
 }
 
 const integrations = [
-  { id: id(8001), provider: "SLACK", displayName: "Slack — Support", status: "ENABLED", health: "HEALTHY", workspaceName: "Firma", workspaceExternalId: "T012ABCDEF", secretConfigured: true, lastEventAt: at("00:39") },
+  { id: id(8001), provider: "SLACK", displayName: "Slack Support", status: "ENABLED", health: "HEALTHY", workspaceName: "Firma", workspaceExternalId: "T012ABCDEF", secretConfigured: true, lastEventAt: at("00:39") },
   { id: id(8002), provider: "TEAMS", displayName: "Microsoft Teams", status: "CONFIGURING", health: "DEGRADED", workspaceName: "firma.onmicrosoft.com", workspaceExternalId: "tenant", secretConfigured: true, lastEventAt: at("22:14", 28) },
   { id: id(8003), provider: "TELEGRAM", displayName: "Telegram", status: "DISABLED", health: "UNAVAILABLE", workspaceName: "@firma_support_bot", workspaceExternalId: "bot", secretConfigured: true, lastEventAt: at("11:02", 27) },
 ]
@@ -204,6 +204,7 @@ export async function prepareDesign(page: Page, options: Options = {}) {
     appearance: options.appearance ?? new Map<string, AppearanceSelection>(),
     appearanceWrites: [] as { accountId: string; selection: AppearanceSelection }[],
     requests: [] as string[],
+    logQueries: [] as string[],
     unexpected: [] as string[],
   }
   await page.clock.setFixedTime(now)
@@ -213,6 +214,7 @@ export async function prepareDesign(page: Page, options: Options = {}) {
       for (const account of accounts) localStorage.setItem("usi-language:" + account, "pl")
     }, [admin.id, agent.id])
   }
+  const profile = { firstName: "Test", lastName: "User", fullName: "Test User", email: "test@example.invalid", role: "ADMIN", jobTitle: null as string | null, pictureUrl: null as string | null }
   await page.route("**/*", async (route: Route) => {
     const request = route.request()
     const url = new URL(request.url())
@@ -239,6 +241,15 @@ export async function prepareDesign(page: Page, options: Options = {}) {
       }
       const saved = state.appearance.get(state.session.id)
       return json(saved ? { ...saved, saved: true } : { look: "VIOLET", mode: "DARK", saved: false })
+    }
+    if (path === "/users/me/two-factor") return json({ enabled: false })
+    if (path === "/users/me/profile" || path === "/users/me/profile/picture") {
+      if (request.method() === "PUT" && path.endsWith("/picture")) profile.pictureUrl = "/e2e-picture.svg"
+      else if (request.method() === "PUT") {
+        const input = request.postDataJSON() as { firstName: string; lastName: string; jobTitle: string | null }
+        Object.assign(profile, input, { fullName: `${input.firstName} ${input.lastName}`.trim() })
+      } else if (request.method() === "DELETE") profile.pictureUrl = null
+      return json(profile)
     }
     if (path === "/users/me/inbox-preferences") return json({ mode: "UNIFIED" })
     // Roadmap 2026-12: AI stays off in the reference screens and the customer has no team note yet.
@@ -267,7 +278,20 @@ export async function prepareDesign(page: Page, options: Options = {}) {
         users: users.map(({ id, fullName }) => ({ id, fullName })) })
     }
     if (path === "/admin/users") return json({ items: users, nextCursor: null })
+    if (path === "/admin/logs/options") return json({ actions: ["GENERAL_SETTINGS_UPDATED", "REQUEST_FAILED"], people: [admin.email, agent.email] })
+    if (path === "/admin/logs") {
+      state.logQueries.push(url.searchParams.toString())
+      const entry = { actorType: "ADMIN", actorEmail: admin.email, actorName: admin.displayName, failed: false, correlationId: "design", metadataJson: "{}" }
+      if (url.searchParams.get("kind") === "AUDIT") return json({ items: [{ ...entry, id: id(9101), occurredAt: "2026-11-29T13:00:05Z", action: "GENERAL_SETTINGS_UPDATED",
+        metadataJson: JSON.stringify({ changes: [{ field: "general.organizationName", before: "Test", after: "HDInbox" }, { field: "password", hidden: true }] }) }], nextCursor: null })
+      const older = url.searchParams.has("cursor")
+      return json({ nextCursor: older ? null : "older", items: [older
+        ? { ...entry, id: id(9103), occurredAt: "2026-11-28T09:00:00Z", action: "CASE_CLAIM", actorType: "USER", actorEmail: agent.email, caseId: selectedCaseId, caseReference: "CASE-00002048", subject: "CASE-00002048" }
+        : { ...entry, id: id(9102), occurredAt: "2026-11-29T12:00:00Z", action: "REQUEST_FAILED", actorType: "USER", actorEmail: agent.email, failed: true, httpStatus: 409, errorCode: "CONFLICT",
+          metadataJson: JSON.stringify({ method: "POST", route: "/api/v1/cases/{caseId}/claim" }) }] })
+    }
     if (path === "/admin/integrations") return json(integrations)
+    if (method === "GET" && /^\/admin\/integrations\/(sender-mode\/(SLACK|TEAMS)|[^/]+\/sender-mode)$/.test(path)) return json({ mode: "BOT", version: 0, supportAccountReady: false })
     if (path === "/admin/integrations/telegram/availability") return json({ available: false, credentialsConfigured: false })
     if (path === "/admin/integrations/setup") return json([
       { provider: "SLACK", callbackUrl: "https://usi.firma.pl/api/integrations/slack/events", botConfigured: true },
@@ -287,7 +311,7 @@ export async function prepareDesign(page: Page, options: Options = {}) {
     if (path === "/admin/customers") return json([{ id: id(600), name: "Northstar Retail", externalRef: "NSR", active: true }, { id: id(601), name: "Orbit Labs", externalRef: null, active: true }])
     if (path === "/admin/channels") return json([{ id: id(8101), integrationId: integrations[0].id, provider: "SLACK", externalChannelId: "C07RZL2K9QF", name: "rozliczenia-premium", customerId: id(600), customerName: "Northstar Retail", ignored: false, groupingStrategy: "SLACK_ROOT_THREAD", active: true, lastMessageAt: at("14:29") }])
     if (path === "/admin/settings") return json({ general: { organizationName: "Firma", interfaceLanguage: "en", compactMode: false },
-      rolePermissions: [{ role: "ADMIN", permissions: admin.effectivePermissions }, { role: "USER", permissions: [] }], warningBeforeDeadlineMinutes: 15, businessHoursOnly: true })
+      rolePermissions: [{ role: "ADMIN", permissions: admin.effectivePermissions }, { role: "USER", permissions: [] }], warningBeforeDeadlineMinutes: 15, businessHoursOnly: true, twoFactorPolicy: "OFF" })
     if (path === "/admin/business-hours") return json({ id: id(8201), timezone: "Europe/Warsaw", active: true,
       intervals: [1, 2, 3, 4, 5].map((dayOfWeek) => ({ dayOfWeek, start: "09:00", end: "17:00" })), exceptions: [], updatedBy: admin.id, updatedAt: at("09:00", 1) })
     if (path === "/admin/out-of-office") return json({ enabled: false, template: "We are away.", sendOncePerClosure: true, version: 1, updatedAt: at("09:00", 1), updatedBy: admin.id })

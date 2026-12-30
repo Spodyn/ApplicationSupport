@@ -47,6 +47,18 @@ class ApiProblemControllerAdviceTests {
     }
 
     @Test
+    void unsupportedContentTypeAndMethodAreCallerErrorsNotServerFailures() throws Exception {
+        mockMvc.perform(post("/test/validation").contentType(MediaType.TEXT_PLAIN).content("private-rejected-value"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(content().string(not(containsString("private-rejected-value"))));
+        mockMvc.perform(post("/test/invalid-cursor"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Allow", "GET"))
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+
+    @Test
     void invalidCursorUsesStable400CodeAndSafeDetail() throws Exception {
         mockMvc.perform(get("/test/invalid-cursor"))
                 .andExpect(status().isBadRequest())
@@ -64,6 +76,18 @@ class ApiProblemControllerAdviceTests {
                     .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                     .andExpect(content().string(not(containsString("private-rejected-value"))));
         }
+    }
+
+    @Test
+    void textTheDatabaseCannotStoreIsACallerError() throws Exception {
+        for (String state : new String[]{"22021", "22P05"}) {
+            mockMvc.perform(get("/test/unstorable-text").param("state", state))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                    .andExpect(content().string(not(containsString("private-rejected-value"))));
+        }
+        mockMvc.perform(get("/test/unstorable-text").param("state", "40P01"))
+                .andExpect(status().isInternalServerError());
     }
 
     @Test
@@ -142,6 +166,12 @@ class ApiProblemControllerAdviceTests {
 
         @GetMapping("/test/parameter")
         void parameter(@org.springframework.web.bind.annotation.RequestParam Integer limit) { }
+
+        @GetMapping("/test/unstorable-text")
+        void unstorableText(@org.springframework.web.bind.annotation.RequestParam String state) {
+            throw new org.springframework.dao.DataIntegrityViolationException("failed",
+                    new java.sql.SQLException("private-rejected-value", state));
+        }
 
         @PostMapping("/test/validation")
         void validation(@Valid @RequestBody ValidationRequest request) {

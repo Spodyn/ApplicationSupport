@@ -1,5 +1,6 @@
 package com.unifiedsupportinbox.mail.internal;
 
+import com.unifiedsupportinbox.OutboundAddressPolicy;
 import com.unifiedsupportinbox.mail.internal.MailSettingsRepository.MailSecurity;
 import com.unifiedsupportinbox.mail.internal.MailSettingsRepository.MailSettings;
 import jakarta.mail.AuthenticationFailedException;
@@ -27,8 +28,19 @@ class SmtpMailTransport implements MailTransport {
     private static final String CONNECT_TIMEOUT_MS = "10000";
     private static final String IO_TIMEOUT_MS = "20000";
 
+    private final OutboundAddressPolicy addresses;
+
+    SmtpMailTransport(OutboundAddressPolicy addresses) {
+        this.addresses = addresses;
+    }
+
     @Override
     public String send(MailSettings settings, char[] password, OutgoingMail mail) throws MailTransportException {
+        try {
+            addresses.requireAllowed(settings.host());
+        } catch (UnknownHostException refused) {
+            throw new MailTransportException("SMTP_HOST_UNKNOWN", false);
+        }
         JavaMailSenderImpl sender = sender(settings, password);
         try {
             MimeMessage message = sender.createMimeMessage();

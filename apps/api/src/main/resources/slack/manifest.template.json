@@ -1,11 +1,11 @@
 {
   "display_information": {
-    "name": "Application Support",
+    "name": "HDInbox",
     "description": "Odpowiadaj klientom z jednej skrzynki zespołu wsparcia.",
     "background_color": "#111827"
   },
   "features": {
-    "bot_user": { "display_name": "Application Support", "always_online": true }
+    "bot_user": { "display_name": "HDInbox", "always_online": true }
   },
   "oauth_config": {
     "redirect_urls": ["__OAUTH_REDIRECT__"],

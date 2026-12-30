@@ -7,7 +7,6 @@ import com.unifiedsupportinbox.messaging.InboundMessageCommandHandler;
 import com.unifiedsupportinbox.messaging.InboundMessageCommandHandler.Command;
 import java.time.Duration;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
@@ -16,6 +15,9 @@ class TeamsInboundWorker {
     private com.unifiedsupportinbox.messaging.OutboundMutationCallbacks mutations;
     @org.springframework.beans.factory.annotation.Autowired
     void mutationCallbacks(com.unifiedsupportinbox.messaging.OutboundMutationCallbacks mutations){this.mutations=mutations;}
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+    @org.springframework.beans.factory.annotation.Autowired
+    void jdbc(org.springframework.jdbc.core.JdbcTemplate jdbc){this.jdbc=jdbc;}
     private TeamsTeamMembership membership;
     @org.springframework.beans.factory.annotation.Autowired
     void teamMembership(TeamsTeamMembership membership){this.membership=membership;}
@@ -29,15 +31,15 @@ class TeamsInboundWorker {
     private final InboundMessageCommandHandler messages;
     private final TeamsRouteStore routes;
     private final ObjectMapper json;
-    private final String clientId;
+    private final TeamsApplications applications;
     private final TeamsInboundAttachments attachments;
     private final com.unifiedsupportinbox.integration.ProviderIntegrationCredentialLookup integrations;
     TeamsInboundWorker(InboundEventStore events, InboundEventProcessor processor, InboundEventOutcomeStore outcomes,
             ChannelIngestionPolicy channels, InboundMessageCommandHandler messages, TeamsRouteStore routes,
-            ObjectMapper json, @Value("${usi.providers.teams.client-id:}") String clientId,
+            ObjectMapper json, TeamsApplications applications,
             com.unifiedsupportinbox.integration.ProviderIntegrationCredentialLookup integrations,TeamsInboundAttachments attachments) {
         this.events=events; this.processor=processor; this.outcomes=outcomes; this.channels=channels;
-        this.messages=messages; this.routes=routes; this.json=json; this.clientId=clientId;
+        this.messages=messages; this.routes=routes; this.json=json; this.applications=applications;
         this.integrations=integrations;
         this.attachments=attachments;
     }
@@ -58,6 +60,7 @@ class TeamsInboundWorker {
                     if(connections.settings(event.integrationId()).automaticDiscovery())connections.requestDiscovery(event.integrationId());
                     outcomes.mark(id,InboundEventOutcomeStore.UNSUPPORTED_PROVIDER_EVENT);return;
                 }
+                String clientId = applications.of(event.integrationId()).clientId();
                 var activity = TeamsActivity.parse(json.readTree(event.payloadJson()), clientId);
                 boolean ownMutation=false;
                 if(activity==null){activity=TeamsActivity.parseBotMutation(json.readTree(event.payloadJson()),clientId);ownMutation=activity!=null;}
@@ -75,14 +78,15 @@ class TeamsInboundWorker {
                 }
                 if(activity.mutation()!=InboundMessageCommandHandler.Mutation.CREATE && mutations!=null
                         && mutations.observe(IntegrationProvider.TEAMS,event.integrationId(),activity.channelId(),activity.conversationId(),activity.id(),activity.author(),
-                            activity.body(),activity.mutation()==InboundMessageCommandHandler.Mutation.DELETE,activity.occurredAt())) {
+                            activity.body()==null?null:new com.unifiedsupportinbox.messaging.RichText.Body(activity.body(),activity.bodyFormat()),activity.mutation()==InboundMessageCommandHandler.Mutation.DELETE,activity.occurredAt())) {
                     outcomes.mark(id,InboundEventOutcomeStore.IGNORED_BOT_MESSAGE);return;
                 }
                 if(ownMutation){outcomes.mark(id,InboundEventOutcomeStore.IGNORED_BOT_MESSAGE);return;}
                 routes.save(event.integrationId(), activity);
                 var command=new Command(id,event.integrationId(),channel.channelId(),IntegrationProvider.TEAMS,
                         event.externalEventId(),activity.channelId(),activity.id(),activity.thread(),activity.author(),
-                        activity.body(),activity.mutation(),activity.occurredAt(),event.correlationId(),activity.authorName());
+                        activity.body(),activity.mutation(),activity.occurredAt(),event.correlationId(),activity.authorName(),activity.bodyFormat());
+                rememberUser(event.integrationId(),json.readTree(event.payloadJson()).path("from"));
                 var persisted=messages.handle(command);
                 if(activity.mutation()==InboundMessageCommandHandler.Mutation.CREATE)
                     attachments.enqueue(command,persisted,json.readTree(event.payloadJson()));
@@ -96,6 +100,16 @@ class TeamsInboundWorker {
             else events.scheduleRetry(id, failure instanceof ContextPending ? "TEAMS_CONTEXT_CONFIGURATION_PENDING" : "TEAMS_PROCESSING_FAILED",
                     Duration.ofSeconds(Math.min(300,5L << Math.min(failed.attempts(),6))));
         }
+    }
+    /** The shared account can mention a person only by the directory id, which the bot sees next to its own one. */
+    private void rememberUser(UUID integration,tools.jackson.databind.JsonNode from) {
+        String user=from.path("id").asText(""),directory=from.path("aadObjectId").asText("");
+        if(jdbc==null||user.isBlank()||user.length()>255||!directory.matches("[0-9a-fA-F-]{36}")||user.equals(directory))return;
+        jdbc.update("""
+                INSERT INTO teams_user_ids(integration_id,user_id,aad_object_id) VALUES(?,?,?)
+                ON CONFLICT(integration_id,user_id) DO UPDATE SET aad_object_id=excluded.aad_object_id
+                WHERE teams_user_ids.aad_object_id<>excluded.aad_object_id
+                """,integration,user,directory);
     }
     private static class ContextPending extends RuntimeException { }
 }

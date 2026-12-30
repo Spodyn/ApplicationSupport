@@ -64,7 +64,7 @@ class AnalyticsRecordsIntegrationTests {
 
     @Test void coldInteractivePlanDoesNotTriggerExpensiveJitCompilation() throws Exception {
         String explain = jdbc.queryForObject("EXPLAIN (FORMAT JSON) " + AnalyticsRecordsController.RECORDS_SQL,
-                String.class, "UTC", OffsetDateTime.parse("2026-11-27T10:00:00Z"), true, owner);
+                String.class, "UTC", OffsetDateTime.parse("2026-11-27T10:00:00Z"), true, owner, null, null);
         double cost = new ObjectMapper().readTree(explain).get(0).path("Plan").path("Total Cost").asDouble();
         double threshold = Double.parseDouble(jdbc.queryForObject("SHOW jit_above_cost", String.class));
         // Fresh, unanalyzed catalogs reproduce the inflated projection-join estimate.
@@ -75,7 +75,7 @@ class AnalyticsRecordsIntegrationTests {
     @Test void factsPreserveFrtNrtFollowUpAndOwnerVisibility() {
         var controller = new AnalyticsRecordsController(jdbc, new StatisticsOverviewRepository(jdbc));
         var global = controller.records(new UsernamePasswordAuthenticationToken(owner.toString(), "unused",
-                List.of(new SimpleGrantedAuthority("view_global_statistics"))));
+                List.of(new SimpleGrantedAuthority("view_global_statistics"))), null);
         assertThat(global.records()).hasSize(3);
         var firstFact = global.records().stream().filter(value -> value.id().equals(first)).findFirst().orElseThrow();
         assertThat(firstFact.firstResponseOutcome()).isEqualTo("breached");
@@ -89,9 +89,71 @@ class AnalyticsRecordsIntegrationTests {
         assertThat(followFact.operationalDeadlineState()).isEqualTo("FOLLOW_UP_DUE");
         assertThat(followFact.historicalSupportBreach()).isFalse();
         assertThat(followFact.historicalNextResponseBreach()).isFalse();
-        var outsider = controller.records(new UsernamePasswordAuthenticationToken(UUID.randomUUID().toString(), "unused", List.of()));
+        var outsider = controller.records(new UsernamePasswordAuthenticationToken(UUID.randomUUID().toString(), "unused", List.of()), null);
         assertThat(outsider.records()).isEmpty();
-        var own = controller.records(new UsernamePasswordAuthenticationToken(owner.toString(), "unused", List.of()));
+        var own = controller.records(new UsernamePasswordAuthenticationToken(owner.toString(), "unused", List.of()), null);
         assertThat(own.records()).containsExactlyElementsOf(global.records());
+    }
+
+    @Test void onlyTheTagOfTheCurrentClosureReachesTheStatistics() {
+        jdbc.update("UPDATE cases SET status = 'RESOLVED', resolved_at = now() WHERE id IN (?, ?)", first, next);
+        jdbc.update("INSERT INTO case_ai_tags(case_id, resolved_at, status, tag, tagged_at) SELECT id, resolved_at, 'DONE', 'Awaria', now() FROM cases WHERE id = ?", first);
+        jdbc.update("INSERT INTO case_ai_tags(case_id, resolved_at, status, tag, tagged_at) SELECT id, resolved_at - interval '1 day', 'DONE', 'Błąd', now() FROM cases WHERE id = ?", next);
+        var facts = new AnalyticsRecordsController(jdbc, new StatisticsOverviewRepository(jdbc))
+                .records(new UsernamePasswordAuthenticationToken(owner.toString(), "unused", List.of()), null).records();
+        assertThat(facts).hasSize(3);
+        assertThat(facts.stream().filter(value -> value.id().equals(first)).findFirst().orElseThrow().tags()).containsExactly("Awaria");
+        assertThat(facts.stream().filter(value -> !value.id().equals(first))).allSatisfy(value -> assertThat(value.tags()).isEmpty());
+    }
+
+    @Test void firstResponseTimeCountsOnlyOpeningHoursOfTheCaseCalendar() {
+        // Friday 16:55 to Monday 09:10, open Monday to Friday 09:00-17:00: 5 + 10 business minutes.
+        jdbc.update("""
+                UPDATE case_sla SET first_response_started_at = '2026-11-20T16:55:00Z',
+                    first_response_due_at = '2026-11-23T09:10:00Z',
+                    first_response_completed_at = '2026-11-23T09:10:00Z',
+                    response_schedule = ?::jsonb WHERE case_id = ?
+                """, """
+                {"id":"00000000-0000-0000-0000-000000000001","timezone":"UTC","active":true,"exceptions":[],
+                 "updatedBy":null,"updatedAt":"2026-11-01T00:00:00Z","intervals":[
+                 {"dayOfWeek":1,"start":"09:00","end":"17:00"},{"dayOfWeek":5,"start":"09:00","end":"17:00"}]}
+                """, next);
+        var controller = new AnalyticsRecordsController(jdbc, new StatisticsOverviewRepository(jdbc));
+        var facts = controller.records(new UsernamePasswordAuthenticationToken(owner.toString(), "unused", List.of()), null);
+        assertThat(facts.records().stream().filter(value -> value.id().equals(next)).findFirst().orElseThrow()
+                .firstResponseWorkingSeconds()).isEqualTo(900L);
+        // No calendar was recorded for this Case, so no business time is claimed.
+        assertThat(facts.records().stream().filter(value -> value.id().equals(first)).findFirst().orElseThrow()
+                .firstResponseWorkingSeconds()).isNull();
+    }
+
+    @Test void claimsBelongToTheClaimerInOpeningHoursAndOldFinishedCasesStayOut() {
+        UUID claimer = jdbc.queryForObject("INSERT INTO users(email, display_name, password_hash, role) VALUES ('claimer@example.test', 'Claimer', 'test-only-hash', 'USER') RETURNING id", UUID.class);
+        // Friday 16:55 to Monday 09:10; claimed by one person, owned by another now.
+        jdbc.update("UPDATE cases SET created_at = '2026-11-20T16:55:00Z', claimed_at = '2026-11-23T09:10:00Z' WHERE id = ?", next);
+        jdbc.update("""
+                UPDATE case_sla SET response_schedule = ?::jsonb WHERE case_id = ?
+                """, """
+                {"id":"00000000-0000-0000-0000-000000000001","timezone":"UTC","active":true,"exceptions":[],
+                 "updatedBy":null,"updatedAt":"2026-11-01T00:00:00Z","intervals":[
+                 {"dayOfWeek":1,"start":"09:00","end":"17:00"},{"dayOfWeek":5,"start":"09:00","end":"17:00"}]}
+                """, next);
+        jdbc.update("INSERT INTO audit_events(actor_type, actor_user_id, action, entity_type, entity_id, case_id, correlation_id, occurred_at) VALUES ('USER', ?, 'CASE_CLAIM', 'CASE', ?, ?, 'test', '2026-11-23T09:10:00Z')", claimer, next, next);
+        jdbc.update("UPDATE cases SET created_at = '2026-10-01T10:00:00Z', status = 'RESOLVED', resolved_at = '2026-10-02T10:00:00Z' WHERE id = ?", first);
+        jdbc.update("UPDATE cases SET created_at = '2026-10-01T10:00:00Z' WHERE id = ?", followUp);
+
+        var controller = new AnalyticsRecordsController(jdbc, new StatisticsOverviewRepository(jdbc));
+        var all = new UsernamePasswordAuthenticationToken(owner.toString(), "unused", List.of(new SimpleGrantedAuthority("view_global_statistics")));
+        var facts = controller.records(all, java.time.LocalDate.parse("2026-11-01")).records();
+        assertThat(facts).extracting(value -> value.id()).as("open Cases stay whatever their age").containsExactlyInAnyOrder(next, followUp);
+        assertThat(controller.records(all, null).records()).hasSize(3);
+        var fact = facts.stream().filter(value -> value.id().equals(next)).findFirst().orElseThrow();
+        assertThat(fact.claimedById()).isEqualTo(claimer);
+        assertThat(fact.claimedByName()).isEqualTo("Claimer");
+        assertThat(fact.claimWorkingSeconds()).isEqualTo(900L);
+        assertThat(fact.channelId()).isNotNull();
+        var own = controller.records(new UsernamePasswordAuthenticationToken(owner.toString(), "unused", List.of()), null).records();
+        assertThat(own.stream().filter(value -> value.id().equals(next)).findFirst().orElseThrow().claimedByName())
+                .as("a colleague's name is not shown without the statistics permission").isNull();
     }
 }

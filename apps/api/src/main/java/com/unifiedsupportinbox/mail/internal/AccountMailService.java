@@ -1,6 +1,7 @@
 package com.unifiedsupportinbox.mail.internal;
 
 import com.unifiedsupportinbox.mail.AccountMailer;
+import com.unifiedsupportinbox.mail.internal.MailSettingsRepository.Scope;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -38,10 +39,15 @@ class AccountMailService implements AccountMailer {
         if (email == null || email.kind() == null || email.userId() == null || email.rawToken() == null || email.expiresAt() == null) {
             throw new IllegalArgumentException("Account e-mail is incomplete.");
         }
-        if (!settings.enabled()) return false;
+        boolean platform = email.kind() == Kind.COMPANY_DELETION_CODE;
+        if (!settings.enabled(platform ? Scope.PLATFORM : Scope.COMPANY)) return false;
         String recipient = MailAddresses.normalize(email.recipient());
         if (!MailAddresses.valid(recipient)) return false;
-        String template = email.kind() == Kind.PASSWORD_RESET ? MailTemplates.ACCOUNT_RESET : MailTemplates.INVITATION;
+        String template = switch (email.kind()) {
+            case PASSWORD_RESET -> MailTemplates.ACCOUNT_RESET;
+            case INVITATION -> MailTemplates.INVITATION;
+            case COMPANY_DELETION_CODE -> MailTemplates.COMPANY_DELETION;
+        };
         deliveries.supersedePendingAccountMail(email.userId(), template);
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("name", email.displayName());
@@ -50,7 +56,7 @@ class AccountMailService implements AccountMailer {
         byte[] plaintext = json.writeValueAsBytes(payload);
         try {
             return deliveries.insertIfAbsent("account:" + template + ":" + email.userId() + ":" + UUID.randomUUID(),
-                    "ACCOUNT", template, recipient, settings.organization().locale().code(), null, email.userId(),
+                    platform ? "PLATFORM" : "ACCOUNT", template, recipient, settings.organization().locale().code(), null, email.userId(),
                     cipher.encrypt(MailCredentialCipher.PAYLOAD, plaintext), email.expiresAt());
         } finally {
             Arrays.fill(plaintext, (byte) 0);

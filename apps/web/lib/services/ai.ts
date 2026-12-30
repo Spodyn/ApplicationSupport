@@ -5,6 +5,8 @@ export interface AiRepository {
   status(): Promise<AiStatus>
   adminSettings(): Promise<AiAdminSettings>
   saveSettings(input: AiSettingsInput): Promise<AiAdminSettings>
+  /** The limit of the owner's own installation, in cents. */
+  saveOwnLimit(limitCents: number): Promise<void>
   summary(caseId: string): Promise<string>
   replySuggestion(caseId: string, draft?: string): Promise<string>
   insights(caseIds: string[]): Promise<CaseInsight[]>

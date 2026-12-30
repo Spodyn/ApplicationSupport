@@ -126,7 +126,7 @@ class CaseIgnoreService {
         metadata.put("score", score);
         metadata.put("version", version);
         if (reason != null) metadata.put("reason", reason);
-        audit.append(actor.role() == UserRole.ADMIN ? AuditActorType.ADMIN : AuditActorType.USER,
+        audit.append(actor.role().administrator() ? AuditActorType.ADMIN : AuditActorType.USER,
                 userId, "CASE_IGNORE", "CASE", caseId, caseId, Map.copyOf(metadata));
         outbox.append("case.updated", "case", caseId,
                 payload(caseId, status, score, version), correlationId);
@@ -154,7 +154,6 @@ class CaseIgnoreService {
                        ), 1) AS vote_weight
                 FROM users u
                 WHERE u.id = ? AND u.active = TRUE
-                  AND u.role IN ('USER', 'ADMIN')
                   AND (u.valid_from IS NULL OR u.valid_from <= CURRENT_TIMESTAMP)
                   AND (u.valid_until IS NULL OR u.valid_until > CURRENT_TIMESTAMP)
                 """, (rs, row) -> new Actor(UserRole.valueOf(rs.getString("role")), rs.getInt("vote_weight")), userId)

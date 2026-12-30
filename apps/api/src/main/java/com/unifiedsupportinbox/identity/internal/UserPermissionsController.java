@@ -17,9 +17,11 @@ import org.springframework.web.bind.annotation.RestController;
 class UserPermissionsController {
 
     private final PermissionService permissions;
+    private final PlatformOperators operators;
 
-    UserPermissionsController(PermissionService permissions) {
+    UserPermissionsController(PermissionService permissions, PlatformOperators operators) {
         this.permissions = permissions;
+        this.operators = operators;
     }
 
     @PutMapping("/{userId}/permissions")
@@ -28,6 +30,7 @@ class UserPermissionsController {
             @Valid @RequestBody PermissionUpdateRequest input,
             Authentication authentication) {
         UsiSessionPrincipal actor = principal(authentication);
+        operators.requireMayManage(actor.userId(), userId);
         return UserPermissionsResponse.from(
                 permissions.replaceExplicitPermissions(actor, userId, input.permissions()));
     }

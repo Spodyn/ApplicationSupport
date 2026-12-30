@@ -1,0 +1,23 @@
+# Added to compose.yaml on a server that also runs companies' environments (infra/platform/README.md):
+#   docker compose --env-file runtime.env -f compose.yaml -f compose.companies.yaml ...
+services:
+  caddy:
+    environment:
+      USI_COMPANY_DOMAIN: ${USI_COMPANY_DOMAIN:?Set the domain under which companies get their addresses}
+    networks: [companies]
+
+  api:
+    environment:
+      USI_PLATFORM_ENVIRONMENT_URL: https://{slug}.${USI_COMPANY_DOMAIN}
+    # Only for the agent on this server; Caddy still answers 404 for its addresses.
+    ports: ["127.0.0.1:${USI_AGENT_API_PORT:-8082}:8080"]
+
+  clamav:
+    # The address of Docker's own bridge: containers reach it as host.docker.internal, the network does not.
+    ports: ["${USI_SCANNER_BIND:-172.17.0.1}:3310:3310"]
+
+networks:
+  # Created once with `docker network create --internal hdinbox-companies`. Only entrances join it.
+  companies:
+    name: ${USI_COMPANY_NETWORK:-hdinbox-companies}
+    external: true

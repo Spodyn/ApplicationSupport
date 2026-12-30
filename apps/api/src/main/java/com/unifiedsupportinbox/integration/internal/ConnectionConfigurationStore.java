@@ -39,11 +39,14 @@ class ConnectionConfigurationStore implements ProviderConnectionConfiguration {
         if(!Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM customers WHERE id=? AND active)",Boolean.class,customer)))
             throw ApiProblemException.validationFailed("Choose an active default customer.");
         jdbc.query("SELECT integration_id FROM integration_connection_settings WHERE integration_id=? FOR UPDATE",rs->{},integration);
-        var bound=jdbc.query("SELECT integration_id FROM teams_instance_binding FOR UPDATE",(rs,n)->rs.getObject(1,UUID.class));
-        if(!bound.isEmpty()&&!bound.getFirst().equals(integration))throw ApiProblemException.conflict("This instance already has a selected Teams connection. Edit that connection.");
+        // One team belongs to one connection; other teams, also of other organisations, are separate connections.
+        if(Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM teams_instance_binding b JOIN integrations i ON i.id=b.integration_id
+                    WHERE b.team_id=? AND b.integration_id<>? AND i.status<>'DISABLED')
+                """,Boolean.class,team,integration)))throw ApiProblemException.conflict("This team is already connected. Edit that connection or choose another team.");
         jdbc.update("""
                 INSERT INTO teams_instance_binding(integration_id,team_id,default_customer_id) VALUES(?,?,?)
-                ON CONFLICT(singleton) DO UPDATE SET team_id=EXCLUDED.team_id,default_customer_id=EXCLUDED.default_customer_id,
+                ON CONFLICT(integration_id) DO UPDATE SET team_id=EXCLUDED.team_id,default_customer_id=EXCLUDED.default_customer_id,
                   bot_team_id=CASE WHEN teams_instance_binding.team_id=EXCLUDED.team_id THEN teams_instance_binding.bot_team_id ELSE NULL END,
                   updated_at=CURRENT_TIMESTAMP
                 """,integration,team,customer);

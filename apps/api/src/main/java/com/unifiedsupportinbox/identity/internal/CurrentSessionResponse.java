@@ -11,21 +11,23 @@ record CurrentSessionResponse(
         String displayName,
         UserRole role,
         Instant createdAt,
-        List<String> effectivePermissions) {
-
-    static CurrentSessionResponse from(UsiSessionPrincipal principal) {
-        return from(principal, List.of());
-    }
+        List<String> effectivePermissions,
+        boolean twoFactorSetupRequired,
+        String pictureUrl) {
 
     static CurrentSessionResponse from(
             UsiSessionPrincipal principal,
-            List<String> effectivePermissions) {
+            List<String> effectivePermissions,
+            boolean twoFactorSetupRequired,
+            String pictureUrl) {
         return new CurrentSessionResponse(
                 principal.userId(),
                 principal.email(),
                 principal.displayName(),
                 principal.role(),
                 principal.createdAt(),
-                List.copyOf(effectivePermissions));
+                List.copyOf(effectivePermissions),
+                twoFactorSetupRequired,
+                pictureUrl);
     }
 }

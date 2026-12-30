@@ -161,6 +161,15 @@ class InboundOutboxFoundationIntegrationTests {
     }
 
     @Test
+    void zeroCharacterInAMessageDoesNotLoseTheProviderEvent() {
+        // PostgreSQL cannot store U+0000; an escaped backslash before "u0000" is ordinary text and stays.
+        InboundEvent stored = inboundEventStore.persistAuthenticated("TELEGRAM", UUID.randomUUID(), "nul-1",
+                "{\"text\":\"przed\\u0000po\",\"path\":\"C:\\\\u0000\"}", "corr-nul");
+
+        assertThat(stored.payloadJson()).contains("przedpo").contains("C:\\\\u0000");
+    }
+
+    @Test
     void persistedInboundSurvivesRestartBeforeProcessing() {
         InboundEvent event = inboundEventStore.persistAuthenticated(
                 "TELEGRAM",

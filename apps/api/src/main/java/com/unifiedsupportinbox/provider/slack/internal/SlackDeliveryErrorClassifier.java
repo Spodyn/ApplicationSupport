@@ -17,7 +17,7 @@ final class SlackDeliveryErrorClassifier {
             "team_added_to_org");
 
     private static final Set<String> AUTH_ERRORS = Set.of(
-            "account_inactive", "invalid_auth", "missing_scope", "not_allowed_token_type",
+            "account_inactive", "auth_revoked", "invalid_auth","missing_scope", "not_allowed_token_type",
             "not_authed", "team_access_not_granted", "token_expired", "token_revoked");
     private static final Set<String> RESTRICTIONS = Set.of(
             "channel_not_found", "is_archived", "not_in_channel", "no_permission",

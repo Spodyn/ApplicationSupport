@@ -75,6 +75,26 @@ class CaseActivityServiceTests {
         assertThat(items.getFirst().metadata().toString()).doesNotContain("private draft");
     }
 
+    @Test void replySenderAuditHasReadableDescription() {
+        var repository=mock(CaseActivityRepository.class);UUID caseId=UUID.randomUUID();
+        when(repository.caseExists(caseId)).thenReturn(true);
+        when(repository.find(eq(caseId),eq(VIEWER),any(),any(),eq(11))).thenReturn(List.of(
+                event(AuditActorType.USER,"Author","CASE_REPLY_SENDER",NOW,"{}")));
+        var items=service(repository).activity(caseId,VIEWER,null,10).items();
+        assertThat(items.getFirst().actionDescription()).isEqualTo("Reply sender recorded");
+    }
+
+    @Test void customerMessageChangesHaveReadableDescriptions() {
+        var repository=mock(CaseActivityRepository.class);UUID caseId=UUID.randomUUID();
+        when(repository.caseExists(caseId)).thenReturn(true);
+        when(repository.find(eq(caseId),eq(VIEWER),any(),any(),eq(11))).thenReturn(List.of(
+                event(AuditActorType.PROVIDER,null,"CUSTOMER_MESSAGE_EDITED",NOW,"{}"),
+                event(AuditActorType.PROVIDER,null,"CUSTOMER_MESSAGE_DELETED",NOW,"{}")));
+        var items=service(repository).activity(caseId,VIEWER,null,10).items();
+        assertThat(items).extracting(CaseActivityService.ActivityItem::actionDescription)
+                .containsExactly("Customer message edited","Customer message deleted");
+    }
+
     private static CaseActivityService service(CaseActivityRepository repository) {
         return new CaseActivityService(repository,
                 new CursorCodec("case-activity-test-key-material-123".getBytes(StandardCharsets.UTF_8),

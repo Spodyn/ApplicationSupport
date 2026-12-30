@@ -48,7 +48,10 @@ class HistoryRecoveryStore {
                   interval_minutes=EXCLUDED.interval_minutes,lookback_minutes=EXCLUDED.lookback_minutes,
                   next_run_at=CASE WHEN NOT EXCLUDED.automatic THEN NULL
                     WHEN NOT integration_resync_settings.automatic THEN CURRENT_TIMESTAMP
-                    ELSE LEAST(integration_resync_settings.next_run_at,CURRENT_TIMESTAMP + EXCLUDED.interval_minutes * INTERVAL '1 minute') END
+                    ELSE LEAST(integration_resync_settings.next_run_at,CURRENT_TIMESTAMP + EXCLUDED.interval_minutes * INTERVAL '1 minute') END,
+                  checkpoint_reset_at=CASE WHEN (integration_resync_settings.enabled AND NOT EXCLUDED.enabled)
+                      OR (integration_resync_settings.automatic AND NOT EXCLUDED.automatic)
+                    THEN clock_timestamp() ELSE integration_resync_settings.checkpoint_reset_at END
                 """, integration, input.enabled(), input.automatic(), input.intervalMinutes(), input.lookbackMinutes(), input.automatic());
         return settings(integration);
     }
@@ -76,8 +79,37 @@ class HistoryRecoveryStore {
                 INSERT INTO integration_resync_tasks(run_id,channel_id)
                 SELECT ?,id FROM channels WHERE integration_id=? AND active AND NOT ignored
                 """, run, integration);
+        if (source.equals("automatic") && from != null) extendToUncoveredHistory(run);
         jdbc.update("UPDATE integration_resync_settings SET last_run_at=? WHERE integration_id=?", at(now), integration);
         return run;
+    }
+    /**
+     * A channel's checkpoint is the persisted until_at of its latest automatic run whose pages, replies and
+     * recovered events all finished. The range starts slightly before it, or at the configured window when
+     * that is wider, and never before monitoring started or resumed.
+     */
+    private void extendToUncoveredHistory(UUID run) {
+        jdbc.update("""
+                UPDATE integration_resync_tasks t SET task_from_at=LEAST(r.until_at, GREATEST(
+                  LEAST(r.from_at, (
+                    SELECT max(done.until_at) FROM integration_resync_runs done
+                    JOIN integration_resync_tasks root ON root.run_id=done.id AND root.thread_key=''
+                    WHERE root.channel_id=c.id AND done.source='automatic'
+                      AND (s.checkpoint_reset_at IS NULL OR done.created_at>s.checkpoint_reset_at)
+                      AND NOT EXISTS (
+                        SELECT 1 FROM integration_resync_tasks part
+                        LEFT JOIN inbound_events e ON e.resync_task_id=part.id
+                        WHERE part.run_id=done.id AND part.channel_id=c.id
+                          AND (part.status<>'SUCCEEDED' OR e.status<>'PROCESSED'))
+                  ) - INTERVAL '5 minutes'),
+                  c.monitoring_since, c.recovery_floor_at))
+                FROM integration_resync_runs r, channels c, integration_resync_settings s
+                WHERE t.run_id=? AND r.id=t.run_id AND c.id=t.channel_id AND s.integration_id=r.integration_id
+                """, run);
+        jdbc.update("""
+                UPDATE integration_resync_runs SET from_at=COALESCE(
+                  (SELECT min(task_from_at) FROM integration_resync_tasks WHERE run_id=?), from_at) WHERE id=?
+                """, run, run);
     }
     @Transactional
     public void schedule(Instant now) {
@@ -107,12 +139,12 @@ class HistoryRecoveryStore {
                 ), claimed AS (
                   UPDATE integration_resync_tasks t SET status='RUNNING',lease_token=uuidv7(),
                     lease_until=CURRENT_TIMESTAMP+INTERVAL '2 minutes' FROM due WHERE t.id=due.id RETURNING t.*
-                ) SELECT t.*,r.integration_id,r.source,r.from_at,r.until_at,c.external_channel_id,c.metadata_json::text,i.provider
+                ) SELECT t.*,r.integration_id,r.source,COALESCE(t.task_from_at,r.from_at) AS range_from,r.until_at,c.external_channel_id,c.metadata_json::text,i.provider
                 FROM claimed t JOIN integration_resync_runs r ON r.id=t.run_id JOIN channels c ON c.id=t.channel_id
                 JOIN integrations i ON i.id=r.integration_id
                 """, (rs, n) -> new Task(rs.getObject("id", UUID.class), rs.getObject("run_id", UUID.class),
                 rs.getObject("integration_id", UUID.class), rs.getObject("channel_id", UUID.class), rs.getString("external_channel_id"),
-                rs.getString("provider"), rs.getString("source"), instant(rs, "from_at"), instant(rs, "until_at"),
+                rs.getString("provider"), rs.getString("source"), instant(rs, "range_from"), instant(rs, "until_at"),
                 rs.getString("thread_key"), rs.getString("cursor"), rs.getObject("lease_token", UUID.class),
                 json.readTree(rs.getString("metadata_json")))).stream().findFirst();
     }
@@ -128,8 +160,8 @@ class HistoryRecoveryStore {
             if (event != null) jdbc.update("UPDATE inbound_events SET resync_task_id=? WHERE id=? AND resync_task_id IS NULL AND status='RECEIVED'",
                     task.id(), event);
         }
-        for (String thread : page.threads()) jdbc.update("INSERT INTO integration_resync_tasks(run_id,channel_id,thread_key) VALUES (?,?,?) ON CONFLICT DO NOTHING",
-                task.runId(), task.channelId(), thread);
+        for (String thread : page.threads()) jdbc.update("INSERT INTO integration_resync_tasks(run_id,channel_id,thread_key,task_from_at) VALUES (?,?,?,?) ON CONFLICT DO NOTHING",
+                task.runId(), task.channelId(), thread, at(task.from()));
         jdbc.update("""
                 UPDATE integration_resync_tasks SET status=?,cursor=?,scanned=scanned+?,error_code=NULL,
                   lease_token=NULL,lease_until=NULL,next_attempt_at=CURRENT_TIMESTAMP

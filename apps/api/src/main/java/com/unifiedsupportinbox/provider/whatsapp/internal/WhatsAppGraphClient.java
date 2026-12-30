@@ -47,6 +47,43 @@ class WhatsAppGraphClient {
         return send(token, HttpRequest.newBuilder(URI.create(baseUrl + "/" + phoneNumberId + "?fields=display_phone_number,verified_name")).GET());
     }
 
+    /** Registers the number for the Cloud API with its six-digit two-step PIN; the PIN is never stored. */
+    Response register(byte[] token, String phoneNumberId, String pin) {
+        return post(token, "/" + phoneNumberId + "/register",
+                json.createObjectNode().put("messaging_product", "whatsapp").put("pin", pin));
+    }
+
+    /** The Meta app that issued the token. */
+    Response application(byte[] token) {
+        return send(token, HttpRequest.newBuilder(URI.create(baseUrl + "/app?fields=id")).GET());
+    }
+
+    /** Points the app's WhatsApp webhook at USI; Meta calls the address to verify it before answering. */
+    Response subscribeApplication(String applicationId, byte[] appSecret, String callbackUrl, String verifyToken) {
+        byte[] prefix = (applicationId + "|").getBytes(StandardCharsets.US_ASCII);
+        byte[] appToken = Arrays.copyOf(prefix, prefix.length + appSecret.length);
+        System.arraycopy(appSecret, 0, appToken, prefix.length, appSecret.length);
+        try {
+            return post(appToken, "/" + applicationId + "/subscriptions", json.createObjectNode()
+                    .put("object", "whatsapp_business_account").put("callback_url", callbackUrl)
+                    .put("verify_token", verifyToken).put("fields", "messages").put("include_values", true));
+        } finally {
+            Arrays.fill(appToken, (byte) 0);
+        }
+    }
+
+    /** Sends the events of this WhatsApp Business account to the app. */
+    Response subscribeAccount(byte[] token, String businessAccountId) {
+        return post(token, "/" + businessAccountId + "/subscribed_apps", json.createObjectNode());
+    }
+
+    /** Gives the number its own address, so several numbers of one app do not overwrite each other. */
+    Response overrideNumberWebhook(byte[] token, String phoneNumberId, String callbackUrl, String verifyToken) {
+        ObjectNode payload = json.createObjectNode();
+        payload.putObject("webhook_configuration").put("override_callback_uri", callbackUrl).put("verify_token", verifyToken);
+        return post(token, "/" + phoneNumberId, payload);
+    }
+
     Response sendText(byte[] token, String phoneNumberId, String to, String body, String contextMessageId) {
         ObjectNode payload = json.createObjectNode()
                 .put("messaging_product", "whatsapp")
@@ -55,7 +92,11 @@ class WhatsAppGraphClient {
                 .put("type", "text");
         payload.putObject("text").put("preview_url", false).put("body", body);
         if (contextMessageId != null) payload.putObject("context").put("message_id", contextMessageId);
-        return send(token, HttpRequest.newBuilder(URI.create(baseUrl + "/" + phoneNumberId + "/messages"))
+        return post(token, "/" + phoneNumberId + "/messages", payload);
+    }
+
+    private Response post(byte[] token, String path, ObjectNode payload) {
+        return send(token, HttpRequest.newBuilder(URI.create(baseUrl + path))
                 .header("Content-Type", "application/json; charset=utf-8")
                 .POST(HttpRequest.BodyPublishers.ofString(payload.toString(), StandardCharsets.UTF_8)));
     }

@@ -27,7 +27,8 @@ final class MessageReplyTargets {
                     WHEN 'SLACK' THEN COALESCE(m.external_thread_key, c.external_thread_key) ~ '^[0-9]+[.][0-9]+$'
                     WHEN 'TEAMS' THEN m.external_message_id ~ '^[0-9]{1,20}$'
                         AND h.metadata_json->>'teamsContextType' IN ('standardChannel', 'groupChat')
-                    WHEN 'TELEGRAM' THEN i.workspace_external_id = :telegramWorkspace
+                    WHEN 'TELEGRAM' THEN (split_part(i.workspace_external_id, ':', 1) = :telegramWorkspace
+                            OR EXISTS (SELECT 1 FROM telegram_bots b WHERE b.integration_id = i.id))
                         AND m.external_message_id ~ '^[1-9][0-9]{0,15}$'
                     WHEN 'WHATSAPP' THEN m.external_message_id LIKE 'wamid.%'
                     WHEN 'DISCORD' THEN m.external_message_id ~ '^[0-9]{17,20}$'

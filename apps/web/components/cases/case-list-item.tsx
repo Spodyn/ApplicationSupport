@@ -48,7 +48,7 @@ export function CaseListItem({ item, selected, currentUserId, onSelect, insight 
           <span className="truncate">{item.searchMatch}</span>
         </span>
       )}
-      <span className="flex min-w-0 items-center gap-2">
+      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         {item.unassigned ? (
           <span className="usi-un" data-case-owner>{item.owner}</span>
         ) : (
@@ -63,7 +63,7 @@ export function CaseListItem({ item, selected, currentUserId, onSelect, insight 
           </span>
         )}
         {insight?.topic && (
-          <span data-case-topic={insight.topic} className="usi-chip h-[18px] min-w-0 shrink truncate text-[10.5px]" title={t("Temat nadany przez AI")}>{insight.topic}</span>
+          <span data-case-topic={insight.topic} className="usi-chip h-[18px] min-w-0 shrink truncate text-[10.5px]" title={t("Tag nadany przez AI")}>{insight.topic}</span>
         )}
         {item.snoozedUntil && (
           <span data-case-snoozed-until={item.snoozedUntil} title={timeLabel(item.snoozedUntil)} className="usi-chip h-[18px] shrink-0 gap-1 text-[10.5px]">

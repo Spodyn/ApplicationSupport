@@ -21,7 +21,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public class InboundEventStore {
 
-    private static final Set<String> PROVIDERS = Set.of("SLACK", "TEAMS", "TELEGRAM", "EMAIL", "WHATSAPP", "DISCORD");
+    private static final java.util.regex.Pattern ZERO_CHARACTER_ESCAPE =
+            java.util.regex.Pattern.compile("(?<!\\\\)((?:\\\\\\\\)*)\\\\u0000");
+
+    private static final Set<String> PROVIDERS = Set.of("SLACK", "TEAMS", "TELEGRAM", "EMAIL", "WHATSAPP", "DISCORD", "TEAMS_PERSONAL");
     private static final Set<String> FAILURE_CATEGORIES = Set.of(
             "TRANSIENT", "PERMANENT", "MALFORMED", "EXHAUSTED");
 
@@ -50,6 +53,15 @@ public class InboundEventStore {
 
     public InboundEventStore(JdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
+    }
+
+    /**
+     * PostgreSQL text and jsonb cannot hold U+0000, so one such character in a customer's message would
+     * reject the whole delivery and lose it. Only a real escape is removed: in "\\\\u0000" the backslash is text.
+     */
+    private static String withoutZeroCharacters(String payloadJson) {
+        return payloadJson.contains("\\u0000")
+                ? ZERO_CHARACTER_ESCAPE.matcher(payloadJson).replaceAll("$1") : payloadJson;
     }
 
     /**
@@ -95,7 +107,7 @@ public class InboundEventStore {
             preparedStatement.setString(1, normalizedProvider);
             preparedStatement.setObject(2, integrationId);
             preparedStatement.setString(3, externalEventId);
-            preparedStatement.setString(4, payloadJson);
+            preparedStatement.setString(4, withoutZeroCharacters(payloadJson));
             preparedStatement.setString(5, correlationId);
         }, ROW_MAPPER);
 

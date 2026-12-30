@@ -112,7 +112,7 @@ class TelegramWebhookIntegrationTests {
                         "SELECT status FROM inbound_events WHERE external_event_id = '12345'", String.class))
                 .isEqualTo("RECEIVED");
         assertThat(countOutboxEvents()).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT type FROM outbox_events", String.class))
+        assertThat(jdbc.queryForObject("SELECT type FROM outbox_events WHERE aggregate_type <> 'application'", String.class))
                 .isEqualTo(TelegramInboundDeliveryService.OUTBOX_TYPE);
     }
 
@@ -301,7 +301,7 @@ class TelegramWebhookIntegrationTests {
     }
 
     private static int countOutboxEvents() {
-        Integer count = jdbc.queryForObject("SELECT count(*) FROM outbox_events", Integer.class);
+        Integer count = jdbc.queryForObject("SELECT count(*) FROM outbox_events WHERE aggregate_type <> 'application'", Integer.class);
         return count == null ? 0 : count;
     }
 

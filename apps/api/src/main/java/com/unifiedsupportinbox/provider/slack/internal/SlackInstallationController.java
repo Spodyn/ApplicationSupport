@@ -164,7 +164,10 @@ class SlackInstallationController {
             } else {
                 provisioning.createIntegration(actor, IntegrationProvider.SLACK, name, exchange.teamId(), name, ref);
             }
-            return back("connected", null);
+            String connection = integrations.findForProvider(IntegrationProvider.SLACK).stream()
+                    .filter(row -> exchange.teamId().equals(row.workspaceExternalId())).findFirst()
+                    .map(row -> "&integration=" + row.integrationId()).orElse("");
+            return back("connected" + connection, null);
         } catch (ApiProblemException problem) {
             return back("error", "INTEGRATION_REJECTED");
         } finally {
@@ -237,7 +240,6 @@ class SlackInstallationController {
 
     private static void authorize(Authentication actor) {
         if (actor == null || !actor.isAuthenticated()
-                || actor.getAuthorities().stream().noneMatch(a -> a.getAuthority().equals("ROLE_ADMIN"))
                 || actor.getAuthorities().stream().noneMatch(a -> a.getAuthority().equals("manage_integrations"))) {
             throw ApiProblemException.accessDenied();
         }

@@ -15,8 +15,8 @@ class HistoryRecoveryControllerTests {
     HistoryRecoveryController controller=new HistoryRecoveryController(store,mock(AuditEventStore.class));
     UUID integration=UUID.randomUUID();
     UsernamePasswordAuthenticationToken actor(String... authorities){return new UsernamePasswordAuthenticationToken(UUID.randomUUID().toString(),"",Arrays.stream(authorities).map(SimpleGrantedAuthority::new).toList());}
-    @Test void allOperationsRequireAdminAndIntegrationPermission() {
-        for(var actor:List.of(actor("ROLE_USER"),actor("ROLE_ADMIN"),actor("manage_integrations"))) {
+    @Test void allOperationsRequireTheIntegrationPermission() {
+        for(var actor:List.of(actor("ROLE_USER"),actor("ROLE_ADMIN"))) {
             assertThatThrownBy(()->controller.get(integration,actor)).isInstanceOf(ApiProblemException.class);
             assertThatThrownBy(()->controller.save(integration,null,actor)).isInstanceOf(ApiProblemException.class);
             assertThatThrownBy(()->controller.start(integration,null,actor)).isInstanceOf(ApiProblemException.class);

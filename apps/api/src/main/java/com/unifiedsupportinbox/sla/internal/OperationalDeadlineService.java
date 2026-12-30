@@ -126,7 +126,7 @@ class OperationalDeadlineService implements CaseOperationalDeadlines {
         jdbc.update("""
                 WITH eligible AS (
                     SELECT u.id FROM users u
-                    WHERE u.active AND u.role IN ('USER', 'ADMIN')
+                    WHERE u.active
                       AND (u.valid_from IS NULL OR u.valid_from <= ?)
                       AND (u.valid_until IS NULL OR u.valid_until > ?)
                       AND NOT EXISTS (SELECT 1 FROM case_ignore_votes v WHERE v.case_id = ? AND v.user_id = u.id)

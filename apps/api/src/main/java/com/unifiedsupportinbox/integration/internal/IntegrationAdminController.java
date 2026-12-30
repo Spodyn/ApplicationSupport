@@ -1,6 +1,14 @@
 package com.unifiedsupportinbox.integration.internal;
 
+import com.unifiedsupportinbox.UsiConfigurationProperties;
 import com.unifiedsupportinbox.integration.IntegrationConnectionTestView;
+import com.unifiedsupportinbox.integration.SupportAccountOAuth;
+import jakarta.servlet.http.HttpSession;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import com.unifiedsupportinbox.integration.IntegrationStatus;
 import com.unifiedsupportinbox.integration.IntegrationView;
 import jakarta.validation.Valid;
@@ -28,14 +36,91 @@ import org.springframework.web.bind.annotation.RestController;
 class IntegrationAdminController {
 
     private final IntegrationService integrations;
+    private final SupportAccountService supportAccounts;
+    private final SenderModeService senderModes;
+    private final String publicBaseUrl;
 
-    IntegrationAdminController(IntegrationService integrations) {
+    IntegrationAdminController(IntegrationService integrations, SupportAccountService supportAccounts,
+            SenderModeService senderModes, UsiConfigurationProperties configuration) {
         this.integrations = integrations;
+        this.senderModes = senderModes;
+        this.supportAccounts = supportAccounts;
+        this.publicBaseUrl = configuration.publicBaseUrl().toString();
+    }
+
+    record SupportAccountAuthorizeView(String authorizeUrl) {
     }
 
     @GetMapping
     List<IntegrationView> list(Authentication actor) {
         return integrations.list(actor);
+    }
+
+    /** The sender proposed when the next Slack or Teams connection is added. */
+    @GetMapping("/sender-mode/{provider}")
+    SenderModeService.SenderDefaultView nextConnectionSender(@PathVariable String provider, Authentication actor) {
+        return senderModes.nextConnection(actor, provider);
+    }
+
+    @PutMapping("/sender-mode/{provider}")
+    SenderModeService.SenderDefaultView chooseNextConnectionSender(@PathVariable String provider,
+            @Valid @RequestBody SenderModePlanRequest input, Authentication actor) {
+        return senderModes.chooseForNextConnection(actor, provider, input.mode());
+    }
+
+    @GetMapping("/{integrationId}/sender-mode")
+    SenderModeView senderMode(@PathVariable UUID integrationId, Authentication actor) {
+        return senderModes.get(actor, integrationId);
+    }
+
+    @PutMapping("/{integrationId}/sender-mode")
+    SenderModeView changeSenderMode(@PathVariable UUID integrationId,
+            @Valid @RequestBody SenderModeChangeRequest input, Authentication actor) {
+        return senderModes.change(actor, integrationId, input.mode(), input.version());
+    }
+
+    @PutMapping("/{integrationId}/sender-mode/plan")
+    SenderModeView planSenderMode(@PathVariable UUID integrationId,
+            @Valid @RequestBody SenderModePlanRequest input, Authentication actor) {
+        return senderModes.plan(actor, integrationId, input.mode());
+    }
+
+    record SenderModePlanRequest(
+            @NotNull @jakarta.validation.constraints.Pattern(regexp = "BOT|SUPPORT_ACCOUNT") String mode) {
+    }
+
+    record SenderModeChangeRequest(
+            @NotNull @jakarta.validation.constraints.Pattern(regexp = "BOT|SUPPORT_ACCOUNT") String mode,
+            @NotNull Long version) {
+    }
+
+    @PostMapping("/{integrationId}/support-account/oauth/start")
+    ResponseEntity<SupportAccountAuthorizeView> startSupportAccount(
+            @PathVariable UUID integrationId, Authentication actor, HttpSession session) {
+        String authorizeUrl = supportAccounts.start(actor, session, integrationId);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new SupportAccountAuthorizeView(authorizeUrl));
+    }
+
+    /** The provider sends the administrator's browser back here; the outcome travels as a redirect, never as a secret. */
+    @GetMapping("/sender-mode/{provider}/support-account/oauth/callback")
+    ResponseEntity<Void> supportAccountCallback(
+            @PathVariable String provider, Authentication actor, HttpSession session,
+            @RequestParam(required = false) String code,
+            @RequestParam(required = false) String state,
+            @RequestParam(required = false) String error) {
+        String connection = SupportAccountService.pendingConnection(session, provider).map(id -> "&integration=" + id).orElse("");
+        SupportAccountOAuth.Outcome outcome = supportAccounts.callback(actor, session, provider, code, state, error);
+        String base = publicBaseUrl.endsWith("/") ? publicBaseUrl.substring(0, publicBaseUrl.length() - 1) : publicBaseUrl;
+        String target = base + "/settings?tab=integrations&senderMode=" + provider + connection + "&supportAccount="
+                + (outcome == SupportAccountOAuth.Outcome.CONNECTED ? "connected" : "error&reason=" + outcome.name());
+        return ResponseEntity.status(HttpStatus.FOUND).header(HttpHeaders.LOCATION, target)
+                .cacheControl(CacheControl.noStore()).build();
+    }
+
+    @DeleteMapping("/{integrationId}/support-account")
+    @org.springframework.web.bind.annotation.ResponseStatus(HttpStatus.NO_CONTENT)
+    void disconnectSupportAccount(@PathVariable UUID integrationId, Authentication actor) {
+        supportAccounts.disconnect(actor, integrationId);
     }
 
     @GetMapping("/{integrationId}")

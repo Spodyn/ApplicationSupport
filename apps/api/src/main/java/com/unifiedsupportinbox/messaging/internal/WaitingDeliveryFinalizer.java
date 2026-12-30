@@ -97,7 +97,7 @@ class WaitingDeliveryFinalizer {
         metadata.put("waitingUntil", waitingUntil.toString());
         metadata.put("version", transition.version());
         audit.append(
-                role == UserRole.ADMIN ? AuditActorType.ADMIN : AuditActorType.USER,
+                role.administrator() ? AuditActorType.ADMIN : AuditActorType.USER,
                 owner,
                 "CASE_REPLY_WAITING",
                 "CASE",

@@ -14,13 +14,15 @@ class TelegramWebhookService {
     private final TelegramWebhookAuthenticator authenticator;
     private final TelegramInboundDeliveryService inboundEvents;
     private final ObjectMapper objectMapper;
+    private final TelegramBotUpdates botUpdates;
     TelegramWebhookService(
             TelegramWebhookAuthenticator authenticator,
             TelegramInboundDeliveryService inboundEvents,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper, TelegramBotUpdates botUpdates) {
         this.authenticator = authenticator;
         this.inboundEvents = inboundEvents;
         this.objectMapper = objectMapper;
+        this.botUpdates = botUpdates;
     }
     void handle(String secretToken, byte[] rawBody) {
         CredentialReference integration = authenticator.authenticate(secretToken);
@@ -30,6 +32,7 @@ class TelegramWebhookService {
                 || updateId.asLong() < 0) {
             throw ApiProblemException.validationFailed("Telegram update_id is required.");
         }
+        if (botUpdates.handle(integration.integrationId(), payload)) return;
         String updateType = payload.has("edited_message") ? "edited_message" : "message";
         JsonNode message = payload.path(updateType);
         JsonNode chat = message.path("chat");
@@ -44,7 +47,7 @@ class TelegramWebhookService {
             return;
         }
 
-        // Quoted and forwarded objects can contain content from another conversation.
+        // Forwarded objects can contain content from another conversation.
         var envelope = objectMapper.createObjectNode().put("update_id", updateId.asLong());
         var accepted = envelope.putObject(updateType);
         if ("edited_message".equals(updateType)) {
@@ -64,6 +67,7 @@ class TelegramWebhookService {
         }
         if (message.path("text").isTextual()) {
             accepted.put("text", message.path("text").asText());
+            TelegramText.copyFormatting(message, accepted);
         }
         inboundEvents.acceptMessage(integration.integrationId(), chat.path("id").asText(),
                 Instant.ofEpochSecond(sentAt.asInt()), updateId.asText(), envelope.toString(),

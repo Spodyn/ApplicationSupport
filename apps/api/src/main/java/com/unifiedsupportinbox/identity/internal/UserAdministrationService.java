@@ -3,6 +3,7 @@ package com.unifiedsupportinbox.identity.internal;
 import com.unifiedsupportinbox.ApiProblemException;
 import com.unifiedsupportinbox.audit.AuditActorType;
 import com.unifiedsupportinbox.audit.AuditEventStore;
+import com.unifiedsupportinbox.identity.StepUpVerification;
 import com.unifiedsupportinbox.identity.UserRole;
 import com.unifiedsupportinbox.mail.AccountMailer;
 import java.nio.CharBuffer;
@@ -30,7 +31,7 @@ class UserAdministrationService {
 
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final Duration INVITATION_TTL = Duration.ofHours(24);
-    private static final Duration RESET_TTL = Duration.ofMinutes(30);
+    private static final Duration RESET_TTL = Duration.ofMinutes(5);
 
     private final UserAccountRepository users;
     private final PermissionStore permissionStore;
@@ -39,6 +40,9 @@ class UserAdministrationService {
     private final PasswordEncoder encoder;
     private final AuditEventStore audit;
     private final AccountMailer mailer;
+    private final PlatformOperators operators;
+    private final StepUpVerification stepUp;
+    private final TwoFactorService twoFactor;
 
     UserAdministrationService(
             UserAccountRepository users,
@@ -47,7 +51,10 @@ class UserAdministrationService {
             JdbcTemplate jdbc,
             PasswordEncoder encoder,
             AuditEventStore audit,
-            AccountMailer mailer) {
+            AccountMailer mailer,
+            PlatformOperators operators,
+            StepUpVerification stepUp,
+            TwoFactorService twoFactor) {
         this.users = users;
         this.permissionStore = permissionStore;
         this.permissionService = permissionService;
@@ -55,6 +62,9 @@ class UserAdministrationService {
         this.encoder = encoder;
         this.audit = audit;
         this.mailer = mailer;
+        this.operators = operators;
+        this.stepUp = stepUp;
+        this.twoFactor = twoFactor;
     }
 
     @Transactional(readOnly = true)
@@ -82,6 +92,7 @@ class UserAdministrationService {
     UserView create(UsiSessionPrincipal actor, UserInput input) {
         requireManager(actor);
         validateInput(input);
+        if (input.role() == UserRole.SUPERADMIN) requireSuperadmin(actor, input.twoFactorCode());
         if (users.findByEmailIgnoreCase(input.email()).isPresent()) {
             throw ApiProblemException.conflict("A user with this email already exists.");
         }
@@ -98,12 +109,14 @@ class UserAdministrationService {
     @Transactional
     UserView update(UsiSessionPrincipal actor, UUID userId, UserInput input) {
         requireManager(actor);
+        operators.requireMayManage(actor.userId(), userId);
         validateInput(input);
         lockAdministrators();
         UserAccount target = requireUser(userId);
-        if (actor.userId().equals(userId) && input.permissions() != null
-                && !permissionStore.explicitPermissions(userId).containsAll(input.permissions())) {
-            throw ApiProblemException.accessDenied();
+        UserRole previous = target.role();
+        UserView before = view(target);
+        if (previous != input.role() && (previous == UserRole.SUPERADMIN || input.role() == UserRole.SUPERADMIN)) {
+            requireSuperadmin(actor, input.twoFactorCode());
         }
         users.findByEmailIgnoreCase(input.email())
                 .filter(other -> !other.id().equals(userId))
@@ -114,15 +127,19 @@ class UserAdministrationService {
         replacePermissions(target, input.permissions());
         users.saveAndFlush(target);
         assertManagingAdministratorRemains();
-        if (!target.isSessionEligibleAt(Instant.now())) invalidateSessions(target.id());
-        audit.append(actorType(actor), actor.userId(), "USER_UPDATED", "USER", target.id(), null,
-                Map.of("role", target.role().name(), "active", target.active()));
-        return view(target);
+        assertSuperadminRemains(previous);
+        // A new role starts with a new sign-in, which also asks for the second step the role may require.
+        if (!target.isSessionEligibleAt(Instant.now()) || previous != target.role()) invalidateSessions(target.id());
+        UserView after = view(target);
+        audit.appendChange(actorType(actor), actor.userId(), "USER_UPDATED", "USER", target.id(), before, after,
+                Map.of("previousRole", previous.name(), "role", target.role().name(), "active", target.active()));
+        return after;
     }
 
     @Transactional
     UserView deactivate(UsiSessionPrincipal actor, UUID userId) {
         requireManager(actor);
+        operators.requireMayManage(actor.userId(), userId);
         if (actor.userId().equals(userId)) {
             throw ApiProblemException.conflict("You cannot deactivate your own account.");
         }
@@ -132,6 +149,7 @@ class UserAdministrationService {
         target.setValidityWindow(target.validFrom(), Instant.now());
         users.saveAndFlush(target);
         assertManagingAdministratorRemains();
+        assertSuperadminRemains(target.role());
         invalidateSessions(userId);
         audit.append(actorType(actor), actor.userId(), "USER_DEACTIVATED", "USER", userId, null, Map.of());
         return view(target);
@@ -140,6 +158,7 @@ class UserAdministrationService {
     @Transactional
     void delete(UsiSessionPrincipal actor, UUID userId) {
         requireManager(actor);
+        operators.requireMayManage(actor.userId(), userId);
         if (actor.userId().equals(userId)) throw ApiProblemException.conflict("You cannot delete your own account.");
         lockAdministrators();
         UserAccount target = requireUser(userId);
@@ -148,7 +167,7 @@ class UserAdministrationService {
         }
         permissionStore.replaceExplicitPermissions(userId, List.of());
         audit.append(actorType(actor), actor.userId(), "USER_DELETED", "USER", userId, null,
-                Map.of("role", target.role().name()));
+                Map.of("name", target.email(), "role", target.role().name()));
         try {
             users.delete(target);
             users.flush();
@@ -156,11 +175,13 @@ class UserAdministrationService {
             throw ApiProblemException.conflict("This account is referenced by operational history and cannot be deleted; deactivate it instead.");
         }
         assertManagingAdministratorRemains();
+        assertSuperadminRemains(target.role());
     }
 
     @Transactional
     CredentialToken issueInvitation(UsiSessionPrincipal actor, UUID userId) {
         requireManager(actor);
+        operators.requireMayManage(actor.userId(), userId);
         UserAccount target = requireUser(userId);
         target.setPasswordHash(null);
         users.saveAndFlush(target);
@@ -169,9 +190,29 @@ class UserAdministrationService {
                 issueToken(actor, target, "INVITATION", INVITATION_TTL, "USER_INVITATION_CREATED"));
     }
 
+    /**
+     * The service owner creates or re-invites a company's administrator. An account that already works keeps its
+     * password; the returned link lets the invited person set a new one.
+     */
+    @Transactional
+    CredentialToken inviteAdministrator(String email, String fullName) {
+        lockAdministrators();
+        UserAccount target = users.findByEmailIgnoreCase(email.strip()).orElse(null);
+        if (target == null) {
+            target = users.saveAndFlush(new UserAccount(email, fullName, null, UserRole.ADMIN, true, null, null));
+            permissionStore.replaceExplicitPermissions(target.id(), PermissionCatalog.ALL);
+        } else if (!target.role().administrator() || !target.active()) {
+            throw ApiProblemException.conflict("This account exists and is not an active administrator.");
+        }
+        boolean first = target.passwordHash() == null;
+        return issueToken(null, target, first ? "INVITATION" : "PASSWORD_RESET",
+                first ? INVITATION_TTL : RESET_TTL, "ADMIN_INVITED_BY_PLATFORM");
+    }
+
     @Transactional
     CredentialToken issuePasswordReset(UsiSessionPrincipal actor, UUID userId) {
         requireManager(actor);
+        operators.requireMayManage(actor.userId(), userId);
         UserAccount target = requireUser(userId);
         return mailed(target, AccountMailer.Kind.PASSWORD_RESET,
                 issueToken(actor, target, "PASSWORD_RESET", RESET_TTL, "USER_PASSWORD_RESET_CREATED"));
@@ -188,9 +229,12 @@ class UserAdministrationService {
         });
     }
 
+    /**
+     * {@code expectedType} null accepts either one-time credential token type. Whoever has two-factor sign-in on also
+     * proves it here, so a stolen mailbox alone never opens the account; a missing or wrong code leaves the link usable.
+     */
     @Transactional
-    /** {@code expectedType} null accepts either one-time credential token type. */
-    void consumeToken(String rawToken, String rawPassword, String expectedType) {
+    void consumeToken(String rawToken, String rawPassword, String expectedType, String twoFactorCode) {
         if (rawToken == null || rawToken.isBlank()) throw ApiProblemException.validationFailed("The action token is invalid.");
         char[] password = rawPassword == null ? new char[0] : rawPassword.toCharArray();
         try {
@@ -206,8 +250,11 @@ class UserAdministrationService {
                     .orElseThrow(() -> ApiProblemException.validationFailed("The action token is invalid or expired."));
             UserAccount user = requireUser(token.userId());
             if (!user.active()) throw ApiProblemException.validationFailed("The action token is invalid or expired.");
+            if (twoFactor.enabled(user.id())) stepUp.require(user.id(), twoFactorCode);
             user.setPasswordHash(encoder.encode(CharBuffer.wrap(password)));
             users.saveAndFlush(user);
+            audit.append(user.role().administrator() ? AuditActorType.ADMIN : AuditActorType.USER, user.id(),
+                    "USER_PASSWORD_CHANGED", "USER", user.id(), null, Map.of());
             jdbc.update("UPDATE account_action_tokens SET used_at = now() WHERE user_id = ? AND used_at IS NULL", user.id());
             invalidateSessions(user.id());
         } catch (IllegalArgumentException exception) {
@@ -256,11 +303,11 @@ class UserAdministrationService {
     private void replacePermissions(UserAccount user, List<String> requested) {
         List<String> normalized;
         try {
-            normalized = PermissionCatalog.normalizeRequested(requested == null ? List.of() : requested);
+            normalized = PermissionCatalog.forRole(user.role(), requested);
         } catch (IllegalArgumentException exception) {
             throw ApiProblemException.validationFailed("One or more permission codes are invalid.");
         }
-        permissionStore.replaceExplicitPermissions(user.id(), user.role() == UserRole.ADMIN ? normalized : List.of());
+        permissionStore.replaceExplicitPermissions(user.id(), normalized);
     }
 
     private void validateInput(UserInput input) {
@@ -281,17 +328,27 @@ class UserAdministrationService {
     }
 
     private void lockAdministrators() {
-        jdbc.queryForList("SELECT id FROM users WHERE role = 'ADMIN' FOR UPDATE", UUID.class);
+        jdbc.queryForList("SELECT id FROM users WHERE role IN ('ADMIN', 'SUPERADMIN') ORDER BY id FOR UPDATE", UUID.class);
+    }
+
+    private void requireSuperadmin(UsiSessionPrincipal actor, String code) {
+        if (!operators.operator(actor.userId())) throw ApiProblemException.accessDenied();
+        stepUp.require(actor.userId(), code);
+    }
+
+    private void assertSuperadminRemains(UserRole previous) {
+        if (previous == UserRole.SUPERADMIN && activeWith("('SUPERADMIN')") == 0) {
+            throw ApiProblemException.conflict("At least one active superadmin is required.");
+        }
     }
 
     private void assertManagingAdministratorRemains() {
-        Integer count = jdbc.queryForObject("""
-                SELECT count(*) FROM users u JOIN user_permissions p ON p.user_id = u.id
-                WHERE u.role = 'ADMIN' AND u.active = TRUE AND p.permission_code = 'manage_users'
-                  AND (u.valid_from IS NULL OR u.valid_from <= now())
-                  AND (u.valid_until IS NULL OR u.valid_until > now())
-                """, Integer.class);
-        if (count == null || count == 0) throw ApiProblemException.conflict("At least one active administrator with user-management permission is required.");
+        if (activeWith("('ADMIN', 'SUPERADMIN')") == 0) throw ApiProblemException.conflict("At least one active administrator with user-management permission is required.");
+    }
+
+    private int activeWith(String roles) {
+        return jdbc.queryForObject("SELECT count(*) FROM users WHERE active AND role IN " + roles
+                + " AND (valid_from IS NULL OR valid_from <= now()) AND (valid_until IS NULL OR valid_until > now())", Integer.class);
     }
 
     private void invalidateSessions(UUID userId) {
@@ -299,7 +356,7 @@ class UserAdministrationService {
     }
 
     private static AuditActorType actorType(UsiSessionPrincipal actor) {
-        return actor.role() == UserRole.ADMIN ? AuditActorType.ADMIN : AuditActorType.USER;
+        return actor.role().administrator() ? AuditActorType.ADMIN : AuditActorType.USER;
     }
 
     private static String hash(String raw) {
@@ -311,7 +368,7 @@ class UserAdministrationService {
     }
 
     record UserInput(String fullName, String email, UserRole role, boolean active,
-                     Instant validFrom, Instant validUntil, List<String> permissions) { }
+                     Instant validFrom, Instant validUntil, List<String> permissions, String twoFactorCode) { }
     record UserView(UUID id, String fullName, String email, UserRole role, boolean active,
                     Instant validFrom, Instant validUntil, Instant lastLoginAt, String presence,
                     int activeAssignedCases, List<String> permissions) { }

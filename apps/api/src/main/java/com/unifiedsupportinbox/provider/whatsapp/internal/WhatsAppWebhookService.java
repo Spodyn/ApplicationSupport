@@ -5,6 +5,7 @@ import com.unifiedsupportinbox.InboundEventStore;
 import com.unifiedsupportinbox.channel.ChannelDiscovery;
 import com.unifiedsupportinbox.channel.ChannelGroupingStrategy;
 import com.unifiedsupportinbox.channel.DiscoveredChannel;
+import com.unifiedsupportinbox.integration.IntegrationHealthReporter;
 import com.unifiedsupportinbox.provider.whatsapp.internal.WhatsAppNumberRepository.WhatsAppNumber;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -36,15 +37,17 @@ class WhatsAppWebhookService {
     private final InboundEventStore events;
     private final ChannelDiscovery channels;
     private final ObjectMapper json;
+    private final IntegrationHealthReporter health;
     private final TransactionTemplate tx;
 
     WhatsAppWebhookService(WhatsAppNumberRepository numbers, WhatsAppSecrets secrets, InboundEventStore events,
-            ChannelDiscovery channels, ObjectMapper json, PlatformTransactionManager transactions) {
+            ChannelDiscovery channels, ObjectMapper json, IntegrationHealthReporter health, PlatformTransactionManager transactions) {
         this.numbers = numbers;
         this.secrets = secrets;
         this.events = events;
         this.channels = channels;
         this.json = json;
+        this.health = health;
         this.tx = new TransactionTemplate(transactions);
     }
 
@@ -95,6 +98,7 @@ class WhatsAppWebhookService {
                 .put("context", message.contextMessageId());
         events.persistAuthenticated(PROVIDER, number.integrationId(), message.messageId(), payload.toString(),
                 UUID.randomUUID().toString());
+        health.providerEventReceived(number.integrationId(), java.time.Instant.now());
     }
 
     private boolean signatureMatches(WhatsAppNumber number, String header, byte[] rawBody) {

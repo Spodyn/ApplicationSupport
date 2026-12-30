@@ -1,12 +1,12 @@
 /**
  * DEC-SCREEN-REVIEW-P2-001 (#42, #43): the administrator edits the out-of-office message with Polish variable names
  * and an optional English version. The backend keeps one canonical template: the Polish part, then — when an
- * English part exists — a separator line and the English part, so customers receive one bilingual message.
+ * English part exists - a separator line and the English part, so customers receive one bilingual message.
  */
 
 export type OooLanguage = "pl" | "en"
 
-export const oooSeparator = "\n\n—\n\n"
+export const oooSeparator = "\n\n---\n\n"
 
 export const oooVariables = [
   { name: "klient", label: "Imię klienta", canonical: { pl: "customer_name", en: "customer_name" } },

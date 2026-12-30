@@ -58,4 +58,20 @@ class TeamsHistoryRecoveryAdapterTests {
         assertThat(adapter.fetch(task("",now.minusSeconds(7200),expired,"standardChannel")).messages()).hasSize(1);
         assertThat(paths).hasSize(2);
     }
+
+    @Test void sharedChannelCannotBypassContextValidationWithContinuation() {
+        HttpClient transport = mock(HttpClient.class);
+        var isolatedAdapter = new TeamsHistoryRecoveryAdapter(
+                tokens, mock(TeamsInboundDeliveryService.class),
+                mock(JdbcTemplate.class), json, transport, origin);
+
+        String cursor = origin
+                + "teams/11111111-1111-1111-1111-111111111111/channels/channel/messages?$skiptoken=next";
+
+        assertThatThrownBy(() -> isolatedAdapter.fetch(
+                task("", null, cursor, "sharedChannel")))
+                .isInstanceOf(Unavailable.class);
+
+        verifyNoInteractions(tokens, transport);
+    }
 }

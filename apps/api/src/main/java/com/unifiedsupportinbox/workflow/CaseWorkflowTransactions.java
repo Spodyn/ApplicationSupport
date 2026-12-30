@@ -114,8 +114,7 @@ public class CaseWorkflowTransactions {
     private record Snapshot(State state, long version) {}
 
     private static AuditActorType actorType(Actor actor) {
-        return actor.role() == com.unifiedsupportinbox.identity.UserRole.ADMIN
-                ? AuditActorType.ADMIN : AuditActorType.USER;
+        return actor.role().administrator() ? AuditActorType.ADMIN : AuditActorType.USER;
     }
 
     private static Map<String, Object> stateMetadata(State state) {

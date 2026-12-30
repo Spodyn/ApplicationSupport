@@ -18,7 +18,9 @@ public interface AccountMailer {
 
     enum Kind {
         PASSWORD_RESET,
-        INVITATION
+        INVITATION,
+        /** DEC-COMPANY-DELETION-001: {@code displayName} is the company, {@code rawToken} the six digits. */
+        COMPANY_DELETION_CODE
     }
 
     record AccountEmail(Kind kind, UUID userId, String recipient, String displayName, String rawToken, Instant expiresAt) {

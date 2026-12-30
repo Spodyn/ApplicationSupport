@@ -1,5 +1,4 @@
-"""Deployment boundaries: exact main CI, immutable images, restricted SSH and private services."""
-from copy import deepcopy
+"""Server boundaries: private services, mounted secrets and no deployment from GitHub."""
 import json
 import os
 import re
@@ -12,80 +11,9 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "infra/staging"))
-from deployment_policy import IMAGE_NAMES, REQUIRED, parse_command, require_ci, validate_archive_member, validate_images
 from init_state import initialize
 
-SHA = "a" * 40
-
-
-def ci():
-    return [{"id": 1, "name": "CI", "head_sha": SHA, "head_branch": "main", "event": "push", "run_number": 5,
-             "status": "completed", "conclusion": "success", "jobs": [
-                 {"name": name, "status": "completed", "conclusion": "success"} for name in REQUIRED]}]
-
-
-class StagingDeploymentPolicyTests(unittest.TestCase):
-    def test_requires_one_complete_successful_main_ci_run(self):
-        require_ci(SHA, SHA, ci())
-
-    def test_rejects_stale_or_invalid_commit(self):
-        for sha, main in ((SHA, "b" * 40), ("a" * 39, "a" * 39), (SHA + ";id", SHA)):
-            with self.subTest(sha=sha), self.assertRaises(ValueError):
-                require_ci(sha, main, ci())
-
-    def test_rejects_missing_ci_and_pull_request_success(self):
-        for runs in ([], [{**ci()[0], "event": "pull_request"}], [{**ci()[0], "head_branch": "feature"}]):
-            with self.subTest(runs=bool(runs)), self.assertRaises(ValueError):
-                require_ci(SHA, SHA, runs)
-
-    def test_each_required_job_must_actually_succeed(self):
-        for state in ("failure", "skipped", "cancelled", None):
-            for name in REQUIRED:
-                runs = ci()
-                next(j for j in runs[0]["jobs"] if j["name"] == name)["conclusion"] = state
-                with self.subTest(job=name, state=state), self.assertRaises(ValueError):
-                    require_ci(SHA, SHA, runs)
-
-    def test_missing_and_duplicate_job_names_fail_closed(self):
-        for duplicate in (False, True):
-            runs = ci()
-            removed = runs[0]["jobs"].pop()
-            if duplicate:
-                runs[0]["jobs"].extend([removed, removed])
-            with self.assertRaises(ValueError):
-                require_ci(SHA, SHA, runs)
-
-    def test_failed_new_attempt_cannot_use_an_older_green_run(self):
-        runs = ci()
-        newer = deepcopy(runs[0])
-        newer.update(run_number=6, conclusion="failure")
-        with self.assertRaises(ValueError):
-            require_ci(SHA, SHA, runs + [newer])
-
-    def test_only_digest_images_in_approved_repositories_are_allowed(self):
-        release = {"sha": SHA, "images": {name: prefix + "@sha256:" + "c" * 64 for name, prefix in IMAGE_NAMES.items()}}
-        self.assertEqual(set(validate_images(SHA, release)), set(IMAGE_NAMES))
-        for value in ("ghcr.io/attacker/api@sha256:" + "c" * 64, IMAGE_NAMES["api"] + ":latest", IMAGE_NAMES["api"] + "@sha256:" + "c" * 64 + ";id"):
-            invalid = deepcopy(release)
-            invalid["images"]["api"] = value
-            with self.assertRaises(ValueError):
-                validate_images(SHA, invalid)
-        with self.assertRaises(ValueError):
-            validate_images("b" * 40, release)
-
-    def test_forced_command_does_not_allow_shell_scp_or_forwarding_commands(self):
-        self.assertIsNone(parse_command("check"))
-        self.assertEqual(parse_command("deploy " + SHA), SHA)
-        for value in ("bash", "scp -t /root", "check; id", "deploy " + SHA + "\nid", "deploy $(id)", "deploy " + SHA + " "):
-            with self.subTest(value=value), self.assertRaises(ValueError):
-                parse_command(value)
-
-    def test_archive_accepts_git_parent_directories_but_rejects_escape_and_links(self):
-        for name, directory in (("infra/", True), ("infra/staging/", True), ("infra/staging/compose.yaml", False)):
-            validate_archive_member(name, directory, False)
-        for name, link in (("/etc/passwd", False), ("infra/staging/../../etc/passwd", False), ("infra/staging/link", True), ("infra/staging/..\\escape", False)):
-            with self.subTest(name=name), self.assertRaises(ValueError):
-                validate_archive_member(name, False, link)
+IMAGES = ("api", "web", "minio", "mc")
 
 
 class StagingStateTests(unittest.TestCase):
@@ -113,32 +41,20 @@ class StagingWorkflowBoundaryTests(unittest.TestCase):
         content = subprocess.check_output(["git", "-c", "core.autocrlf=true", "cat-file", "--filters", "HEAD:infra/staging/api-entrypoint.sh"], cwd=ROOT)
         self.assertTrue(content.startswith(b"#!/bin/sh\n"), "Windows checkout must not turn the container shebang into /bin/sh\\r")
 
-    def test_deployment_gate_matches_every_required_ci_job(self):
-        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8").split("\njobs:", 1)[1]
-        self.assertEqual(set(re.findall(r"^  ([a-z]+):$", workflow, re.MULTILINE)), REQUIRED)
+    def test_github_only_checks_the_code_and_never_deploys_it(self):
+        # The former server is gone (DEC-STAGING-SERVER-001): a merge to main must not reach any server.
+        for workflow in (ROOT / ".github/workflows").glob("*.y*ml"):
+            content = workflow.read_text(encoding="utf-8")
+            with self.subTest(workflow=workflow.name):
+                self.assertNotIn("STAGING_", content)
+                self.assertNotRegex(content, r"wg-quick|ssh -|docker push")
+        for name in ("infra/staging", "docs"):
+            for path in (ROOT / name).rglob("*"):
+                if path.is_file() and path.suffix in {".md", ".yaml", ".py", ".sh", ""}:
+                    self.assertNotIn("158.220." + "75.88", path.read_text(encoding="utf-8"), path.name)
 
-    def test_deployment_checks_out_only_main_and_keeps_secrets_out_of_build(self):
-        workflow = (ROOT / ".github/workflows/deploy-staging.yml").read_text(encoding="utf-8")
-        build, deploy = workflow.split("\n  deploy:", 1)
-        self.assertNotIn("secrets.", build)
-        self.assertNotIn("pull_request_target", workflow)
-        self.assertNotIn("inputs.ref", workflow)
-        self.assertEqual(workflow.count("ref: main"), 2)
-        self.assertEqual(workflow.count("persist-credentials: false"), 2)
-        self.assertIn("name: staging", deploy)
-        self.assertIn("StrictHostKeyChecking=yes", deploy)
-        self.assertIn("AllowedIPs = 10.77.0.1/32", deploy)
-
-    def test_wireguard_conf_is_root_only_and_in_the_standard_directory(self):
-        workflow = (ROOT / ".github/workflows/deploy-staging.yml").read_text(encoding="utf-8")
-        self.assertIn("WIREGUARD_CONFIG: /etc/wireguard/usi-actions.conf", workflow)
-        self.assertIn('sudo install -m 0600 /dev/null "$WIREGUARD_CONFIG"', workflow)
-        self.assertIn('sudo wg-quick up "$WIREGUARD_CONFIG"', workflow)
-        self.assertIn('sudo rm -f "$WIREGUARD_CONFIG"', workflow)
-
-    def test_both_required_ci_and_release_build_enforce_container_scan(self):
+    def test_required_ci_enforces_container_scan(self):
         self.assertIn("scan_images.py", (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
-        self.assertIn("scan_images.py", (ROOT / "infra/staging/build-images.sh").read_text(encoding="utf-8"))
         scanner = (ROOT / "infra/staging/scan_images.py").read_text(encoding="utf-8")
         self.assertIn('"HIGH,CRITICAL"', scanner)
         self.assertNotIn("--ignore-unfixed", scanner)
@@ -151,15 +67,37 @@ class StagingComposeTests(unittest.TestCase):
         # Explicit clean env prevents Compose from consulting any local .env.
         with tempfile.TemporaryDirectory() as directory:
             env_file = Path(directory) / "staging.env"
-            env_file.write_text("USI_STATE_DIRECTORY=" + Path(directory).as_posix() + "\n" + "".join(
-                f"USI_{name.upper()}_IMAGE={prefix}@sha256:{'c' * 64}\n" for name, prefix in IMAGE_NAMES.items()), encoding="utf-8")
+            env_file.write_text("USI_PUBLIC_HOST=staging.example.test\nUSI_STATE_DIRECTORY=" + Path(directory).as_posix() + "\n" + "".join(
+                f"USI_{name.upper()}_IMAGE=hdinbox/{name}@sha256:{'c' * 64}\n" for name in IMAGES), encoding="utf-8")
             process_env = {key: value for key, value in os.environ.items() if not key.startswith(("USI_", "COMPOSE_", "STAGING_"))}
             cls.model = json.loads(subprocess.check_output(["docker", "compose", "--env-file", str(env_file), "-f", str(ROOT / "infra/staging/compose.yaml"), "config", "--format", "json"], env=process_env, text=True))
+            with env_file.open("a", encoding="utf-8") as target:
+                target.write("USI_COMPANY_DOMAIN=example.test\n")
+            cls.companies = json.loads(subprocess.check_output(["docker", "compose", "--env-file", str(env_file), "-f", str(ROOT / "infra/staging/compose.yaml"),
+                "-f", str(ROOT / "infra/staging/compose.companies.yaml"), "config", "--format", "json"], env=process_env, text=True))
 
     def test_only_caddy_has_published_ports(self):
         self.assertEqual({name for name, service in self.model["services"].items() if service.get("ports")}, {"caddy"})
         self.assertEqual({p["target"] for p in self.model["services"]["caddy"]["ports"]}, {80, 443})
         self.assertTrue(self.model["networks"]["data"]["internal"])
+
+    def test_companies_open_nothing_new_to_the_network(self):
+        services = self.companies["services"]
+        self.assertEqual({name for name, service in services.items() if service.get("ports")}, {"caddy", "api", "clamav"})
+        self.assertEqual([("127.0.0.1", 8080)], [(p["host_ip"], p["target"]) for p in services["api"]["ports"]])
+        self.assertEqual([("172.17.0.1", 3310)], [(p["host_ip"], p["target"]) for p in services["clamav"]["ports"]])
+        self.assertEqual(["caddy"], [name for name, service in services.items() if "companies" in service["networks"]])
+        self.assertTrue(self.companies["networks"]["companies"]["external"])
+        self.assertEqual("https://{slug}.example.test", services["api"]["environment"]["USI_PLATFORM_ENVIRONMENT_URL"])
+        self.assertNotIn("USI_PLATFORM_ENVIRONMENT_URL", self.model["services"]["api"]["environment"])
+
+    def test_certificates_are_requested_only_for_existing_companies(self):
+        caddy = (ROOT / "infra/staging/Caddyfile").read_text(encoding="utf-8")
+        self.assertIn("ask http://127.0.0.1:9180/", caddy)
+        self.assertEqual(1, caddy.count("    on_demand\n"))
+        block = caddy.split("http://127.0.0.1:9180 {", 1)[1]
+        self.assertIn("bind 127.0.0.1", block)
+        self.assertIn("usi-env-{re.company.1}:80", block)
 
     def test_api_uses_mounted_secrets_and_verified_private_tls(self):
         api = self.model["services"]["api"]
@@ -169,11 +107,33 @@ class StagingComposeTests(unittest.TestCase):
         self.assertFalse(any(name.endswith(("PASSWORD", "SECRET_KEY", "BOT_TOKEN")) for name in api["environment"]))
         self.assertTrue(api["read_only"])
         mounted = {mount["target"]: mount for mount in api["volumes"]}
-        self.assertEqual(set(mounted), {"/run/usi-core", "/run/usi-integrations", "/run/usi-trust", "/run/usi-telegram"})
-        self.assertTrue(all(mounted[path].get("read_only") for path in ("/run/usi-core", "/run/usi-integrations", "/run/usi-trust")))
+        self.assertEqual(set(mounted), {"/run/usi-core", "/run/usi-integrations", "/run/usi-trust", "/run/usi-addons", "/run/usi-telegram"})
+        self.assertTrue(all(mounted[path].get("read_only") for path in ("/run/usi-core", "/run/usi-integrations", "/run/usi-trust", "/run/usi-addons")))
         self.assertEqual(mounted["/run/usi-telegram"]["type"], "volume")
         self.assertEqual(mounted["/run/usi-telegram"]["source"], "telegram_sessions")
         self.assertFalse(mounted["/run/usi-telegram"].get("read_only", False))
+
+    def test_every_provider_callback_uses_the_configured_public_host(self):
+        api = self.model["services"]["api"]["environment"]
+        for name in ("SLACK", "TEAMS", "TELEGRAM", "WHATSAPP"):
+            self.assertTrue(api[f"USI_{name}_CALLBACK_URL"].startswith("https://staging.example.test/api/v1/"), name)
+        self.assertEqual(self.model["services"]["caddy"]["environment"]["USI_SITE_ADDRESS"], "staging.example.test")
+        self.assertEqual(api["USI_PLATFORM_ENABLED"], "false")
+        self.assertNotIn("USI_PLATFORM_REQUIRE_TWO_FACTOR", api)
+
+    def test_service_endpoints_are_not_reachable_from_the_network(self):
+        private = next(line for line in (ROOT / "infra/staging/Caddyfile").read_text(encoding="utf-8").splitlines() if "@private path" in line)
+        for path in ("/actuator/*", "/api/v1/provisioning/*", "/api/v1/platform-agent/*"):
+            self.assertIn(path, private)
+        lines = (ROOT / "infra/staging/Caddyfile").read_text(encoding="utf-8")
+        self.assertLess(lines.index("handle @private {"), lines.index("handle @backend {"))
+
+    def test_second_name_only_redirects_and_is_off_by_default(self):
+        caddy = (ROOT / "infra/staging/Caddyfile").read_text(encoding="utf-8")
+        block = caddy.split("{$USI_REDIRECT_ADDRESS:http://redirect.invalid} {", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("redir https://{$USI_PUBLIC_HOST}{uri} 302", block)
+        self.assertNotIn("reverse_proxy", block)
+        self.assertEqual(self.model["services"]["caddy"]["environment"]["USI_REDIRECT_ADDRESS"], "http://redirect.invalid")
 
     def test_data_and_acme_state_are_persistent(self):
         self.assertEqual(set(self.model["volumes"]), {"postgres_data", "rabbitmq_data", "minio_data", "clamav_data", "caddy_data", "caddy_config", "telegram_sessions"})

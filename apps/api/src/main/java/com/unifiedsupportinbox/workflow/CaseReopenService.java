@@ -44,7 +44,7 @@ class CaseReopenService {
 
     IdempotencyResult reopen(UUID caseId, UUID actorId, String key, String correlationId) {
         if (!Boolean.TRUE.equals(jdbc.queryForObject("""
-                SELECT EXISTS (SELECT 1 FROM users WHERE id = ? AND role = 'ADMIN' AND active
+                SELECT EXISTS (SELECT 1 FROM users WHERE id = ? AND role <> 'USER' AND active
                     AND (valid_from IS NULL OR valid_from <= CURRENT_TIMESTAMP)
                     AND (valid_until IS NULL OR valid_until > CURRENT_TIMESTAMP))
                 """, Boolean.class, actorId))) throw ApiProblemException.accessDenied();

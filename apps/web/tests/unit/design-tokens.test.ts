@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest"
 import tokens from "../../design/tokens.json"
 import { appearanceModes, DEFAULT_APPEARANCE, looks } from "@/lib/domain/appearance"
 
-const read = (relative: string) => readFileSync(fileURLToPath(new URL(relative, import.meta.url)), "utf8")
+// A Windows checkout may use CRLF; the selectors below are matched with LF.
+const read = (relative: string) => readFileSync(fileURLToPath(new URL(relative, import.meta.url)), "utf8").replace(/\r\n/g, "\n")
 const css = read("../../app/design-tokens.css")
 const globals = read("../../app/globals.css")
 const system = read("../../app/design-system.css")

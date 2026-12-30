@@ -22,7 +22,7 @@ class PushEventProjector {
     static final Duration TTL = Duration.ofHours(24);
     private static final Duration ASSIGNMENT_RECENCY = Duration.ofMinutes(15);
     private static final String ELIGIBLE = """
-            u.active = TRUE AND u.role IN ('USER', 'ADMIN')
+            u.active = TRUE
               AND (u.valid_from IS NULL OR u.valid_from <= CURRENT_TIMESTAMP)
               AND (u.valid_until IS NULL OR u.valid_until > CURRENT_TIMESTAMP)
               AND EXISTS (SELECT 1 FROM push_subscriptions s WHERE s.user_id = u.id)
@@ -68,7 +68,8 @@ class PushEventProjector {
                 info.who() + " · " + info.provider());
     }
 
-    /** A customer wrote again in a Case someone owns; the first message of a Case is the new-Case push instead. */
+    /** A customer wrote again in a Case someone owns; the first message of a Case is the new-Case push instead.
+     * If the owner's account no longer works, everyone else is told, as for response deadlines. */
     @Transactional
     int messageCreated(UUID messageId) {
         var message = jdbc.query("""
@@ -80,11 +81,15 @@ class PushEventProjector {
         if (message.isEmpty() || !(Boolean) message.getFirst()[1] || !(Boolean) message.getFirst()[2]) return 0;
         CaseInfo info = info((UUID) message.getFirst()[0]);
         if (info == null || info.ownerId() == null || List.of("RESOLVED", "IGNORED").contains(info.status())) return 0;
-        if (recipients("customer_reply", info.ownerId()).isEmpty()) return 0;
+        boolean owned = eligibleOwner(info.ownerId());
         boolean pl = polish();
-        return enqueue("reply:" + messageId, info.ownerId(), "CUSTOMER_REPLY", info,
-                pl ? "Nowa odpowiedź klienta — " + info.reference() : "New customer reply — " + info.reference(),
-                info.who() + " · " + info.provider());
+        int created = 0;
+        for (UUID user : recipients("customer_reply", owned ? info.ownerId() : null)) {
+            created += enqueue("reply:" + messageId + (owned ? "" : ":" + user), user, "CUSTOMER_REPLY", info,
+                    pl ? "Nowa odpowiedź klienta: " + info.reference() : "New customer reply: " + info.reference(),
+                    info.who() + " · " + info.provider());
+        }
+        return created;
     }
 
     /** Response deadlines that reached their warning time and are still open notify the owner, or everyone if unowned. */
@@ -110,7 +115,7 @@ class PushEventProjector {
             List<UUID> people = info.ownerId() != null && eligibleOwner(info.ownerId()) ? owner : recipients("sla_warning", null);
             for (UUID user : people) {
                 created += enqueue("sla:" + warning[0] + ":" + user, user, "SLA_WARNING", info,
-                        (pl ? "SLA za " + minutes + " min — " : "SLA due in " + minutes + " min — ") + info.reference(),
+                        (pl ? "SLA za " + minutes + " min: " : "SLA due in " + minutes + " min: ") + info.reference(),
                         info.who() + " · " + info.provider());
             }
         }
@@ -166,6 +171,7 @@ class PushEventProjector {
             case "TELEGRAM" -> "Telegram";
             case "EMAIL" -> "E-mail";
             case "WHATSAPP" -> "WhatsApp";
+            case "TEAMS_PERSONAL" -> "Teams Free";
             case "DISCORD" -> "Discord";
             default -> provider;
         };

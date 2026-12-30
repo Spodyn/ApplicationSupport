@@ -52,4 +52,9 @@ function Button({
   )
 }
 
-export { Button, buttonVariants }
+/** A link that looks like a button; it stays a link for the keyboard and screen readers. */
+function LinkButton({ className, variant, size, ...props }: React.ComponentProps<"a"> & VariantProps<typeof buttonVariants>) {
+  return <a data-slot="button" className={cn(buttonVariants({ variant, size, className }))} {...props} />
+}
+
+export { Button, LinkButton, buttonVariants }

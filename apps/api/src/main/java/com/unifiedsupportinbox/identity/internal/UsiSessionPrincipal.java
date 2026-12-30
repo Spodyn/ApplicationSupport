@@ -38,6 +38,8 @@ record UsiSessionPrincipal(
     List<? extends GrantedAuthority> authorities(List<String> effectivePermissions) {
         ArrayList<GrantedAuthority> authorities = new ArrayList<>();
         authorities.add(new SimpleGrantedAuthority("ROLE_" + role.name()));
+        // The owner is also an administrator of this installation.
+        if (role == UserRole.SUPERADMIN) authorities.add(new SimpleGrantedAuthority("ROLE_ADMIN"));
         effectivePermissions.stream()
                 .map(SimpleGrantedAuthority::new)
                 .forEach(authorities::add);

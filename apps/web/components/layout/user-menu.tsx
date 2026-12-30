@@ -31,9 +31,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { InitialsAvatar } from "@/components/design-system/initials-avatar"
 import { UserAvatar } from "@/components/design-system/user-avatar"
 import { notify } from "@/components/design-system/notify"
 import { userRoleLabels } from "@/lib/domain/labels"
+import { managesSettings } from "@/lib/navigation"
 import { useLogout } from "@/lib/services/auth-queries"
 import { useCurrentUser } from "@/lib/services/queries"
 
@@ -116,7 +118,7 @@ export function UserMenu({
               className="usi-profile"
               aria-label={t("Otwórz menu profilu: {{value0}}", { value0: user.fullName })}
             >
-              {user.fullName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toLocaleUpperCase("pl")}
+              <InitialsAvatar name={user.fullName} src={user.avatarUrl} tone="me" size={42} />
               <span aria-hidden="true" className="usi-pres" data-presence={user.presence} />
             </button>
           ) : (
@@ -189,6 +191,10 @@ export function UserMenu({
             </DropdownMenuRadioGroup>
           </DropdownMenuSubContent>
         </DropdownMenuSub>
+        <DropdownMenuItem onClick={() => goTo("/settings?tab=profile")} className="min-h-9 px-2">
+          <User />
+          {t("Mój profil")}
+        </DropdownMenuItem>
         <DropdownMenuItem onClick={() => goTo("/settings?tab=personalization")} className="min-h-9 px-2">
           <Palette />
           {t("Personalizacja")}
@@ -197,7 +203,7 @@ export function UserMenu({
           <Settings />
           {t("Preferencje skrzynki")}
         </DropdownMenuItem>
-        {user.role === "admin" && (
+        {managesSettings(user.effectivePermissions) && (
           <DropdownMenuItem onClick={() => goTo("/settings")} className="min-h-9 px-2">
             <Settings />
             {t("Ustawienia i preferencje")}

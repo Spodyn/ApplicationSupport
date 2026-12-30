@@ -1,4 +1,4 @@
-# Unified Support Inbox - Product Contract
+# HDInbox - Product Contract
 
 **Status:** FROZEN for v1  
 **Primary authority:** Jira USI-5 (E00) and later approved freeze/override comments
@@ -15,7 +15,7 @@ This document is normative. Words such as **must**, **must not**, **only**, **al
 
 ## 2. Roles and permissions
 
-Roles are exactly `USER` and `ADMIN`.
+Roles are exactly `USER`, `CUSTOM`, `ADMIN` and `SUPERADMIN` (DEC-ROLES-001, 2026-12-30). See [PERMISSION_MATRIX.md](PERMISSION_MATRIX.md).
 
 The granular permission catalog is exactly:
 
@@ -31,7 +31,7 @@ The granular permission catalog is exactly:
 
 Rules:
 
-- Administrative capability normally requires `ADMIN` plus the relevant permission.
+- Administrative capability requires the relevant permission. `ADMIN` and `SUPERADMIN` always hold all of them, `CUSTOM` holds the ticked ones and never `manage_users`, `USER` holds none.
 - `USER` plus an admin permission does not grant an admin capability.
 - General settings are ADMIN-only and do not introduce another permission.
 - New ADMIN accounts receive the complete current permission set by default; an ADMIN with `manage_users` may later reduce it.
@@ -49,7 +49,7 @@ Rules:
 - Password hashing uses Argon2id. Password length is 12-128 Unicode characters. No forced composition rules, periodic rotation or security questions.
 - Login failures are generic. Hash parameters are rehashed on successful login when they become outdated.
 - Invitation tokens use at least 256 bits of CSPRNG entropy, are stored only as a hash, expire after 24 hours, are one-time-use, and a new invitation invalidates older active invitations for that user.
-- Password reset tokens use at least 256 bits of CSPRNG entropy, are stored only as a hash, expire after 30 minutes, and a successful reset invalidates all reset tokens and all sessions for that user.
+- Password reset tokens use at least 256 bits of CSPRNG entropy, are stored only as a hash, expire after 5 minutes (DEC-PASSWORD-RESET-001), and a successful reset invalidates all reset tokens and all sessions for that user.
 - The first administrator is created by a controlled local/server bootstrap command, not a public endpoint. It only works when no active ADMIN exists; the password must not be placed on the command line or in logs.
 - Future OIDC/SSO, if introduced, maps to the same canonical user/session model and must not grant permissions from untrusted identity-provider claims by default.
 
@@ -274,7 +274,7 @@ Both modes scan active monitored contexts under existing access/mapping rules, i
 
 Persist `manual|automatic` recovery source, original provider sent time and durable addition time. Display the orange “Pominięta wiadomość · odzyskana przez resync” label. For both modes, new applicable FRT/NRT clocks start at durable insertion into the Case, using existing business hours and cycle rules. Duplicate imports preserve active deadlines and historical cycles. Original sent time remains the conversation timestamp.
 
-Backend scheduling/checkpoints survive restarts. An overdue schedule computes the current configured window; an in-flight run resumes its captured range, then the overdue current-window run may start. Per-channel progress includes scanned/added/pending counts and sanitized reasons for incomplete recovery. API permission failures are visible, never silently reported as complete. No production/sandbox credentials or permission grants are authorized by this product change.
+Backend scheduling/checkpoints survive restarts. Owner decision, 2026-12-18 (DEC-RECOVERY-CATCH-UP-001): with automatic recovery enabled, each monitored channel catches up by itself from its last successful synchronization. The progress point is the persisted upper boundary (`until`) of the latest automatic scan whose pages, replies and recovered events were all processed; it is neither the completion time nor the last run time, and manual scans never move it. The range starts 5 minutes before that point, or at the configured window when that is wider; without a progress point the configured window applies. It never reaches before recorded monitoring start or before a channel or integration was deliberately re-enabled, and turning recovery or automatic recovery off discards earlier progress points. An in-flight run resumes its captured range, then the backlog follows. Per-channel progress includes scanned/added/pending counts and sanitized reasons for incomplete recovery. API permission failures are visible, never silently reported as complete. No production/sandbox credentials or permission grants are authorized by this product change.
 
 ## 17. Retention and legal hold
 
@@ -455,8 +455,10 @@ DEC-AI-GEMINI-001 adds optional AI assistance:
 - **Summary:** "Podsumuj" in the conversation header shows a short summary above the messages until it is closed.
 - **Reply suggestion:** "Zaproponuj odpowiedź" next to the templates fills the reply draft (taking what the agent already wrote into account). The agent edits and sends it; AI never sends anything.
 - **Topic and urgency:** new Cases are classified in the background into one topic from the administrator's list (up to 30) and an urgency flag. The list and Case details show "Pilne" and the topic. Routing rules may match a topic.
+- **Tags of closed Cases (DEC-AI-CASE-TAGS-001):** a separate switch, off by default, makes AI read the whole conversation after a Case is resolved and choose one tag from the same list. The tag replaces the opening topic on the Case and feeds "Tagi zamkniętych spraw" in statistics (count, share, previous period, SLA, resolution time, filter and export). Ignored Cases and Cases without text stay untagged; a reopened Case is tagged again when closed.
 - **Data sent:** the conversation text with the labels Customer/Team only — no names, internal notes or attachments — bounded to 60 messages and 15,000 characters.
 - **Daily limit:** when the provider's free daily limit is used up, the UI shows "Limit AI na dziś wyczerpany" and the AI buttons stay inactive until it renews; classification resumes afterwards.
+- **Monthly limit (DEC-AI-LIMIT-001):** each company has a monthly AI budget in US dollars (3 by default) that only the owner of the service changes. Administrators see the estimated cost; from 80% there is a warning, and at the limit the buttons show "Limit AI na ten miesiąc wyczerpany" and background work waits. Other companies are not affected.
 
 DEC-TRANSLATION-001 adds optional translation (Google Cloud Translation):
 
@@ -483,3 +485,33 @@ Neither feature changes workflow statuses, roles, permissions or SLA calculation
 - **Replies:** in the Case's thread when it has one, otherwise as a reply to the first message; plain text up to 2000 characters, never pinging anyone, deduplicated with a nonce. Direct messages are out of scope.
 
 Neither channel changes workflow statuses, roles, permissions or SLA definitions.
+
+## Personal Microsoft Teams accounts (local testing, 2026-12-25)
+
+**DEC-TEAMS-PERSONAL-001.** A personal Microsoft account signed in to Teams ("Teams Free") is a support provider (`TEAMS_PERSONAL`), for local testing with separate test accounts. It uses an unofficial interface; selling it needs a licence and terms review first.
+
+- **Connection:** an ADMIN with `manage_integrations` confirms the unofficial interface, then signs in on Microsoft's own page with a one-time code. The application never asks for the password. A different account cannot replace the one first signed in.
+- **Chats:** one-to-one and group chats only; personal Teams has no channels here. A new chat appears in Channels within seconds of its creation and a renamed group is renamed here. Chats arrive switched off. Content of a chat that is off is never stored, and messages from before a chat was turned on are never read into the inbox.
+- **Cases:** one active Case per chat. Customer edits and deletions follow. Messages the account itself writes create no Case. Images are downloaded and scanned like other attachments; a file shared from OneDrive is shown with its name and link, any other file as a text placeholder.
+- **Replies:** up to 20000 characters with formatting, images in the same message and documents as separate messages after it, sent as the signed-in account, without quoting. The author can edit and delete a text reply; a reply with files can only be deleted, together with its documents. A reply with an unknown result is not resent automatically.
+- **Reactions:** current reactions are shown under each message with the names of the people. The Case owner can add or take back 👍 ❤️ 😆 😮 😢 😡 as the connected account. A reaction changes no Case status, SLA or unread state.
+
+## Owner-approved Slack and Teams sender mode (2026-12-18)
+
+**DEC-SENDER-MODE-001.** One installation (one company) has a separate sender mode for Slack and for Teams: `BOT` (default) or `SUPPORT_ACCOUNT`, one shared OAuth account connected by an admin. The operator keeps their own USI session, existing permissions and audit; there is no fallback between modes, and monitoring and discovery are unchanged. Since DEC-MANY-CONNECTIONS-001 the mode belongs to one connection, without channel or customer scope; the per-platform value is only the choice for the next connection. `GET /api/v1/admin/integrations/sender-mode/{provider}` (`SLACK`, `TEAMS`; other providers return 400) returns `provider`, `mode`, `version` and `supportAccountReady` without secrets, for an ADMIN with `manage_integrations` only. `PUT` on the same path changes the mode with the expected `version` (stale version 409) and audits the initiator; `BOT` can always be chosen explicitly, and discovery and history-window settings are not reset. `SUPPORT_ACCOUNT` requires a connected account of the active Integration's workspace/tenant and a fully ready implementation; Slack and Teams are enabled since 2026-12-25. A lost account blocks sending without switching the mode. An ADMIN with `manage_integrations` can connect, renew and disconnect the one shared account through an OAuth flow (Slack user token with `chat:write` and `files:write`; Microsoft Graph delegated `ChannelMessage.Send` and `ChannelMessage.ReadWrite`, the latter only to delete own replies) with a single-use state bound to the session and platform, PKCE where supported, workspace/tenant and identity validation, encrypted credentials and no secret in API responses or logs; connecting changes neither the mode nor the bot credential, and `supportAccountReady` reports only that a credential is stored. Each reply stores the mode, version and identity reference (no tokens) with the Message and in the operator audit; older Messages are `BOT`. Delivery, including every retry, stops without a provider call when the version changed or `SUPPORT_ACCOUNT` has no connection, and never substitutes the bot. A Teams `SUPPORT_ACCOUNT` reply goes through Microsoft Graph under the root of its standard-channel thread; a missing or unknown result is neither confirmed nor resent. A Slack `SUPPORT_ACCOUNT` reply is posted with `chat.postMessage` and the shared user token under the thread root, only when the account belongs to the Integration's workspace; its files are uploaded with the same token when `files:write` was granted, otherwise neither text nor file is sent. Owner override 2026-12-25: the author can edit and delete it, only with the same shared user token. Owner approval 2026-12-25: the author can also delete (not edit) a Teams `SUPPORT_ACCOUNT` reply through Graph `softDelete` when `ChannelMessage.ReadWrite` was granted. A sent `SUPPORT_ACCOUNT` reply that returns through a webhook or history is recognized by its provider message identity and stays one entry, without a new Case or SLA. A Slack webhook that arrives before the send result is bound by the `client_msg_id` USI sent; other messages of the shared account, including manual ones, are never discarded by author. Teams offers no such client identity, so while a Teams `SUPPORT_ACCOUNT` reply is being sent, new messages of that channel wait and are retried until its result is known. N07 catch-up follows its own later decision.
+
+## Formatting and mentions (2026-12-28)
+
+**DEC-RICH-TEXT-001.** Messages keep the formatting they were written with. The server stores one form (USI markdown, `messages.body_format`) for bold, italic, underline, strikethrough, inline code, code blocks, quotes, links and mentions, and translates it from and to Slack, Teams, personal Teams, Telegram and WhatsApp. The composer has a formatting bar and suggests people after @; a chosen person is notified on Slack, Teams, personal Teams and Telegram. Mentions of people, groups and whole channels are highlighted in the conversation. E-mail and Discord replies stay plain text. Text written by a customer is never executed as markup, and unsupported formatting falls back to its words.
+
+## Many connections per platform (2026-12-28)
+
+**DEC-MANY-CONNECTIONS-001.** One installation may connect several workspaces, organisations and accounts of the same platform: Slack workspaces, Teams teams and tenants (a connection may carry its own Microsoft application), Telegram bots and Telegram accounts, WhatsApp numbers, Discord servers, mailboxes and personal Teams accounts. For every Slack and Teams connection the administrator chooses separately whether the bot or its own shared account answers. The choice, its version, the plan and the encrypted account credential belong to that connection only. The choice made in the wizard applies to the next connection. A Telegram account can be connected once. One api_id/api_hash pair serves all Telegram accounts of a server.
+
+## Files and new posts from accounts (2026-12-28)
+
+**DEC-ACCOUNT-FILES-001.** The shared Teams account also starts new posts in channel-based channels, deletes them, and sends any file: images up to 2.9 MB inside the message, other files through the channel folder (delegated Files.ReadWrite.All; without it the reply is refused with SENDER_ACCOUNT_FILES_NOT_AUTHORIZED). A document attached in a channel is received through the same permission, only from the folder of that channel. A personal Teams account sends documents as separate messages after the text; a file a customer shares from OneDrive is shown with its name and link and is not copied. Teams group chats stay out of scope of the business connection.
+
+## Illustrated instructions (2026-12-28)
+
+**DEC-SETUP-GUIDES-001.** Every channel has illustrated step-by-step instructions, the same in the connection wizard and in the guide tab, in Polish and English, in both looks and themes.

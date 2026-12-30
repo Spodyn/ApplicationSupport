@@ -10,6 +10,7 @@ import { AppRail } from "@/components/layout/app-rail"
 import { ShellProvider } from "@/components/layout/shell-context"
 import { MobileNavigation } from "@/components/layout/mobile-navigation"
 import { ConnectionStatusBanner } from "@/components/layout/connection-status-banner"
+import { TwoFactorSetupScreen } from "@/components/auth/two-factor-setup-screen"
 import { RealtimeProvider } from "@/components/realtime/realtime-provider"
 import { API_AUTHENTICATION_REQUIRED_EVENT } from "@/lib/services/api/http-transport"
 import { AuthenticationRequiredError } from "@/lib/services/current-user"
@@ -75,6 +76,11 @@ function AuthenticatedAppShell({ children }: AppShellProps) {
         </div>
       </main>
     )
+  }
+
+  if (currentUser.data.twoFactorSetupRequired) {
+    // Preferences are not readable yet, so the screen uses the language chosen on the sign-in page.
+    return <LanguageScope accountId={null}><TwoFactorSetupScreen /></LanguageScope>
   }
 
   return (

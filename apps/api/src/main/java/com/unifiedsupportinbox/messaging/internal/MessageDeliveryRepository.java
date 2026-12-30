@@ -65,6 +65,9 @@ class MessageDeliveryRepository {
                        m.reply_wait_case_version,
                        m.correlation_id,
                        m.created_at,
+                       m.sender_mode,
+                       m.sender_version,
+                       sender.version AS current_sender_version,
                        COALESCE(attempts.attempt_count, 0) AS attempt_count,
                        attempts.first_attempt_at,
                        latest.id AS latest_attempt_id,
@@ -78,6 +81,7 @@ class MessageDeliveryRepository {
                 FROM messages m
                 JOIN cases c ON c.id = m.case_id
                 JOIN integrations i ON i.id = c.integration_id
+                LEFT JOIN integration_senders sender ON sender.integration_id = c.integration_id
                 LEFT JOIN LATERAL (
                     SELECT COUNT(*)::integer AS attempt_count,
                            MIN(started_at) AS first_attempt_at
@@ -315,7 +319,10 @@ class MessageDeliveryRepository {
                 instant(rs, "created_at"),
                 rs.getInt("attempt_count"),
                 nullableInstant(rs, "first_attempt_at"),
-                latest);
+                latest,
+                rs.getString("sender_mode"),
+                (Long) rs.getObject("sender_version"),
+                (Long) rs.getObject("current_sender_version"));
     }
 
     private DeliveryAttemptRecord mapAttempt(ResultSet rs, int row) throws SQLException {
@@ -373,7 +380,24 @@ class MessageDeliveryRepository {
             Instant createdAt,
             int attemptCount,
             Instant firstAttemptAt,
-            DeliveryAttemptRecord latestAttempt) {
+            DeliveryAttemptRecord latestAttempt,
+            String senderMode,
+            Long senderVersion,
+            Long currentSenderVersion) {
+
+        /** Snapshot taken at queueing no longer matches the provider's current sender configuration. */
+        boolean senderVersionChanged() {
+            return senderVersion != null && !senderVersion.equals(currentSenderVersion);
+        }
+
+        boolean supportAccountSender() {
+            return "SUPPORT_ACCOUNT".equals(senderMode);
+        }
+
+        /** The previous attempt's worker disappeared, so its provider outcome is unknown. */
+        boolean previousAttemptAbandoned() {
+            return latestAttempt != null && "WORKER_LEASE_EXPIRED".equals(latestAttempt.errorCode());
+        }
     }
 
     record DeliveryAttemptRecord(

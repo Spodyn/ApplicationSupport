@@ -103,7 +103,7 @@ export function BulkCaseToolbar({ active, selected, references, clear, children,
     {active && <div role="group" aria-label={t("Operacje zbiorcze")} className="bulk-case-toolbar mx-3.5 mb-2.5 flex flex-wrap items-center gap-1.5 rounded-[var(--usi-r)] border border-softbd bg-card p-2.5">
       <span className="w-full text-xs font-semibold" aria-live="polite">{t("Zaznaczono:")} {selected.length}</span>
       {children}
-      {actions.filter((value) => value !== "ASSIGN" || (user.data?.role === "admin" && user.data.effectivePermissions.includes("reassign_cases"))).map((value) => <Button key={value} size="sm" variant="outline" onClick={() => open(value)} disabled={Boolean(pending) || selected.length === 0}>{labels[value]}</Button>)}
+      {actions.filter((value) => value !== "ASSIGN" || user.data?.effectivePermissions.includes("reassign_cases")).map((value) => <Button key={value} size="sm" variant="outline" onClick={() => open(value)} disabled={Boolean(pending) || selected.length === 0}>{labels[value]}</Button>)}
       <Button size="sm" variant="ghost" onClick={clear} disabled={mutation.isPending || selected.length === 0}>{t("Wyczyść zaznaczenie")}</Button>
     </div>}
     {results.length > 0 && <details className="mx-3.5 mb-2.5 rounded-[var(--usi-r)] border border-border bg-card p-2.5 text-xs" open>

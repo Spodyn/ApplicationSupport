@@ -6,5 +6,6 @@ public enum IntegrationProvider {
     TELEGRAM,
     EMAIL,
     WHATSAPP,
-    DISCORD
+    DISCORD,
+    TEAMS_PERSONAL
 }

@@ -32,18 +32,20 @@ class AiClassificationWorker {
     private final AiSettingsRepository settings;
     private final AiTextProvider provider;
     private final AiQuotaGuard quota;
+    private final AiUsage usage;
     private final ConversationText conversations;
     private final NewCaseRouting routing;
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
     private final boolean scheduled;
 
-    AiClassificationWorker(AiSettingsRepository settings, AiTextProvider provider, AiQuotaGuard quota,
+    AiClassificationWorker(AiSettingsRepository settings, AiTextProvider provider, AiQuotaGuard quota, AiUsage usage,
             ConversationText conversations, NewCaseRouting routing, JdbcTemplate jdbc, ObjectMapper json,
             @Value("${usi.ai.worker.enabled:true}") boolean scheduled) {
         this.settings = settings;
         this.provider = provider;
         this.quota = quota;
+        this.usage = usage;
         this.conversations = conversations;
         this.routing = routing;
         this.jdbc = jdbc;
@@ -64,7 +66,7 @@ class AiClassificationWorker {
     /** Classifies one batch; returns the number of Cases classified. */
     int runOnce(Instant now) {
         AiSettingsRepository.Settings current = settings.load();
-        if (!current.aiEnabled() || !provider.configured() || quota.exhausted(now)) return 0;
+        if (!current.aiEnabled() || !provider.configured() || quota.exhausted(now) || usage.limitReached(now)) return 0;
         // Cases from the last day that have no insight row yet, e.g. right after AI was turned on.
         jdbc.update("""
                 INSERT INTO case_ai_insights (case_id, next_attempt_at)
@@ -96,8 +98,8 @@ class AiClassificationWorker {
         }
         String result;
         try {
-            result = provider.generate(new AiTextProvider.Request(AiTextProvider.Task.CLASSIFICATION, instruction(topics), opening,
-                    topics, true, 512));
+            result = usage.generate(new AiTextProvider.Request(AiTextProvider.Task.CLASSIFICATION, instruction(topics), opening,
+                    topics, true, 2048));
         } catch (AiTextProvider.QuotaExhausted exhausted) {
             quota.exhaustedUntil(exhausted.until());
             // Not the Case's fault: hand the attempt back and wait for the quota reset.

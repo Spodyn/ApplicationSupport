@@ -38,6 +38,21 @@ it("retains independent text, note, File and retry drafts across scope switches 
   nextAccount.unmount()
 })
 
+it("asks before a page unload would discard an unsent draft", () => {
+  const leave = () => { const event = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented }
+  const { result, unmount } = renderHook(() => useInboxDraft("slack-case"), { wrapper: InboxDraftProvider })
+  expect(leave()).toBe(false)
+  act(() => result.current[1]({ body: "  " }))
+  expect(leave()).toBe(false)
+  act(() => result.current[1]({ body: "Half a reply" }))
+  expect(leave()).toBe(true)
+  act(() => result.current[1]({ body: "", note: "" }))
+  expect(leave()).toBe(false)
+  act(() => result.current[1]({ note: "Private note" }))
+  unmount()
+  expect(leave()).toBe(false)
+})
+
 it("uses the same authoritative provider filters for paginated lists and bounded counter requests", async () => {
   const requests: ApiTransportRequest[] = []
   const counts = { all: 81, mine: 12, unassigned: 60, sla: 9 }

@@ -255,6 +255,74 @@ class IntegrationRepository {
                 .orElseThrow(() -> new IllegalArgumentException("Integration was not found."));
     }
 
+    Optional<SenderModeRecord> findSenderMode(UUID integrationId) {
+        return jdbc.query("SELECT mode, version, planned_mode FROM integration_senders WHERE integration_id = ?",
+                (resultSet, rowNumber) -> new SenderModeRecord(resultSet.getString("mode"),
+                        resultSet.getLong("version"), resultSet.getString("planned_mode")), integrationId)
+                .stream().findFirst();
+    }
+
+    /** The sender proposed for the next connection of this provider. */
+    String defaultSenderMode(IntegrationProvider provider) {
+        return jdbc.queryForObject("SELECT COALESCE(planned_mode, mode) FROM integration_sender_modes WHERE provider = ?",
+                String.class, provider.name());
+    }
+
+    void saveDefaultSenderMode(IntegrationProvider provider, String mode) {
+        jdbc.update("""
+                UPDATE integration_sender_modes SET mode = ?, planned_mode = NULL, version = version + 1,
+                    updated_at = CURRENT_TIMESTAMP WHERE provider = ?
+                """, mode, provider.name());
+    }
+
+    /** The administrator's choice for an account that is not connected yet; it does not change who sends now. */
+    void planSenderMode(UUID integrationId, String mode) {
+        jdbc.update("""
+                UPDATE integration_senders SET planned_mode = NULLIF(?, mode), updated_at = CURRENT_TIMESTAMP
+                WHERE integration_id = ?
+                """, mode, integrationId);
+    }
+
+    /** Compare-and-swap on the version: false when another change won. */
+    boolean updateSenderMode(UUID integrationId, String mode, long expectedVersion) {
+        return jdbc.update("""
+                UPDATE integration_senders
+                SET mode = ?, planned_mode = NULL, version = version + 1, updated_at = CURRENT_TIMESTAMP
+                WHERE integration_id = ? AND version = ?
+                """, mode, integrationId, expectedVersion) == 1;
+    }
+
+    /**
+     * Queued replies are pinned to a sender mode version, not to an account. A newly connected account
+     * therefore raises the version while it is the sender, which stops those replies.
+     */
+    void invalidateQueuedSupportAccountReplies(UUID integrationId) {
+        jdbc.update("""
+                UPDATE integration_senders
+                SET version = version + 1, updated_at = CURRENT_TIMESTAMP
+                WHERE integration_id = ? AND mode = 'SUPPORT_ACCOUNT'
+                """, integrationId);
+    }
+
+    /** Whether another active Teams connection already receives the team of this one. */
+    boolean teamConnectedElsewhere(UUID integrationId) {
+        jdbc.query("SELECT pg_advisory_xact_lock(1785219055)", row -> { });
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM teams_instance_binding own
+                    JOIN teams_instance_binding other ON other.team_id = own.team_id AND other.integration_id <> own.integration_id
+                    JOIN integrations i ON i.id = other.integration_id AND i.status <> 'DISABLED'
+                    WHERE own.integration_id = ?)
+                """, Boolean.class, integrationId));
+    }
+
+    /** Idempotent: returns whether a credential was actually removed. */
+    boolean deleteSupportAccountCredential(String secretRef) {
+        return jdbc.update("DELETE FROM provider_installed_secrets WHERE secret_ref = ?", secretRef) > 0;
+    }
+
+    record SenderModeRecord(String mode, long version, String plannedMode) {
+    }
+
     private IntegrationRecord updateSingle(String sql, String value, UUID id) {
         return jdbc.query(sql, ROW_MAPPER, value, id).stream()
                 .findFirst()

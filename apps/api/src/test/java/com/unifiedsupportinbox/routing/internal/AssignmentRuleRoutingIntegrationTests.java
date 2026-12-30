@@ -220,7 +220,7 @@ class AssignmentRuleRoutingIntegrationTests {
 
     private Authentication adminAuth() {
         return UsernamePasswordAuthenticationToken.authenticated(adminId.toString(), null,
-                List.of(new SimpleGrantedAuthority("ROLE_ADMIN")));
+                List.of(new SimpleGrantedAuthority("ROLE_ADMIN"), new SimpleGrantedAuthority("manage_integrations")));
     }
 
     private static Authentication userAuth(UUID id) {

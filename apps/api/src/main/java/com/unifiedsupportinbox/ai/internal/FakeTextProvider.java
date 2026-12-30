@@ -21,20 +21,29 @@ final class FakeTextProvider implements AiTextProvider {
     }
 
     @Override
-    public String generate(Request request) {
+    public Answer generate(Request request) {
+        String text = text(request);
+        return new Answer(text, (request.instruction().length() + request.input().length()) / 4, text.length() / 4);
+    }
+
+    private static String text(Request request) {
         return switch (request.task()) {
             case SUMMARY -> "• (atrapa) Rozmowa ma " + request.input().lines().filter(line -> line.contains(": ")).count()
                     + " wiadomości.\n• Ostatnia: " + lastLine(request.input());
-            case REPLY_SUGGESTION -> "Dzień dobry, dziękujemy za wiadomość — sprawdzamy to i wrócimy z odpowiedzią. (atrapa)";
+            case REPLY_SUGGESTION -> "Dzień dobry, dziękujemy za wiadomość, sprawdzamy to i wrócimy z odpowiedzią. (atrapa)";
             case CLASSIFICATION -> classification(request.input(), request.topics());
+            case TAGGING -> "{\"tag\":\"" + topic(request.input(), request.topics()) + "\"}";
         };
     }
 
     private static String classification(String input, List<String> topics) {
+        return "{\"topic\":\"" + topic(input, topics) + "\",\"urgent\":" + URGENT.matcher(input).find() + "}";
+    }
+
+    private static String topic(String input, List<String> topics) {
         String lower = input.toLowerCase(Locale.ROOT);
-        String topic = topics.stream().filter(candidate -> lower.contains(candidate.toLowerCase(Locale.ROOT))).findFirst()
-                .orElse(topics.isEmpty() ? "" : topics.getLast());
-        return "{\"topic\":\"" + topic.replace("\"", "") + "\",\"urgent\":" + URGENT.matcher(input).find() + "}";
+        return topics.stream().filter(candidate -> lower.contains(candidate.toLowerCase(Locale.ROOT))).findFirst()
+                .orElse(topics.isEmpty() ? "" : topics.getLast()).replace("\"", "");
     }
 
     private static String lastLine(String input) {

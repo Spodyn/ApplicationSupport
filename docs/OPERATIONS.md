@@ -34,7 +34,7 @@ TLS uses ACME, TLS 1.2/1.3 with preference for TLS 1.3 and automatic renewal.
 
 ## 4. Deployment gates
 
-Staging may deploy automatically after required quality/security gates. Production always requires protected explicit human approval. Codex may prepare artifacts, validation and runbooks but receives no production credentials and cannot perform cutover itself.
+Merging deploys nothing; the operator puts a release on the test server (DEC-STAGING-SERVER-001). Production always requires protected explicit human approval. Codex may prepare artifacts, validation and runbooks but receives no production credentials and cannot perform cutover itself.
 
 Pre-deploy order:
 
@@ -149,9 +149,7 @@ Performance tuning is evidence-driven; significant query/index/cache/config tuni
 
 ## 10. Staging and UAT
 
-The owner-authorized single-host Contabo staging recipe, VPN-only CI deployment,
-secret locations and first-deploy acceptance are in [STAGING_CONTABO.md](STAGING_CONTABO.md).
-It preserves the production boundary and does not claim production capacity or DR acceptance.
+The test server, its configuration and checks are described in [STAGING_SERVER.md](STAGING_SERVER.md).
 
 Staging is production-like but isolated: separate DB, object storage, secrets, domain and provider sandbox/test credentials; no production data by default. Staging UI is visibly marked.
 
@@ -232,7 +230,7 @@ thread before any operator reconciliation; do not fabricate a Microsoft message 
 
 ## Slack and Teams recovery
 
-Use Settings → Integrations → Message recovery (resync). Enable and save before running manual from-date/all-history recovery; enable Automatic resync with an interval and history window for backend scheduling. Defaults are 30 minutes / 2880 minutes (two days), disabled. Read per-channel results and pending ingestion separately; permission/configuration failures are incomplete recovery, not success. Schedules, cursors, thread tasks and retry deadlines survive process restarts. See [setup, permissions and validation](HISTORY_RECOVERY.md).
+Use Settings → Integrations → Message recovery (resync). Enable and save before running manual from-date/all-history recovery; enable Automatic resync with an interval and history window for backend scheduling. Defaults are 30 minutes / 2880 minutes (two days), disabled. Read per-channel results and pending ingestion separately; permission/configuration failures are incomplete recovery, not success. Schedules, cursors, thread tasks and retry deadlines survive process restarts. Automatic recovery catches up each channel from its last fully processed automatic range (DEC-RECOVERY-CATCH-UP-001), so a long outage can widen the scan beyond the configured window. A channel with a permission error or a FAILED/DLQ recovered event keeps its progress point, and its range grows until a scan fully succeeds; fix the reported cause. Turning automatic recovery off discards the progress point. Migration V81 is expand-only. See [setup, permissions and validation](HISTORY_RECOVERY.md).
 
 ## Admin provider onboarding
 
@@ -248,7 +246,7 @@ V58 adds sparse account inbox preferences; no backfill or destructive update is 
 
 The existing delivery-worker enable flag/poll interval also controls durable mutation dispatch. Known-safe failures use bounded retries; worker lease expiry, timeouts and ambiguous provider results become UNCERTAIN without replay. Investigate the operation ID, sanitized audit outcome and original provider target; preserve original content/history. Do not reset an uncertain operation or fabricate a provider ID. A matching authenticated callback or original fenced late receipt may reconcile it. Missing provider confirmation can leave an operation blocked. [Runbook and limitations](OUTBOUND_MESSAGE_MUTATIONS.md#durable-commands-and-races).
 
-Staging release verification checks API/web container revision labels, public UI/assets and anonymous API denial on every release. See [the staging runbook](STAGING_CONTABO.md) for dedicated read-only authenticated smoke, protected result evidence, and the explicit NOT RUN state when no dedicated account is provisioned. Readiness does not certify workflow/provider acceptance. No automatic schema rollback or bootstrap credential reuse is permitted.
+Staging release verification checks API/web container revision labels, public UI/assets and anonymous API denial on every release. See [the test server runbook](STAGING_SERVER.md). Readiness does not certify workflow/provider acceptance. No automatic schema rollback or bootstrap credential reuse is permitted.
 ## Owner-approved merge operations (2026-11-29)
 
 Use [owner-approved integration](CI_INTEGRATION.md) without Jira or external lease dependency. Both push and PR CI must pass all eight jobs on the exact final HEAD; direct main protection includes web/fullstack with Actions app 15368 and strict current-base checks. Dispatch sequential read-only qualification, then use the owner-authenticated CLI with exact PR HEAD and current main; record the authorization run and actual merge SHA. Do not fabricate Jira completion or acceptance. Staging still requires exact-current-main successful eight-job push CI and its normal protected deployment/smoke path. This grants no production authority.
@@ -265,15 +263,15 @@ This is an acceptance budget, not a hard guarantee during outage or arbitrary ov
 
 ## Container Maven cache
 
-CI infrastructure and trusted staging image builds restore the existing Maven dependency cache, run the committed wrapper's packaging command, then prepare a fresh dependency-only context with `scripts/testing/prepare_maven_context.py`. The helper excludes settings and environment files, rejects links and refuses existing/overlapping destinations. BuildKit binds that context read-only into a project-scoped, locked Maven cache; container packaging is offline. The runtime image contains the application JAR, entrypoint and pinned Telegram account runtime. It never contains the Maven dependency context or provider credentials. The default Docker build still supports a cold online local build.
+CI infrastructure restores the existing Maven dependency cache, runs the committed wrapper's packaging command, then prepares a fresh dependency-only context with `scripts/testing/prepare_maven_context.py`. The helper excludes settings and environment files, rejects links and refuses existing/overlapping destinations. BuildKit binds that context read-only into a project-scoped, locked Maven cache; container packaging is offline. The runtime image contains the application JAR, entrypoint and pinned Telegram account runtime. It never contains the Maven dependency context or provider credentials. The default Docker build still supports a cold online local build.
 
-A cache miss may still require normal downloads during the explicit warm-up; failure remains fail-closed. Do not add aggressive retries, disable TLS/checksums, copy Maven credentials or skip a test/security gate to handle HTTP 429. [Sonatype recommends reducing repeated downloads through caching](https://central.sonatype.org/faq/429-error/); [Docker documents named contexts](https://docs.docker.com/reference/cli/docker/buildx/build/#additional-build-contexts---build-context). All existing exact-main/eight-job checks remain before build and deployment.
+A cache miss may still require normal downloads during the explicit warm-up; failure remains fail-closed. Do not add aggressive retries, disable TLS/checksums, copy Maven credentials or skip a test/security gate to handle HTTP 429. [Sonatype recommends reducing repeated downloads through caching](https://central.sonatype.org/faq/429-error/); [Docker documents named contexts](https://docs.docker.com/reference/cli/docker/buildx/build/#additional-build-contexts---build-context).
 
 ## Container TDLib cache
 
-CI infrastructure and the staging image build keep the output of the Dockerfile `tdlib` stage (the library and its licence) with `actions/cache`. `infra/staging/tdlib_cache.py key` hashes the complete compile stages, which include the base image digest, pinned source commit, packages and build flags, plus the CPU architecture. Only an exact key is restored. `ensure` reuses a directory whose manifest matches that key and the artifact checksums; otherwise it compiles from the pinned source, so an empty or evicted cache costs one cold build. BuildKit receives the directory as the named context `tdlib`. A plain `docker build` without it still compiles from source.
+CI infrastructure keeps the output of the Dockerfile `tdlib` stage (the library and its licence) with `actions/cache`. `infra/staging/tdlib_cache.py key` hashes the complete compile stages, which include the base image digest, pinned source commit, packages and build flags, plus the CPU architecture. Only an exact key is restored. `ensure` reuses a directory whose manifest matches that key and the artifact checksums; otherwise it compiles from the pinned source, so an empty or evicted cache costs one cold build. BuildKit receives the directory as the named context `tdlib`. A plain `docker build` without it still compiles from source.
 
-GitHub scopes caches by Git ref: a pull request run can read caches of its base branch but cannot write a cache that `main` or the deployment restores. Do not add `restore-keys`, a `pull_request_target` build or a registry cache writable by pull requests. Toolchain packages are resolved when the library is compiled; changing any compile stage line, including a comment inside it, creates a new key. Image vulnerability scans run on every final image, cached or not. [GitHub dependency caching reference](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching).
+GitHub scopes caches by Git ref: a pull request run can read caches of its base branch but cannot write a cache that `main` restores. Do not add `restore-keys`, a `pull_request_target` build or a registry cache writable by pull requests. Toolchain packages are resolved when the library is compiled; changing any compile stage line, including a comment inside it, creates a new key. Image vulnerability scans run on every final image, cached or not. [GitHub dependency caching reference](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching).
 
 
 ## Teams conversation modes — owner request 2026-11-29
@@ -294,6 +292,11 @@ Deploy and verify the Teams routing compatibility image across every writer befo
 - The `usi.mail.worker.enabled` property (default `true`) controls the sender. Failed deliveries are retried 8 times with backoff and then kept as `FAILED` with an error code; no payload is retained. See [SYSTEM_MAIL.md](SYSTEM_MAIL.md).
 - Weekly report (DEC-WEEKLY-REPORT-001): `usi.mail.weekly-report.enabled` (default `true`) queues it on Monday from 08:00 in the business-hours time zone for rules that select "Raport tygodniowy"; the deduplication key `weekly-report:<ISO week>|<recipient>` keeps it to one e-mail per week across restarts and instances.
 
+## Personal Teams accounts (DEC-TEAMS-PERSONAL-001)
+
+- Set `USI_TEAMS_PERSONAL_BRIDGE` to the bridge program. Use separate test accounts only: the interface is unofficial and Microsoft may block the account or change it without notice.
+- Worker: `usi.teams-personal.worker.enabled` (on by default, idle without the program). A database lease keeps one connection per account; a stopped program is started again after a minute.
+
 ## WhatsApp and Discord (DEC-WHATSAPP-CHANNEL-001, DEC-DISCORD-CHANNEL-001)
 
 - **WhatsApp:** the operator needs a Meta Business account with a verified number, a Business app with the WhatsApp product and a permanent system-user token (`whatsapp_business_messaging`). The webhook URL must be publicly reachable over HTTPS. Check with Meta whether the number can also stay in the WhatsApp Business app (coexistence) before moving it. Meta may charge for conversations under its current pricing.
@@ -304,8 +307,10 @@ Deploy and verify the Teams routing compatibility image across every writer befo
 ## AI assistance and translation (DEC-AI-GEMINI-001, DEC-TRANSLATION-001)
 
 - Both are off until an administrator turns them on in Settings → AI i tłumaczenie, and each needs a key on the server: Gemini (`usi.ai.gemini-api-key`; locally `USI_GEMINI_API_KEY`) and Google Cloud Translation (`usi.ai.google-translate-api-key`; locally `USI_GOOGLE_TRANSLATE_API_KEY`). In staging and production the keys are files in the core secrets directory (`USI_CORE_SECRETS_DIRECTORY`), never environment variables. Restrict each key in Google Cloud to its one API.
-- `USI_GEMINI_MODEL` (default `gemini-flash-latest`) selects the Gemini model. `usi.ai.provider` (`gemini`, `fake`, `none`) and `usi.ai.translation-provider` (`google`, `fake`, `none`) select the implementation; tests use `fake`.
+- `USI_GEMINI_MODEL` (default `gemini-3.1-flash-lite`) selects the Gemini model. A model the application does not know is priced as the dearest one (`AiProperties.price`); update the prices there when Google changes them. A request without an answer for 15 seconds is sent once more. `usi.ai.provider` (`gemini`, `fake`, `none`) and `usi.ai.translation-provider` (`google`, `fake`, `none`) select the implementation; tests use `fake`.
 - `usi.ai.worker.enabled` (default `true`) classifies new Cases every `usi.ai.worker.poll-interval` (20 s) in batches of five with `SKIP LOCKED` leases; failures retry with backoff and stop after five attempts (`case_ai_insights.last_error_code`). When the daily free limit is used up, the worker and the buttons pause until it renews.
+- The same worker switch and interval tag resolved Cases when "Taguj sprawy po zamknięciu" is on (`case_ai_tags`): closures of the last 7 days, ten attempts with a backoff of up to 6 hours, then `FAILED` with `last_error_code`. A used-up free limit does not count as an attempt.
+- Monthly AI limit (DEC-AI-LIMIT-001): requests, tokens and estimated cost are in `ai_usage`, the limit in `ai_settings.monthly_limit_cents`. A superadmin changes it in Settings → AI (own installation) or on **Środowiska** → **Limit AI…** (a company; the server agent passes it on within a minute). Google's limits and spending caps apply to a whole Google project, not to one key, so set a cap there too.
 - Translation usage is kept per month in `translation_usage`; the administrator sets the monthly limit (1,000–100,000,000 characters, default 500,000).
 
 ## Web Push (DEC-WEB-PUSH-001)
@@ -313,3 +318,13 @@ Deploy and verify the Teams routing compatibility image across every writer befo
 - Push stays off until all three values are set: the public key `USI_PUSH_VAPID_PUBLIC_KEY` (base64url, 65-byte uncompressed P-256 point), the contact `USI_PUSH_VAPID_SUBJECT` (`mailto:` or `https:`) and the private key (base64url, 32-byte scalar). Locally the private key may be `USI_PUSH_VAPID_PRIVATE_KEY`; in staging and production it is the file `usi.push.vapid-private-key` in the core secrets directory (`USI_CORE_SECRETS_DIRECTORY`, read through configtree), never an environment variable.
 - Generate a key pair once per environment, e.g. `npx web-push generate-vapid-keys`, and store it in the secret manager. Rotating the keys invalidates existing browser subscriptions; people turn push on again.
 - `usi.push.worker.enabled` (default `true`) sends pushes every `usi.push.worker.poll-interval` (10 s); `usi.push.event-worker.enabled` (on in local/prod) consumes Case events from the `usi.push.events` queue. Failed pushes retry six times with backoff within 24 hours, then stay `FAILED` with a code in `push_deliveries`.
+
+## Lost phone of the last administrator
+
+Normally another administrator turns the second step off on the Users page. When nobody can sign in, run this on the server against the application database, with the person's e-mail address. The next sign-in needs only the password, and the setup screen appears again if two-factor sign-in is required.
+
+```sql
+WITH person AS (SELECT id FROM users WHERE lower(email) = lower('person@example.com')),
+     sessions AS (DELETE FROM spring_session WHERE principal_name IN (SELECT id::text FROM person))
+DELETE FROM user_two_factor WHERE user_id IN (SELECT id FROM person);
+```

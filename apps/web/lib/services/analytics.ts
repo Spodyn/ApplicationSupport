@@ -1,4 +1,5 @@
 import { inboxWorkflowStatusLabels } from "@/lib/domain/inbox"
+import { channelLabels } from "@/lib/domain/labels"
 import type {
   AnalyticsFilters,
   AnalyticsDatePreset,
@@ -11,6 +12,7 @@ import type {
   DistributionPoint,
   HeatmapPoint,
   ResponseTimePoint,
+  TagPerformance,
   UserPerformance,
 } from "@/lib/domain/analytics"
 import type { Channel } from "@/lib/domain/shared"
@@ -74,6 +76,38 @@ function minutesBetween(from: string, to?: string) {
   return Math.max(0, (new Date(to).getTime() - new Date(from).getTime()) / 60_000)
 }
 
+/** Business time; Cases older than recorded calendars fall back to elapsed time. */
+function firstResponseMinutes(record: AnalyticsRecord) {
+  return record.firstResponseWorkingSeconds == null
+    ? minutesBetween(record.firstResponseStartedAt ?? record.createdAt, record.firstResponseAt)
+    : record.firstResponseWorkingSeconds / 60
+}
+
+function claimMinutes(record: AnalyticsRecord) {
+  return record.claimWorkingSeconds == null ? minutesBetween(record.createdAt, record.claimedAt) : record.claimWorkingSeconds / 60
+}
+
+function resolutionMinutes(record: AnalyticsRecord) {
+  return record.resolutionWallSeconds == null ? minutesBetween(record.createdAt, record.resolvedAt) : record.resolutionWallSeconds / 60
+}
+
+/** Known durations only: a Case without the event is left out instead of counting as zero. */
+function durations(records: AnalyticsRecord[], minutes: (record: AnalyticsRecord) => number | undefined) {
+  return records.flatMap((record) => minutes(record) ?? [])
+}
+
+function channelKey(record: AnalyticsRecord) {
+  return record.channelId ?? record.sourceChannel
+}
+
+/** The last moment of a reporting date in the organization's time zone, but never later than the data itself. */
+function periodEndMs(date: string, timezone: string, observedAt: number) {
+  const wall = Date.parse(`${date}T23:59:59.999Z`)
+  const local = new Date(wall).toLocaleString("sv-SE", { timeZone: timezone })
+  const offset = Date.parse(`${local.replace(" ", "T")}Z`) - Math.floor(wall / 1_000) * 1_000
+  return Math.min(wall - offset, observedAt)
+}
+
 function average(values: number[]) {
   return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null
 }
@@ -112,7 +146,7 @@ function matchesDimensions(record: AnalyticsRecord, filters: AnalyticsFilters, o
   if (filters.userId && record.userId !== filters.userId) return false
   if (filters.customerId && record.customerId !== filters.customerId) return false
   if (filters.platform && record.platform !== filters.platform) return false
-  if (filters.sourceChannel && record.sourceChannel !== filters.sourceChannel) return false
+  if (filters.sourceChannel && channelKey(record) !== filters.sourceChannel) return false
   if (filters.status && statusDimension(record) !== filters.status) return false
   if (filters.firstResponseOutcome && outcome !== filters.firstResponseOutcome) return false
   if (filters.priority && record.priority !== filters.priority) return false
@@ -141,19 +175,6 @@ function calculateKpis(
   backlogRecords: AnalyticsRecord[],
   outcomes: ReadonlyMap<string, FirstResponseOutcome>,
 ): AnalyticsKpis {
-  const claimTimes = createdRecords.flatMap((record) => {
-    const value = minutesBetween(record.createdAt, record.claimedAt)
-    return value === undefined ? [] : [value]
-  })
-  const responseTimes = createdRecords.flatMap((record) => {
-    const value = minutesBetween(record.firstResponseStartedAt ?? record.createdAt, record.firstResponseAt)
-    return value === undefined ? [] : [value]
-  })
-  const resolutionTimes = resolvedRecords.flatMap((record) => {
-    const value = record.resolutionWallSeconds == null
-      ? minutesBetween(record.createdAt, record.resolvedAt) : record.resolutionWallSeconds / 60
-    return value === undefined ? [] : [value]
-  })
   const firstResponse = firstResponseTotals(createdRecords, outcomes)
 
   return {
@@ -166,90 +187,90 @@ function calculateKpis(
     breachedSla: firstResponse.breached,
     historicalSupportBreachedCases: createdRecords.filter((record) => record.historicalSupportBreach).length,
     nextResponseBreachedCases: createdRecords.filter((record) => record.historicalNextResponseBreach).length,
-    averageClaimMinutes: average(claimTimes),
-    averageFirstResponseMinutes: average(responseTimes),
-    averageResolutionMinutes: average(resolutionTimes),
+    averageClaimMinutes: average(durations(claimedRecords, claimMinutes)),
+    averageFirstResponseMinutes: average(durations(createdRecords, firstResponseMinutes)),
+    averageResolutionMinutes: average(durations(resolvedRecords, resolutionMinutes)),
     averageWorkingResolutionMinutes: average(resolvedRecords.flatMap((record) =>
       record.resolutionWorkingSeconds == null ? [] : [record.resolutionWorkingSeconds / 60],
     )),
     notApplicable: resolvedRecords.filter((record) => record.resolutionReason === "not_applicable").length,
-    spam: resolvedRecords.filter((record) => record.resolutionReason === "spam").length,
+    spam: ignoredRecords.filter((record) => record.resolutionReason === "spam").length,
   }
 }
 
+interface PeriodRecords {
+  createdRecords: AnalyticsRecord[]
+  claimedRecords: AnalyticsRecord[]
+  resolvedRecords: AnalyticsRecord[]
+  ignoredRecords: AnalyticsRecord[]
+  backlogRecords: AnalyticsRecord[]
+}
+
+/** Claims, resolutions and first replies belong to whoever did them, on the day they did them, as in the totals. */
 function calculateUserPerformance(
-  records: AnalyticsRecord[],
-  backlogRecords: AnalyticsRecord[],
+  { createdRecords, claimedRecords, resolvedRecords, ignoredRecords, backlogRecords }: PeriodRecords,
   outcomes: ReadonlyMap<string, FirstResponseOutcome>,
   users: readonly { id: string; fullName: string }[] = [],
   userId?: string,
 ): UserPerformance[] {
-  const owners = new Map<string, AnalyticsRecord[]>()
-  const responders = new Map<string, AnalyticsRecord[]>()
   // Every known agent gets a row, with zeros when they had no work in the period;
   // a record without a denormalised name still counts under the directory name.
   const directory = new Map(users.map((user) => [user.id, user.fullName]))
   const names = new Map<string, string>()
-  const remember = (id: string, name?: string | null) => {
-    const resolved = name || directory.get(id)
-    if (resolved) names.set(id, resolved)
-  }
   // Idle agents are listed only when no single user is selected.
-  for (const user of users) if (!userId || user.id === userId) remember(user.id, user.fullName)
-  for (const record of records) {
-    if (record.userId && !record.excludedFromUserPerformance) {
-      remember(record.userId, record.userName)
-      owners.set(record.userId, [...(owners.get(record.userId) ?? []), record])
+  for (const user of users) if (!userId || user.id === userId) names.set(user.id, user.fullName)
+  const byPerson = (records: AnalyticsRecord[], person: (record: AnalyticsRecord) => readonly [string | null | undefined, string | null | undefined]) => {
+    const grouped = new Map<string, AnalyticsRecord[]>()
+    for (const record of records) {
+      const [id, name] = person(record)
+      if (!id) continue
+      const resolvedName = name || directory.get(id)
+      if (resolvedName) names.set(id, resolvedName)
+      grouped.set(id, [...(grouped.get(id) ?? []), record])
     }
-    if (record.firstResponderId && record.firstResponseAt) {
-      remember(record.firstResponderId, record.firstResponderName)
-      responders.set(record.firstResponderId, [...(responders.get(record.firstResponderId) ?? []), record])
-    }
+    return (id: string) => grouped.get(id) ?? []
   }
-  for (const record of backlogRecords) if (record.userId) remember(record.userId, record.userName)
+  const owner = (record: AnalyticsRecord) => [record.userId, record.userName] as const
+  const performed = (records: AnalyticsRecord[]) => records.filter((record) => !record.excludedFromUserPerformance)
+  // Records without the claimer (undefined) fall back to the owner; null means the viewer may not see who it was.
+  const claims = byPerson(claimedRecords, (record) => record.claimedById === undefined ? owner(record) : [record.claimedById, record.claimedByName])
+  const resolutions = byPerson(performed(resolvedRecords), owner)
+  const ignores = byPerson(performed(ignoredRecords), owner)
+  const replies = byPerson(createdRecords.filter((record) => record.firstResponseAt), (record) => [record.firstResponderId, record.firstResponderName])
+  const assigned = byPerson(backlogRecords, owner)
 
   return [...names.entries()]
     .map(([userId, userName]) => {
-      const items = owners.get(userId) ?? []
-      const replies = responders.get(userId) ?? []
-      const claimTimes = items.flatMap((item) => {
-        const value = minutesBetween(item.createdAt, item.claimedAt)
-        return value === undefined ? [] : [value]
-      })
-      const responseTimes = replies.flatMap((item) => {
-        const value = minutesBetween(item.firstResponseStartedAt ?? item.createdAt, item.firstResponseAt)
-        return value === undefined ? [] : [value]
-      })
-      const resolutionTimes = items.flatMap((item) => {
-        const value = minutesBetween(item.createdAt, item.resolvedAt)
-        return value === undefined ? [] : [value]
-      })
+      const claimed = claims(userId)
+      const finished = resolutions(userId)
+      const ignored = ignores(userId)
+      const answered = replies(userId)
+      const responseTimes = durations(answered, firstResponseMinutes)
       return {
         userId,
         userName,
-        claimed: items.filter((item) => item.claimedAt).length,
-        resolved: items.filter((item) => item.resolutionReason === "resolved").length,
-        currentlyAssigned: backlogRecords.filter((item) => item.userId === userId).length,
-        notApplicable: items.filter((item) => item.resolutionReason === "not_applicable").length,
-        spam: items.filter((item) => item.resolutionReason === "spam").length,
-        averageClaimMinutes: average(claimTimes),
+        claimed: claimed.length,
+        resolved: finished.filter((item) => item.resolutionReason !== "not_applicable").length,
+        currentlyAssigned: assigned(userId).length,
+        notApplicable: finished.filter((item) => item.resolutionReason === "not_applicable").length,
+        spam: ignored.filter((item) => item.resolutionReason === "spam").length,
+        averageClaimMinutes: average(durations(claimed, claimMinutes)),
         medianResponseMinutes: percentile(responseTimes, 0.5),
         p90ResponseMinutes: percentile(responseTimes, 0.9),
-        averageResolutionMinutes: average(resolutionTimes),
-        slaPercentage: firstResponsePercentage(firstResponseTotals(replies, outcomes)),
+        averageResolutionMinutes: average(durations(finished, resolutionMinutes)),
+        slaPercentage: firstResponsePercentage(firstResponseTotals(answered, outcomes)),
       }
     })
     .sort((a, b) => b.resolved - a.resolved || a.userName.localeCompare(b.userName, "pl"))
 }
 
-function calculateBacklogAge(records: AnalyticsRecord[], periodEnd: string): BacklogAgePoint[] {
-  const endMs = new Date(`${periodEnd}T23:59:59.999Z`).getTime()
+function calculateBacklogAge(records: AnalyticsRecord[], endMs: number): BacklogAgePoint[] {
   const buckets: BacklogAgePoint[] = [
-    { bucket: "0_1h", label: "0–1 godz.", value: 0 },
-    { bucket: "1_4h", label: "1–4 godz.", value: 0 },
-    { bucket: "4_8h", label: "4–8 godz.", value: 0 },
-    { bucket: "8_24h", label: "8–24 godz.", value: 0 },
-    { bucket: "1_3d", label: "1–3 dni", value: 0 },
+    { bucket: "0_1h", label: "0-1 godz.", value: 0 },
+    { bucket: "1_4h", label: "1-4 godz.", value: 0 },
+    { bucket: "4_8h", label: "4-8 godz.", value: 0 },
+    { bucket: "8_24h", label: "8-24 godz.", value: 0 },
+    { bucket: "1_3d", label: "1-3 dni", value: 0 },
     { bucket: "over_3d", label: "> 3 dni", value: 0 },
   ]
   for (const record of records) {
@@ -260,34 +281,50 @@ function calculateBacklogAge(records: AnalyticsRecord[], periodEnd: string): Bac
   return buckets
 }
 
-function calculateClientPerformance(records: AnalyticsRecord[], outcomes: ReadonlyMap<string, FirstResponseOutcome>): ClientPerformance[] {
-  const grouped = new Map<string, AnalyticsRecord[]>()
-  for (const record of records) {
-    grouped.set(record.customerId, [...(grouped.get(record.customerId) ?? []), record])
-  }
-  return [...grouped.entries()]
-    .map(([customerId, items]) => {
-      const responseTimes = items.flatMap((item) => {
-        const value = minutesBetween(item.firstResponseStartedAt ?? item.createdAt, item.firstResponseAt)
-        return value === undefined ? [] : [value]
-      })
-      const resolutionTimes = items.flatMap((item) => {
-        const value = minutesBetween(item.createdAt, item.resolvedAt)
-        return value === undefined ? [] : [value]
-      })
+function calculateClientPerformance(
+  { createdRecords, resolvedRecords, ignoredRecords }: PeriodRecords,
+  outcomes: ReadonlyMap<string, FirstResponseOutcome>,
+): ClientPerformance[] {
+  const names = new Map([...ignoredRecords, ...resolvedRecords, ...createdRecords].map((record) => [record.customerId, record.customerName]))
+  return [...names.entries()]
+    .map(([customerId, customerName]) => {
+      const own = (records: AnalyticsRecord[]) => records.filter((record) => record.customerId === customerId)
+      const created = own(createdRecords)
+      const finished = own(resolvedRecords)
       return {
         customerId,
-        customerName: items[0].customerName,
-        created: items.length,
-        resolved: items.filter((item) => item.resolutionReason === "resolved").length,
-        notApplicable: items.filter((item) => item.resolutionReason === "not_applicable").length,
-        spam: items.filter((item) => item.resolutionReason === "spam").length,
-        slaPercentage: firstResponsePercentage(firstResponseTotals(items, outcomes)),
-        averageResponseMinutes: average(responseTimes),
-        averageResolutionMinutes: average(resolutionTimes),
+        customerName,
+        created: created.length,
+        resolved: finished.filter((item) => item.resolutionReason !== "not_applicable").length,
+        notApplicable: finished.filter((item) => item.resolutionReason === "not_applicable").length,
+        spam: own(ignoredRecords).filter((item) => item.resolutionReason === "spam").length,
+        slaPercentage: firstResponsePercentage(firstResponseTotals(created, outcomes)),
+        averageResponseMinutes: average(durations(created, firstResponseMinutes)),
+        averageResolutionMinutes: average(durations(finished, resolutionMinutes)),
       }
     })
     .sort((a, b) => b.created - a.created || a.customerName.localeCompare(b.customerName, "pl"))
+}
+
+/** Every resolved Case counts once, so the rows add up to the "Rozwiązane" total; untagged Cases come last. */
+function calculateTagPerformance(
+  resolvedRecords: AnalyticsRecord[],
+  outcomes: ReadonlyMap<string, FirstResponseOutcome>,
+  previousRecords?: AnalyticsRecord[],
+): TagPerformance[] {
+  const tagOf = (record: AnalyticsRecord): string | undefined => record.tags[0]
+  const tags = new Set([...resolvedRecords, ...(previousRecords ?? [])].map(tagOf))
+  return [...tags].map((tag) => {
+    const own = resolvedRecords.filter((record) => tagOf(record) === tag)
+    return {
+      tag,
+      resolved: own.length,
+      share: resolvedRecords.length ? own.length / resolvedRecords.length : 0,
+      previousResolved: previousRecords?.filter((record) => tagOf(record) === tag).length,
+      slaPercentage: firstResponsePercentage(firstResponseTotals(own, outcomes)),
+      averageResolutionMinutes: average(durations(own, resolutionMinutes)),
+    }
+  }).sort((a, b) => Number(!a.tag) - Number(!b.tag) || b.resolved - a.resolved || (a.tag ?? "").localeCompare(b.tag ?? "", "pl"))
 }
 
 function calculateHeatmap(records: AnalyticsRecord[]): HeatmapPoint[] {
@@ -312,7 +349,7 @@ function calculateResponseTimeSeries(records: AnalyticsRecord[], dates: string[]
     const values = records
       .filter((record) => (record.createdDate ?? toDateKey(record.createdAt)) === date)
       .flatMap((record) => {
-        const value = minutesBetween(record.firstResponseStartedAt ?? record.createdAt, record.firstResponseAt)
+        const value = firstResponseMinutes(record)
         return value === undefined ? [] : [value]
       })
     return {
@@ -359,6 +396,9 @@ function calculatePeriod(records: AnalyticsRecord[], filters: AnalyticsFilters, 
   }))
   return {
     createdRecords,
+    claimedRecords,
+    resolvedRecords,
+    ignoredRecords,
     backlogRecords,
     kpis: calculateKpis(createdRecords, resolvedRecords, ignoredRecords, claimedRecords, backlogRecords, outcomes),
     timeSeries,
@@ -383,6 +423,17 @@ function previousPeriod(filters: AnalyticsFilters): AnalyticsFilters {
   }
 }
 
+/** First reporting date the server has to send Cases for; earlier finished Cases cannot change the report. */
+export function analyticsRecordsFrom(filters: AnalyticsFilters, now: string) {
+  if (filters.datePreset) {
+    const range = analyticsPresetRange(filters.datePreset, reportingDate(now, "UTC"))
+    filters = { ...filters, dateFrom: range.from, dateTo: range.to }
+  }
+  const from = new Date(`${(filters.comparePrevious ? previousPeriod(filters) : filters).dateFrom}T12:00:00Z`)
+  if (filters.datePreset) from.setUTCDate(from.getUTCDate() - 1)
+  return from.toISOString().slice(0, 10)
+}
+
 export function buildAnalyticsResult(
   records: AnalyticsRecord[],
   users: { id: string; fullName: string }[],
@@ -401,7 +452,12 @@ export function buildAnalyticsResult(
     const current = calculatePeriod(records, filters, outcomes)
     const allCustomers = [...new Map(records.map((record) => [record.customerId, { id: record.customerId, name: record.customerName }])).values()]
       .sort((a, b) => a.name.localeCompare(b.name, "pl"))
-    const allChannels = [...new Map(records.map((record) => [record.sourceChannel, { value: record.sourceChannel, label: record.sourceChannel, platform: record.platform }])).values()]
+    const namedChannels = [...new Map(records.map((record) => [channelKey(record), record])).values()]
+    const channelNames = new Map<string, number>()
+    for (const { sourceChannel } of namedChannels) channelNames.set(sourceChannel, (channelNames.get(sourceChannel) ?? 0) + 1)
+    const allChannels = namedChannels.map((record) => ({ value: channelKey(record), platform: record.platform,
+      label: (channelNames.get(record.sourceChannel) ?? 0) > 1
+        ? `${record.sourceChannel} · ${channelLabels[record.platform]} · ${record.customerName}` : record.sourceChannel }))
       .sort((a, b) => a.label.localeCompare(b.label, "pl"))
     const allStatuses = [...new Map(records.map((record) => [statusDimension(record), { value: statusDimension(record), label: dimensionLabel(record) }])).values()]
       .sort((a, b) => a.label.localeCompare(b.label, "pl"))
@@ -409,8 +465,8 @@ export function buildAnalyticsResult(
     const statusLabels = new Map(current.createdRecords.map((record) => [statusDimension(record), dimensionLabel(record)]))
 
     const sourceDistribution = distribution<Channel>(
-      ["slack", "teams", "telegram", "email", "whatsapp", "discord"],
-      (platform) => ({ slack: "Slack", teams: "Microsoft Teams", telegram: "Telegram", email: "E-mail", whatsapp: "WhatsApp", discord: "Discord" })[platform],
+      ["slack", "teams", "telegram", "email", "whatsapp", "discord", "teams_personal"],
+      (platform) => ({ slack: "Slack", teams: "Microsoft Teams", telegram: "Telegram", email: "E-mail", whatsapp: "WhatsApp", discord: "Discord", teams_personal: "Teams Free" })[platform],
       (platform) => current.createdRecords.filter((record) => record.platform === platform).length,
     )
     const statusDistribution = distribution(
@@ -428,7 +484,7 @@ export function buildAnalyticsResult(
       comparison: comparisonFilters && comparisonPeriod
         ? {
             filters: comparisonFilters,
-            label: `${comparisonFilters.dateFrom}–${comparisonFilters.dateTo}`,
+            label: `${comparisonFilters.dateFrom}-${comparisonFilters.dateTo}`,
             kpis: comparisonPeriod.kpis,
           }
         : undefined,
@@ -446,11 +502,12 @@ export function buildAnalyticsResult(
           record.operationalDeadlineKind === "FOLLOW_UP" && record.operationalDeadlineState === "FOLLOW_UP_DUE",
         ).length,
       },
-      backlogAgeDistribution: calculateBacklogAge(current.backlogRecords, filters.dateTo),
-      clientPerformance: calculateClientPerformance(current.createdRecords, outcomes),
+      backlogAgeDistribution: calculateBacklogAge(current.backlogRecords, periodEndMs(filters.dateTo, timezone, observedAt)),
+      clientPerformance: calculateClientPerformance(current, outcomes),
+      tagPerformance: calculateTagPerformance(current.resolvedRecords, outcomes, comparisonPeriod?.resolvedRecords),
       heatmap: calculateHeatmap(current.createdRecords),
       responseTimeSeries: current.responseTimeSeries,
-      userPerformance: calculateUserPerformance(current.createdRecords, current.backlogRecords, outcomes, users, filters.userId),
+      userPerformance: calculateUserPerformance(current, outcomes, users, filters.userId),
       currentWork: includeCurrentWork ? current.backlogRecords.map((record) => ({
         id: record.id,
         reference: record.reference ?? record.id,
@@ -470,6 +527,7 @@ export function buildAnalyticsResult(
         customers: allCustomers,
         channels: allChannels,
         statuses: allStatuses,
+        tags: [...new Set(records.flatMap((record) => record.tags))].sort((a, b) => a.localeCompare(b, "pl")),
         firstResponseOutcomes: (Object.keys(firstResponseLabels) as FirstResponseOutcome[])
           .map(value => ({ value, label: firstResponseLabels[value] })),
       },

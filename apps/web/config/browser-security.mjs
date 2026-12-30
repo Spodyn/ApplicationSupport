@@ -11,6 +11,8 @@ export function browserContentSecurityPolicy(nonce, development) {
     "font-src 'self'",
     `connect-src 'self'${development ? " ws: wss:" : ""}`,
     "worker-src 'self'",
+    // Only this application's own PDF attachments may be framed; every other page refuses it.
+    "frame-src 'self'",
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'self'",

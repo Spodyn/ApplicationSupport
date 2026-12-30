@@ -154,18 +154,18 @@ class AuthSessionIntegrationTests {
         var token = service.issuePasswordReset(actor, agent.id());
         assertThat(jdbc.queryForObject("SELECT token_hash FROM account_action_tokens WHERE user_id = ? AND used_at IS NULL",
                 String.class, agent.id())).isNotEqualTo(token.token());
-        service.consumeToken(token.token(), testCredential(), "PASSWORD_RESET");
+        service.consumeToken(token.token(), testCredential(), "PASSWORD_RESET", null);
         assertThat(get(http, "/api/v1/auth/me").statusCode()).isEqualTo(401);
-        assertThatThrownBy(() -> service.consumeToken(token.token(), testCredential(), "PASSWORD_RESET"))
+        assertThatThrownBy(() -> service.consumeToken(token.token(), testCredential(), "PASSWORD_RESET", null))
                 .isInstanceOf(com.unifiedsupportinbox.ApiProblemException.class);
         var disabledToken = service.issuePasswordReset(actor, agent.id());
         service.deactivate(actor, agent.id());
-        assertThatThrownBy(() -> service.consumeToken(disabledToken.token(), testCredential(), "PASSWORD_RESET"))
+        assertThatThrownBy(() -> service.consumeToken(disabledToken.token(), testCredential(), "PASSWORD_RESET", null))
                 .isInstanceOf(com.unifiedsupportinbox.ApiProblemException.class);
         assertThat(users.findById(agent.id()).orElseThrow().active()).isFalse();
         assertThatThrownBy(() -> service.update(actor, manager.id(), new UserAdministrationService.UserInput(
-                manager.displayName(), manager.email(), UserRole.ADMIN, true, null, null,
-                List.of("manage_users", "manage_integrations"))))
+                manager.displayName(), manager.email(), UserRole.SUPERADMIN, true, null, null,
+                List.of(), null)))
                 .isInstanceOf(com.unifiedsupportinbox.ApiProblemException.class);
     }
 
@@ -182,7 +182,7 @@ class AuthSessionIntegrationTests {
         primeCsrf(http, cookies);
 
         var invitation = service.issueInvitation(actor, invited.id());
-        assertThatThrownBy(() -> service.consumeToken(invitation.token(), testCredential(), "PASSWORD_RESET"))
+        assertThatThrownBy(() -> service.consumeToken(invitation.token(), testCredential(), "PASSWORD_RESET", null))
                 .isInstanceOf(com.unifiedsupportinbox.ApiProblemException.class);
         var invitationResponse = postJson(http, "/api/v1/auth/credentials/complete",
                 "{\"token\":\"" + invitation.token() + "\",\"password\":\"" + testCredential() + "\"}", csrfToken(cookies));

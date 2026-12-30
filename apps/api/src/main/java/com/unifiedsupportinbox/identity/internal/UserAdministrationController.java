@@ -87,7 +87,7 @@ class UserAdministrationController {
     ResponseEntity<Void> acceptInvitation(@Valid @RequestBody CredentialRequest input,
             HttpServletRequest request, HttpServletResponse response) {
         guardActionToken(request, response);
-        service.consumeToken(input.token(), input.password(), "INVITATION");
+        service.consumeToken(input.token(), input.password(), "INVITATION", input.twoFactorCode());
         return ResponseEntity.noContent().build();
     }
 
@@ -96,7 +96,7 @@ class UserAdministrationController {
     ResponseEntity<Void> completeCredential(@Valid @RequestBody CredentialRequest input,
             HttpServletRequest request, HttpServletResponse response) {
         guardActionToken(request, response);
-        service.consumeToken(input.token(), input.password(), null);
+        service.consumeToken(input.token(), input.password(), null, input.twoFactorCode());
         return ResponseEntity.noContent().build();
     }
 
@@ -104,7 +104,7 @@ class UserAdministrationController {
     ResponseEntity<Void> completeReset(@Valid @RequestBody CredentialRequest input,
             HttpServletRequest request, HttpServletResponse response) {
         guardActionToken(request, response);
-        service.consumeToken(input.token(), input.password(), "PASSWORD_RESET");
+        service.consumeToken(input.token(), input.password(), "PASSWORD_RESET", input.twoFactorCode());
         return ResponseEntity.noContent().build();
     }
 
@@ -125,11 +125,13 @@ class UserAdministrationController {
     }
 
     record UserRequest(@NotBlank String fullName, @Email @NotBlank String email, @NotNull UserRole role,
-                       boolean active, Instant validFrom, Instant validUntil, @NotNull List<String> permissions) {
+                       boolean active, Instant validFrom, Instant validUntil, @NotNull List<String> permissions,
+                       @jakarta.validation.constraints.Size(max = 64) String twoFactorCode) {
         UserAdministrationService.UserInput toInput() {
-            return new UserAdministrationService.UserInput(fullName, email, role, active, validFrom, validUntil, permissions);
+            return new UserAdministrationService.UserInput(fullName, email, role, active, validFrom, validUntil, permissions, twoFactorCode);
         }
     }
     record ResetRequest(@Email @NotBlank String email) { }
-    record CredentialRequest(@NotBlank String token, @NotBlank String password) { }
+    record CredentialRequest(@NotBlank String token, @NotBlank String password,
+                             @jakarta.validation.constraints.Size(max = 64) String twoFactorCode) { }
 }

@@ -5,6 +5,10 @@ import { aiProblemText } from "@/lib/domain/ai"
 const problems: Record<string, string> = {
   VALIDATION_FAILED: "Nieprawidłowe żądanie. Sprawdź wprowadzone wartości.",
   INVALID_CURSOR: "Dane zmieniły się. Odśwież widok i spróbuj ponownie.",
+  PASSWORD_INCORRECT: "Hasło jest nieprawidłowe.",
+  TWO_FACTOR_CODE_INVALID: "Kod się nie zgadza. Wpisz aktualny kod z aplikacji.",
+  TWO_FACTOR_REQUIRED: "Podaj kod z aplikacji na telefonie.",
+  TWO_FACTOR_SETUP_REQUIRED: "Najpierw ustaw drugi krok logowania.",
   AUTHENTICATION_REQUIRED: "Wymagane logowanie.",
   ACCESS_DENIED: "Nie masz uprawnień do wykonania tej akcji.",
   RESOURCE_NOT_FOUND: "Nie znaleziono zasobu.",

@@ -109,27 +109,54 @@ class TeamsFilesHttpClient {
             if(!graphHost && !isAsm(uri)) throw ProviderAttachmentException.unsafeRedirect("TEAMS_UNTRUSTED_FILE_SOURCE");
             return spool(uri,tokens.token(integration,graphHost?GRAPH_SCOPE:BOT_SCOPE),source.name(),source.type(),location.hosts());
         }
-        var reference=java.util.stream.StreamSupport.stream(message(integration,activity).path("attachments").spliterator(),false)
-                .filter(a->source.key().equals("reference:"+a.path("id").asText())).findFirst()
-                .orElseThrow(()->ProviderAttachmentException.notFound("TEAMS_FILE_REFERENCE_NOT_FOUND"));
-        URI url=URI.create(required(reference,"contentUrl").replace(" ","%20"));
+        URI url=referenceUrl(integration,activity,source);
         requireStorageHost(url,location.hosts());
         // Selected-site access need not support the broad /shares resolver. Resolve only
         // within the explicitly configured drive, using its provider-returned web root.
         if(location.driveId()==null)throw ProviderAttachmentException.validation("TEAMS_FILE_STORAGE_CONFIGURATION_REQUIRED");
-        var driveInfo=get(integration,"drives/"+enc(location.driveId())+"?$select=id,webUrl");
-        URI driveWeb=URI.create(required(driveInfo,"webUrl").replace(" ","%20"));requireStorageHost(driveWeb,location.hosts());
+        return fileInDrive(tokens.token(integration,GRAPH_SCOPE),url,location,null,source);
+    }
+    /**
+     * Reads an attached file with the delegated token of the shared account. The link comes from the sender, so only
+     * the folder of the channel the message was written in is allowed, not everything the account can open.
+     */
+    Download downloadAs(String bearer,UUID integration,JsonNode activity,Source source) {
+        var normalized=TeamsActivity.parse(activity,"");
+        String team=required(activity.path("channelData").path("team"),"aadGroupId");UUID.fromString(team);
+        if(normalized==null) throw ProviderAttachmentException.validation("TEAMS_UNSUPPORTED_FILE_CONTEXT");
+        URI url=referenceUrl(integration,activity,source);
+        var folder=get(bearer,"teams/"+enc(team)+"/channels/"+enc(normalized.channelId())+"/filesFolder");
+        URI root=address(required(folder,"webUrl"));
+        String host=root.getHost()==null?"":root.getHost().toLowerCase(Locale.ROOT);
+        var hosts=host.endsWith(".sharepoint.com")?Set.of(host):Set.<String>of();
+        requireStorageHost(root,hosts);requireStorageHost(url,hosts);
+        return fileInDrive(bearer,url,new FileLocation(required(folder.path("parentReference"),"driveId"),null,hosts),
+                root.getPath().replaceAll("/+$","")+"/",source);
+    }
+    private URI referenceUrl(UUID integration,JsonNode activity,Source source) {
+        var reference=java.util.stream.StreamSupport.stream(message(integration,activity).path("attachments").spliterator(),false)
+                .filter(a->source.key().equals("reference:"+a.path("id").asText())).findFirst()
+                .orElseThrow(()->ProviderAttachmentException.notFound("TEAMS_FILE_REFERENCE_NOT_FOUND"));
+        return address(required(reference,"contentUrl"));
+    }
+    private static URI address(String url) {
+        try {return URI.create(url.replace(" ","%20").replace("[","%5B").replace("]","%5D").replace("{","%7B").replace("}","%7D").replace("^","%5E").replace("`","%60"));}
+        catch(IllegalArgumentException invalid){throw ProviderAttachmentException.validation("TEAMS_FILE_METADATA_INVALID");}
+    }
+    private Download fileInDrive(String bearer,URI url,FileLocation location,String folder,Source source) {
+        var driveInfo=get(bearer,"drives/"+enc(location.driveId())+"?$select=id,webUrl");
+        URI driveWeb=address(required(driveInfo,"webUrl"));requireStorageHost(driveWeb,location.hosts());
         String root=driveWeb.getPath().replaceAll("/+$","")+"/",path=url.normalize().getPath();
-        if(!url.getHost().equalsIgnoreCase(driveWeb.getHost())||!path.startsWith(root))
+        if(!url.getHost().equalsIgnoreCase(driveWeb.getHost())||!path.startsWith(root)||folder!=null&&!path.startsWith(folder))
             throw ProviderAttachmentException.validation("TEAMS_FILE_SOURCE_OUTSIDE_CONFIGURED_STORAGE");
         String relative=Arrays.stream(path.substring(root.length()).split("/")).map(TeamsFilesHttpClient::enc).collect(java.util.stream.Collectors.joining("/"));
         if(Arrays.stream(path.substring(root.length()).split("/")).anyMatch(p->p.equals(".")||p.equals("..")))
             throw ProviderAttachmentException.validation("TEAMS_FILE_SOURCE_OUTSIDE_CONFIGURED_STORAGE");
-        JsonNode file=get(integration,"drives/"+enc(location.driveId())+"/root:/"+relative+"?$select=id,name,size,file,parentReference");
+        JsonNode file=get(bearer,"drives/"+enc(location.driveId())+"/root:/"+relative+"?$select=id,name,size,file,parentReference");
         long size=file.path("size").asLong(-1);
         if(size<0 || size>MAX_FILE) throw ProviderAttachmentException.validation("POLICY_FILE_SIZE");
         String drive=required(file.path("parentReference"),"driveId"),item=required(file,"id");
-        var downloaded=spool(endpoint("drives/"+enc(drive)+"/items/"+enc(item)+"/content"),tokens.token(integration,GRAPH_SCOPE),
+        var downloaded=spool(endpoint("drives/"+enc(drive)+"/items/"+enc(item)+"/content"),bearer,
                 file.path("name").asText(source.name()),file.path("file").path("mimeType").asText(source.type()),location.hosts());
         if(downloaded.size()!=size){downloaded.close();throw ProviderAttachmentException.unavailable("TEAMS_FILE_SIZE_MISMATCH",null);}
         return downloaded;
@@ -139,12 +166,9 @@ class TeamsFilesHttpClient {
         if(location.driveId()==null || location.folderId()==null || location.hosts().isEmpty())
             throw ProviderAttachmentException.validation("TEAMS_FILE_STORAGE_CONFIGURATION_REQUIRED");
         if(size<0 || size>MAX_FILE) throw ProviderAttachmentException.validation("POLICY_FILE_SIZE");
-        var publisher=HttpRequest.BodyPublishers.fromPublisher(HttpRequest.BodyPublishers.ofInputStream(()-> {
-            try {return source.open();}catch(IOException failure){throw new UncheckedIOException(failure);}
-        }),size);
         var request=HttpRequest.newBuilder(endpoint("drives/"+enc(location.driveId())+"/items/"+enc(location.folderId())+":/"+enc(deterministicName)+":/content"))
                 .timeout(Duration.ofSeconds(60)).header("Authorization","Bearer "+tokens.token(integration,GRAPH_SCOPE))
-                .header("Content-Type",contentType).PUT(publisher).build();
+                .header("Content-Type",contentType).PUT(publisher(size,source)).build();
         JsonNode result=readJson(send(request));
         String web=required(result,"webUrl");requireStorageHost(URI.create(web),location.hosts());
         return new StoredFile(location.driveId(),required(result,"id"),web,originalName);
@@ -154,9 +178,43 @@ class TeamsFilesHttpClient {
         String web=required(data,"webUrl");requireStorageHost(URI.create(web),location.hosts());
         return new StoredFile(drive,required(data,"id"),web,originalName);
     }
+    /** A file the shared account keeps in the channel's own folder, ready to be attached to its message. */
+    record ChannelFile(String driveId,String itemId,String attachmentId,String url,String name) { }
+    /** The folder behind the Files tab of the channel, read with the delegated token of the account. */
+    FileLocation channelFolder(String bearer,String team,String channel) {
+        var folder=get(bearer,"teams/"+enc(team)+"/channels/"+enc(channel)+"/filesFolder");
+        return new FileLocation(required(folder.path("parentReference"),"driveId"),required(folder,"id"),Set.of());
+    }
+    ChannelFile uploadAs(String bearer,FileLocation folder,String name,String contentType,long size,ContentSource source) {
+        if(size<0 || size>MAX_FILE) throw ProviderAttachmentException.validation("POLICY_FILE_SIZE");
+        var request=HttpRequest.newBuilder(endpoint("drives/"+enc(folder.driveId())+"/items/"+enc(folder.folderId())+":/"+enc(name)
+                        +":/content?@microsoft.graph.conflictBehavior=rename"))
+                .timeout(Duration.ofSeconds(120)).header("Authorization","Bearer "+bearer).header("Content-Type",contentType)
+                .PUT(publisher(size,source)).build();
+        return storedAs(bearer,folder.driveId(),required(readJson(send(request)),"id"));
+    }
+    ChannelFile storedAs(String bearer,String drive,String item) {
+        var file=get(bearer,"drives/"+enc(drive)+"/items/"+enc(item)+"?$select=id,name,eTag,webUrl,webDavUrl");
+        var id=ETAG.matcher(required(file,"eTag"));
+        String url=file.path("webDavUrl").asText("").isBlank()?required(file,"webUrl"):file.path("webDavUrl").asText();
+        URI address=URI.create(url.replace(" ","%20"));
+        if(!id.find()||!syntheticOrigins.contains(origin(address))&&(!"https".equals(address.getScheme())||address.getHost()==null
+                ||!address.getHost().toLowerCase(Locale.ROOT).endsWith(".sharepoint.com")))
+            throw ProviderAttachmentException.validation("TEAMS_FILE_METADATA_INVALID");
+        return new ChannelFile(drive,required(file,"id"),id.group().toLowerCase(Locale.ROOT),address.toString(),required(file,"name"));
+    }
+    private static final java.util.regex.Pattern ETAG=java.util.regex.Pattern.compile("[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}");
+    private static HttpRequest.BodyPublisher publisher(long size,ContentSource source) {
+        return HttpRequest.BodyPublishers.fromPublisher(HttpRequest.BodyPublishers.ofInputStream(()-> {
+            try {return source.open();}catch(IOException failure){throw new UncheckedIOException(failure);}
+        }),size);
+    }
     private JsonNode get(UUID integration,String path) {
+        return get(tokens.token(integration,GRAPH_SCOPE),path);
+    }
+    private JsonNode get(String bearer,String path) {
         return readJson(send(HttpRequest.newBuilder(endpoint(path)).timeout(Duration.ofSeconds(20))
-                .header("Authorization","Bearer "+tokens.token(integration,GRAPH_SCOPE)).GET().build()));
+                .header("Authorization","Bearer "+bearer).GET().build()));
     }
     private URI endpoint(String path) {return graph.resolve(path);}
     private HttpResponse<InputStream> send(HttpRequest request) {

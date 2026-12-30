@@ -33,7 +33,7 @@ class DirectMessageService {
     private static final String READ_POSITION =
             "CASE WHEN c.low_user_id = :actor THEN c.low_read_through ELSE c.high_read_through END";
     private static final String CONVERSATIONS = """
-            SELECT c.id, c.updated_at, u.id AS peer_id, u.display_name, (%s) AS peer_active,
+            SELECT c.id, c.updated_at, u.id AS peer_id, u.display_name, p.job_title, p.picture_version, (%s) AS peer_active,
                    (SELECT count(*) FROM direct_messages m
                     WHERE m.conversation_id = c.id AND m.sender_id = u.id
                       AND m.position > (%s)) AS unread,
@@ -41,6 +41,7 @@ class DirectMessageService {
                    latest.created_at AS latest_created
             FROM direct_conversations c
             JOIN users u ON u.id = CASE WHEN c.low_user_id = :actor THEN c.high_user_id ELSE c.low_user_id END
+            LEFT JOIN user_profiles p ON p.user_id = u.id
             LEFT JOIN LATERAL (SELECT m.id, m.sender_id, left(m.body, 160) AS preview, m.created_at
                     FROM direct_messages m WHERE m.conversation_id = c.id
                     ORDER BY m.position DESC LIMIT 1) latest ON TRUE
@@ -74,9 +75,9 @@ class DirectMessageService {
             params.addValue("id", cursors.decode(cursor, scope).id());
             after = " AND id > :id";
         }
-        var rows = jdbc.query("SELECT id, display_name FROM users WHERE id <> :actor AND " + ACTIVE
+        var rows = jdbc.query("SELECT id, display_name, p.job_title, p.picture_version FROM users LEFT JOIN user_profiles p ON p.user_id = id WHERE id <> :actor AND " + ACTIVE
                 + " AND strpos(lower(display_name), lower(:name)) > 0" + after + " ORDER BY id LIMIT :limit",
-                params, (rs, row) -> new Recipient(id(rs, "id"), rs.getString("display_name")));
+                params, (rs, row) -> recipient(rs, "id"));
         return page(rows, limit, scope, recipient -> new CursorPosition(Instant.EPOCH, recipient.id()));
     }
 
@@ -238,8 +239,15 @@ class DirectMessageService {
     private static Conversation conversation(ResultSet rs) throws SQLException {
         var latest = rs.getObject("latest_id") == null ? null : new Preview(id(rs, "latest_id"),
                 id(rs, "latest_sender"), rs.getString("latest_body"), instant(rs, "latest_created"));
-        return new Conversation(id(rs, "id"), new Recipient(id(rs, "peer_id"), rs.getString("display_name")),
+        return new Conversation(id(rs, "id"), recipient(rs, "peer_id"),
                 rs.getBoolean("peer_active"), instant(rs, "updated_at"), rs.getLong("unread"), latest);
+    }
+
+    private static Recipient recipient(ResultSet rs, String idColumn) throws SQLException {
+        UUID id = id(rs, idColumn);
+        String version = rs.getString("picture_version");
+        return new Recipient(id, rs.getString("display_name"), rs.getString("job_title"),
+                version == null ? null : "/api/v1/users/" + id + "/picture?v=" + version);
     }
 
     private static UUID id(ResultSet rs, String name) throws SQLException {
@@ -250,7 +258,7 @@ class DirectMessageService {
         return rs.getObject(name, OffsetDateTime.class).toInstant();
     }
 
-    record Recipient(UUID id, String displayName) { }
+    record Recipient(UUID id, String displayName, String jobTitle, String pictureUrl) { }
     record Conversation(UUID id, Recipient recipient, boolean recipientActive, Instant updatedAt, long unreadCount,
             Preview lastMessage) { }
     record Preview(UUID id, UUID senderId, String body, Instant createdAt) { }

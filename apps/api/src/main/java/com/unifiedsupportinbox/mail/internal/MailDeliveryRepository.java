@@ -35,7 +35,7 @@ class MailDeliveryRepository {
         jdbc.update("""
                 UPDATE mail_deliveries SET status = 'EXPIRED', payload_ciphertext = NULL, last_error_code = 'SUPERSEDED',
                     lease_until = NULL, updated_at = now()
-                WHERE user_id = ? AND template = ? AND category = 'ACCOUNT' AND status = 'PENDING'
+                WHERE user_id = ? AND template = ? AND category <> 'NOTIFICATION' AND status = 'PENDING'
                 """, userId, template);
     }
 
@@ -48,21 +48,21 @@ class MailDeliveryRepository {
                 """);
     }
 
-    List<Claim> claimDue(int limit, Duration lease) {
+    List<Claim> claimDue(MailSettingsRepository.Scope scope, int limit, Duration lease) {
         return jdbc.query("""
                 UPDATE mail_deliveries d
                 SET status = 'SENDING', attempts = d.attempts + 1, lease_until = now() + (? * interval '1 millisecond'),
                     updated_at = now()
                 WHERE d.id IN (
                     SELECT id FROM mail_deliveries
-                    WHERE expires_at > now()
+                    WHERE expires_at > now() AND (category = 'PLATFORM') = ?
                       AND ((status = 'PENDING' AND next_attempt_at <= now())
                         OR (status = 'SENDING' AND lease_until < now()))
                     ORDER BY next_attempt_at, id
                     LIMIT ?
                     FOR UPDATE SKIP LOCKED)
                 RETURNING d.id, d.category, d.template, d.recipient, d.locale, d.payload_ciphertext, d.attempts
-                """, (rs, row) -> claim(rs), lease.toMillis(), limit);
+                """, (rs, row) -> claim(rs), lease.toMillis(), scope == MailSettingsRepository.Scope.PLATFORM, limit);
     }
 
     boolean markSent(UUID id, String providerMessageId) {
@@ -92,7 +92,7 @@ class MailDeliveryRepository {
     List<DeliveryRow> listRecent(int limit) {
         return jdbc.query("""
                 SELECT id, category, template, recipient, status, attempts, last_error_code, created_at, sent_at
-                FROM mail_deliveries ORDER BY created_at DESC, id DESC LIMIT ?
+                FROM mail_deliveries WHERE category <> 'PLATFORM' ORDER BY created_at DESC, id DESC LIMIT ?
                 """, (rs, row) -> new DeliveryRow(
                         rs.getObject("id", UUID.class), rs.getString("category"), rs.getString("template"),
                         rs.getString("recipient"), rs.getString("status"), rs.getInt("attempts"),

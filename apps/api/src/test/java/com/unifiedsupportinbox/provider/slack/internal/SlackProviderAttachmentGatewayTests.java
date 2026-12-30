@@ -101,6 +101,47 @@ class SlackProviderAttachmentGatewayTests {
         assertThat(token).containsOnly((byte) 0);
     }
 
+    @Test
+    void sharedAccountFileIsUploadedWithTheUserTokenAndTheBotOnlyChecksARetry() {
+        when(secrets.resolve("slack/workspace-one", SlackMessageDeliveryProvider.BOT_TOKEN_CREDENTIAL_FILE))
+                .thenAnswer(ignored -> Optional.of(credential()));
+        URI uploadUri = URI.create("https://files.slack.com/upload/v1/example");
+        var tokens = new java.util.ArrayList<String>();
+        when(slack.getUploadUrl(any(byte[].class), any(), org.mockito.ArgumentMatchers.anyLong())).thenAnswer(call -> {
+            tokens.add(token(call.getArgument(0)));
+            return new SlackAttachmentApiClient.UploadUrlResponse(200, true, "F123", uploadUri, null, null);
+        });
+        when(slack.uploadBytes(eq(uploadUri), any(byte[].class)))
+                .thenReturn(new SlackAttachmentApiClient.UploadBytesResponse(200, null, null));
+        when(slack.completeUpload(any(byte[].class), any(), any(), any(), any())).thenAnswer(call -> {
+            tokens.add(token(call.getArgument(0)));
+            return new SlackAttachmentApiClient.CompleteUploadResponse(200, true, "F123", null, null);
+        });
+        byte[] userToken = "test-only-user".getBytes(StandardCharsets.US_ASCII);
+
+        gateway.upload(request(), null, id -> id, userToken);
+        assertThat(tokens).containsExactly("test-only-user", "test-only-user");
+        assertThat(token(userToken)).isEqualTo("test-only-user");
+
+        tokens.clear();
+        when(slack.isSharedInThread(any(byte[].class), eq("F123"), eq("C123"), eq("1712000000.000001"))).thenAnswer(call -> {
+            tokens.add(token(call.getArgument(0)));
+            return true;
+        });
+        gateway.upload(request(), "F123", id -> id, userToken);
+        assertThat(tokens).containsExactly("fixture-provider-credential");
+    }
+
+    private ProviderAttachmentGateway.UploadRequest request() {
+        return new ProviderAttachmentGateway.UploadRequest(integrationId, "C123", "1712000000.000001",
+                new ProviderAttachmentUploadMetadata("invoice.pdf", "application/pdf", 3),
+                () -> new ByteArrayInputStream(new byte[] {1, 2, 3}), "message:attachment");
+    }
+
+    private static String token(byte[] value) {
+        return new String(value, StandardCharsets.US_ASCII);
+    }
+
     private static byte[] credential() {
         return "fixture-provider-credential".getBytes(StandardCharsets.US_ASCII);
     }

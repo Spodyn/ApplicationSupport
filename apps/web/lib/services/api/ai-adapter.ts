@@ -14,6 +14,8 @@ export function mapAiStatus(view: ApiAiSettingsServiceStatus): AiStatus {
     translationLimitReached: view.translationLimitReached,
     targetLanguage: view.targetLanguage ?? "pl",
     topics: view.topics ?? [],
+    caseTagsAvailable: view.caseTagsAvailable ?? false,
+    aiLimitReached: view.aiLimitReached ?? false,
   }
 }
 
@@ -30,6 +32,10 @@ export function mapAiAdminSettings(view: ApiAiSettingsServiceAdminView): AiAdmin
     translationConfigured: view.translationConfigured,
     translationUsedThisMonth: view.translationUsedThisMonth,
     translationWarning: view.translationWarning,
+    tagOnClose: view.tagOnClose ?? false,
+    aiLimitCents: view.aiLimitCents ?? 0,
+    aiCostMicroUsd: view.aiCostMicroUsd ?? 0,
+    aiRequestsThisMonth: view.aiRequestsThisMonth ?? 0,
   }
 }
 
@@ -58,6 +64,9 @@ export function createAiRepository(transport: ApiTransport): AiRepository {
     },
     async saveSettings(input) {
       return mapAiAdminSettings(await client.apiAiControllerUpdateSettings({ body: input }))
+    },
+    async saveOwnLimit(limitCents) {
+      await client.apiAiLimitControllerOwn({ body: { limitCents } })
     },
     async summary(caseId) {
       return (await client.apiAiControllerSummary({ caseId })).text ?? ""

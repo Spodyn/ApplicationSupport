@@ -23,7 +23,7 @@ class MessageMutationService implements OutboundMutationCallbacks {
     private static final String SELECT = """
             SELECT m.id, m.case_id, m.author_user_id, m.kind, m.inbound, m.body, m.body_format,
                    m.delivery_status, m.external_message_id, m.mutation_revision, m.deleted_at,
-                   m.provider_mutated_at, c.provider, c.integration_id, c.external_conversation_id,
+                   m.provider_mutated_at, m.sender_mode, c.provider, c.integration_id, c.external_conversation_id,
                    i.status AS integration_status, i.secret_ref,
                    EXISTS(SELECT 1 FROM attachments a WHERE a.message_id=m.id) AS has_attachments,
                    EXISTS(SELECT 1 FROM attachments a WHERE a.message_id=m.id AND a.scan_status<>'CLEAN') AS unsafe_attachments,
@@ -57,6 +57,10 @@ class MessageMutationService implements OutboundMutationCallbacks {
     }
 
     IdempotencyResult request(UUID messageId, UUID actor, String key, String action, String body, long revision, String correlation) {
+        return request(messageId, actor, key, action, body, null, revision, correlation);
+    }
+
+    IdempotencyResult request(UUID messageId, UUID actor, String key, String action, String body, MessageBodyFormat format, long revision, String correlation) {
         if (!Set.of("EDIT", "DELETE").contains(Objects.toString(action, "")) || revision < 0
                 || (action.equals("EDIT") && (body==null || body.isBlank() || body.length()>40000))
                 || (action.equals("DELETE") && body!=null)) {
@@ -66,18 +70,20 @@ class MessageMutationService implements OutboundMutationCallbacks {
         Map<String,Object> fingerprint = new LinkedHashMap<>();
         fingerprint.put("messageId", messageId); fingerprint.put("action", action);
         fingerprint.put("body", body); fingerprint.put("revision", revision);
+        if (format!=null) fingerprint.put("bodyFormat", format.name());
         return commands.execute(actor, "message.mutate:"+messageId, key, fingerprint, () -> {
             Message row=read(messageId, true);
             requireAuthor(row, actor);
             if (row.revision()!=revision) throw ApiProblemException.conflict("Message content changed. Reload before mutating it.");
             requireCapability(row, action);
             if (active(messageId)!=null) throw ApiProblemException.conflict("A mutation is already pending for this Message.");
+            var content=body==null?null:RichText.canonical(body,format==null?row.format():format);
             UUID operation=UUID.randomUUID();
             jdbc.update("""
                     INSERT INTO message_mutations(id,message_id,actor_user_id,action,expected_revision,
-                        requested_body,created_at,retry_until,max_attempts,correlation_id)
-                    VALUES (?,?,?,?,?,?,?,?,?,?)
-                    """, operation,messageId,actor,action,revision,body,at(now()),at(now().plus(properties.retryWindow())),properties.maxAutomaticAttempts(),correlation);
+                        requested_body,requested_body_format,created_at,retry_until,max_attempts,correlation_id)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                    """, operation,messageId,actor,action,revision,content==null?null:content.text(),content==null?null:content.format().name(),at(now()),at(now().plus(properties.retryWindow())),properties.maxAutomaticAttempts(),correlation);
             audit(row,actor,"MESSAGE_MUTATION_REQUESTED",operation,action);
             wakeup(operation,row,correlation);
             return new IdempotencyResponse(202,json.valueToTree(Map.of("operationId",operation,"state","QUEUED")));
@@ -136,7 +142,7 @@ class MessageMutationService implements OutboundMutationCallbacks {
         jdbc.update("UPDATE message_mutations SET state='RUNNING',attempt_count=attempt_count+1,dispatched_at=?,lease_token=?,lease_until=? WHERE id=?",
                 at(now()),lease,at(now().plus(properties.claimLease())),operation);
         changed(row,op.correlation());
-        return new Claim(op.id(),row,op.actor(),op.action(),op.body(),op.revision(),lease,op.attempts()+1,op.maxAttempts(),op.retryUntil(),op.correlation());
+        return new Claim(op.id(),row,op.actor(),op.action(),op.body(),formatOf(op,row),op.revision(),lease,op.attempts()+1,op.maxAttempts(),op.retryUntil(),op.correlation());
     }
 
     /** Called after provider I/O, using a fenced claim. */
@@ -218,15 +224,21 @@ class MessageMutationService implements OutboundMutationCallbacks {
 
     @Override @Transactional
     public boolean observe(IntegrationProvider provider,UUID integration,String channel,String conversation,String reference,String sender,String body,boolean deleted,Instant occurred) {
+        return OutboundMutationCallbacks.super.observe(provider,integration,channel,conversation,reference,sender,body,deleted,occurred);
+    }
+    @Override @Transactional
+    public boolean observe(IntegrationProvider provider,UUID integration,String channel,String conversation,String reference,String sender,RichText.Body content,boolean deleted,Instant occurred) {
+        String body=content==null?null:content.text();
         if(reference==null || occurred==null)return false;
         var matches=jdbc.query(SELECT+"""
                  WHERE c.provider=? AND c.integration_id=? AND c.external_conversation_id=?
-                   AND COALESCE(t.conversation_id,c.external_conversation_id)=?
+                   AND ((? AND t.message_id IS NULL AND c.provider='TEAMS' AND m.sender_mode='SUPPORT_ACCOUNT' AND m.external_message_id=?)
+                     OR COALESCE(t.conversation_id,c.external_conversation_id)=?
                    AND (t.provider_message_ref=? OR (t.message_id IS NULL AND c.provider='SLACK' AND m.external_message_id=?))
                    AND (? OR t.sender_id=? OR (t.message_id IS NULL AND c.provider='SLACK')
-                        OR (c.provider='TELEGRAM' AND t.message_id IS NOT NULL))
+                        OR (c.provider='TELEGRAM' AND t.message_id IS NOT NULL)))
                    AND m.kind='SUPPORT' AND NOT m.inbound FOR UPDATE OF m
-                """,this::map,provider.name(),integration,channel,conversation,reference,reference,deleted,sender);
+                """,this::map,provider.name(),integration,channel,deleted,reference,conversation,reference,reference,deleted,sender);
         for(Message row:matches) {
             if(row.deletedAt()!=null)return true;
             Operation op=active(row.id());
@@ -240,27 +252,25 @@ class MessageMutationService implements OutboundMutationCallbacks {
                 return true;
             }
             if(body==null)return true;
-            if(op!=null && op.action().equals("EDIT") && Set.of("RUNNING","UNCERTAIN").contains(op.state()) && op.dispatchedAt()!=null && !occurred.isBefore(op.dispatchedAt()) && sameContent(provider,body,op.body()) && row.revision()==op.revision()) {
+            if(op!=null && op.action().equals("EDIT") && Set.of("RUNNING","UNCERTAIN").contains(op.state()) && op.dispatchedAt()!=null && !occurred.isBefore(op.dispatchedAt()) && RichText.sameWords(body,content.format(),op.body(),formatOf(op,row)) && row.revision()==op.revision()) {
                 confirm(op,row); jdbc.update("UPDATE messages SET provider_mutated_at=? WHERE id=?",at(occurred),row.id()); return true;
             }
             if(row.callbackAt()!=null && !occurred.isAfter(row.callbackAt()))return true;
-            if(body.equals(row.body())) { jdbc.update("UPDATE messages SET provider_mutated_at=? WHERE id=?",at(occurred),row.id()); return true; }
+            if(RichText.sameWords(body,content.format(),row.body(),row.format())) { jdbc.update("UPDATE messages SET provider_mutated_at=? WHERE id=?",at(occurred),row.id()); return true; }
             retain(row);
-            jdbc.update("UPDATE messages SET body=?,edited_at=?,provider_mutated_at=?,mutation_revision=mutation_revision+1 WHERE id=?",body,at(occurred),at(occurred),row.id());
+            jdbc.update("UPDATE messages SET body=?,body_format=?,edited_at=?,provider_mutated_at=?,mutation_revision=mutation_revision+1 WHERE id=?",body,content.format().name(),at(occurred),at(occurred),row.id());
             if(op!=null)uncertain(op,row,"MESSAGE_CHANGED_DURING_MUTATION");
             providerChanged(row,"SUPPORT_MESSAGE_EDITED",occurred);
         }
         return !matches.isEmpty();
     }
 
-    /** Telegram trims surrounding whitespace, so its echo of a requested edit is the same content. */
-    private static boolean sameContent(IntegrationProvider provider,String observed,String requested) {
-        return observed.equals(requested) || provider==IntegrationProvider.TELEGRAM && requested!=null && observed.equals(requested.strip());
-    }
+    /** Operations queued before formats were stored keep the format of the Message. */
+    private static MessageBodyFormat formatOf(Operation op,Message row) { return op.format()==null?row.format():op.format(); }
 
     private void confirm(Operation op,Message row) {
         retain(row);
-        if(op.action().equals("EDIT"))jdbc.update("UPDATE messages SET body=?,edited_at=?,provider_mutated_at=GREATEST(provider_mutated_at,?),mutation_revision=mutation_revision+1 WHERE id=? AND deleted_at IS NULL",op.body(),at(now()),at(now()),row.id());
+        if(op.action().equals("EDIT"))jdbc.update("UPDATE messages SET body=?,body_format=?,edited_at=?,provider_mutated_at=GREATEST(provider_mutated_at,?),mutation_revision=mutation_revision+1 WHERE id=? AND deleted_at IS NULL",op.body(),formatOf(op,row).name(),at(now()),at(now()),row.id());
         else jdbc.update("UPDATE messages SET deleted_at=?,provider_mutated_at=GREATEST(provider_mutated_at,?),mutation_revision=mutation_revision+1 WHERE id=? AND deleted_at IS NULL",at(now()),at(now()),row.id());
         jdbc.update("UPDATE message_mutations SET state='CONFIRMED',finished_at=?,error_code=NULL,retryable=false,lease_token=NULL,lease_until=NULL,next_attempt_at=NULL WHERE id=?",at(now()),op.id());
         audit(row,op.actor(),op.action().equals("EDIT")?"SUPPORT_MESSAGE_EDITED":"SUPPORT_MESSAGE_DELETED",op.id(),op.action());
@@ -285,14 +295,14 @@ class MessageMutationService implements OutboundMutationCallbacks {
     private void requireAuthor(Message row,UUID actor) { if(!authorized(row,actor))throw ApiProblemException.accessDenied(); }
     private boolean activeAccount(UUID actor) {
         return actor!=null && Boolean.TRUE.equals(jdbc.queryForObject("""
-                SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND active AND role IN ('USER','ADMIN')
+                SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND active
                     AND (valid_from IS NULL OR valid_from<=CURRENT_TIMESTAMP) AND (valid_until IS NULL OR valid_until>CURRENT_TIMESTAMP))
                 """,Boolean.class,actor));
     }
     private boolean authorized(Message row,UUID actor) {
         if(actor==null || !actor.equals(row.author()) || !"SUPPORT".equals(row.kind()) || row.inbound())return false;
         return Boolean.TRUE.equals(jdbc.queryForObject("""
-                SELECT EXISTS(SELECT 1 FROM users u WHERE u.id=? AND u.active AND u.role IN ('USER','ADMIN')
+                SELECT EXISTS(SELECT 1 FROM users u WHERE u.id=? AND u.active
                     AND (u.valid_from IS NULL OR u.valid_from<=CURRENT_TIMESTAMP) AND (u.valid_until IS NULL OR u.valid_until>CURRENT_TIMESTAMP)
                     AND NOT EXISTS(SELECT 1 FROM case_ignore_votes v WHERE v.case_id=? AND v.user_id=u.id))
                 """,Boolean.class,actor,row.caseId()));
@@ -307,7 +317,8 @@ class MessageMutationService implements OutboundMutationCallbacks {
         if(!"ENABLED".equals(row.integrationStatus()))return unavailable("INTEGRATION_DISABLED");
         if(row.target()==null)return unavailable("PROVIDER_TARGET_UNAVAILABLE");
         var matching=providers.orderedStream().filter(p->p.supports(row.provider())).toList();
-        return matching.size()==1?matching.getFirst().mutationCapability(row.target(),row.attachments(),row.body()!=null&&!row.body().isBlank()):unavailable("PROVIDER_UNAVAILABLE");
+        return matching.size()==1?matching.getFirst().mutationCapability(row.target(),row.attachments(),row.body()!=null&&!row.body().isBlank(),
+                row.supportAccount()?Sender.SUPPORT_ACCOUNT:Sender.BOT,row.integration()):unavailable("PROVIDER_UNAVAILABLE");
     }
     private static MutationCapability unavailable(String reason) { return new MutationCapability(false,false,reason,reason); }
     private Message read(UUID id,boolean lock) {
@@ -315,21 +326,23 @@ class MessageMutationService implements OutboundMutationCallbacks {
     }
     private Message map(ResultSet rs,int n) throws SQLException {
         String ref=rs.getString("provider_message_ref");
-        // Historical Slack checkpoints contain an actual ts. Teams never infers an activity ID.
-        if(ref==null && "SLACK".equals(rs.getString("provider")))ref=rs.getString("external_message_id");
+        // Slack checkpoints contain an actual ts and a shared Teams account the Graph message id.
+        // The Teams bot never infers an activity ID.
+        boolean account="SUPPORT_ACCOUNT".equals(rs.getString("sender_mode"));
+        if(ref==null && ("SLACK".equals(rs.getString("provider")) || account && "TEAMS".equals(rs.getString("provider"))))ref=rs.getString("external_message_id");
         MutationTarget target=ref==null?null:new MutationTarget(ref,Objects.toString(rs.getString("conversation_id"),rs.getString("external_conversation_id")),
                 rs.getString("sender_id"),rs.getString("service_url"),rs.getString("context_type"),Objects.toString(rs.getString("attachment_payload"),"[]"),
                 Objects.toString(rs.getString("credential_ref"),rs.getString("secret_ref")));
         return new Message(rs.getObject("id",UUID.class),rs.getObject("case_id",UUID.class),rs.getObject("author_user_id",UUID.class),rs.getString("kind"),rs.getBoolean("inbound"),
                 rs.getString("body"),MessageBodyFormat.valueOf(rs.getString("body_format")),rs.getString("delivery_status"),rs.getString("external_message_id"),rs.getLong("mutation_revision"),
                 instant(rs,"deleted_at"),instant(rs,"provider_mutated_at"),IntegrationProvider.valueOf(rs.getString("provider")),rs.getObject("integration_id",UUID.class),
-                rs.getString("external_conversation_id"),rs.getString("integration_status"),rs.getString("secret_ref"),rs.getBoolean("has_attachments"),rs.getBoolean("unsafe_attachments"),target);
+                rs.getString("external_conversation_id"),rs.getString("integration_status"),rs.getString("secret_ref"),rs.getBoolean("has_attachments"),rs.getBoolean("unsafe_attachments"),target,account);
     }
     private Operation latest(UUID id) { return jdbc.query("SELECT * FROM message_mutations WHERE message_id=? ORDER BY sequence DESC LIMIT 1",this::op,id).stream().findFirst().orElse(null); }
     private Operation active(UUID id) { return jdbc.query("SELECT * FROM message_mutations WHERE message_id=? AND state IN ('QUEUED','RUNNING','RETRY','UNCERTAIN')",this::op,id).stream().findFirst().orElse(null); }
     private Operation operation(UUID id,boolean lock) { return jdbc.query("SELECT * FROM message_mutations WHERE id=?"+(lock?" FOR UPDATE":""),this::op,id).stream().findFirst().orElse(null); }
     private Operation op(ResultSet rs,int n)throws SQLException { return new Operation(rs.getObject("id",UUID.class),rs.getObject("message_id",UUID.class),rs.getObject("actor_user_id",UUID.class),
-            rs.getString("action"),rs.getString("requested_body"),rs.getLong("expected_revision"),rs.getString("state"),rs.getInt("attempt_count"),rs.getInt("max_attempts"),
+            rs.getString("action"),rs.getString("requested_body"),rs.getString("requested_body_format")==null?null:MessageBodyFormat.valueOf(rs.getString("requested_body_format")),rs.getLong("expected_revision"),rs.getString("state"),rs.getInt("attempt_count"),rs.getInt("max_attempts"),
             instant(rs,"retry_until"),instant(rs,"next_attempt_at"),rs.getObject("lease_token",UUID.class),rs.getString("error_code"),rs.getBoolean("retryable"),rs.getString("correlation_id"),instant(rs,"dispatched_at")); }
     private void audit(Message row,UUID actor,String action,UUID operation,String kind) { audit.append(AuditActorType.USER,actor,action,"message",row.id(),row.caseId(),Map.of("operationId",operation.toString(),"mutation",kind)); }
     private void changed(Message row,String correlation) { events.publishUpdated(row.id(),row.caseId(),correlation); }
@@ -342,7 +355,7 @@ class MessageMutationService implements OutboundMutationCallbacks {
     record View(boolean isAuthor,boolean canEdit,boolean canDelete,String editUnavailable,String deleteUnavailable,long revision,
                 UUID operationId,String action,String state,String errorCode,boolean canRetry) {}
     record Message(UUID id,UUID caseId,UUID author,String kind,boolean inbound,String body,MessageBodyFormat format,String delivery,String externalRef,long revision,
-                   Instant deletedAt,Instant callbackAt,IntegrationProvider provider,UUID integration,String channel,String integrationStatus,String secretRef,boolean attachments,boolean unsafeAttachments,MutationTarget target) {}
-    record Operation(UUID id,UUID messageId,UUID actor,String action,String body,long revision,String state,int attempts,int maxAttempts,Instant retryUntil,Instant nextAttempt,UUID lease,String error,boolean retryable,String correlation,Instant dispatchedAt) {}
-    record Claim(UUID operation,Message message,UUID actor,String action,String body,long revision,UUID lease,int attempt,int maxAttempts,Instant retryUntil,String correlation) {}
+                   Instant deletedAt,Instant callbackAt,IntegrationProvider provider,UUID integration,String channel,String integrationStatus,String secretRef,boolean attachments,boolean unsafeAttachments,MutationTarget target,boolean supportAccount) {}
+    record Operation(UUID id,UUID messageId,UUID actor,String action,String body,MessageBodyFormat format,long revision,String state,int attempts,int maxAttempts,Instant retryUntil,Instant nextAttempt,UUID lease,String error,boolean retryable,String correlation,Instant dispatchedAt) {}
+    record Claim(UUID operation,Message message,UUID actor,String action,String body,MessageBodyFormat format,long revision,UUID lease,int attempt,int maxAttempts,Instant retryUntil,String correlation) {}
 }

@@ -84,6 +84,8 @@ final class TdlibPayloads {
                 .put("authorId", userId > 0 ? Long.toString(userId) : "chat:" + senderChat)
                 .put("text", text).put("occurredAt", changed)
                 .put("mutation", edit ? "EDIT" : "CREATE");
+        var entities = content.path(isText ? "text" : "caption").path("entities");
+        if (entities.isArray() && !entities.isEmpty()) TelegramText.copyTdlib(entities, payload.putArray("entities"));
         if (route.groupingStrategy() == ChannelGroupingStrategy.TELEGRAM_TOPIC) {
             int topicId = topic.path("forum_topic_id").asInt();
             if (!"messageTopicForum".equals(type(topic)) || topicId <= 0) return null;

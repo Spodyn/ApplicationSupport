@@ -15,7 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 class CustomerService implements CustomerDirectory {
 
-    private static final String ADMIN_AUTHORITY = "ROLE_ADMIN";
+    private static final String MANAGE_INTEGRATIONS = "manage_integrations";
     private final CustomerRepository customers;
     private final AuditEventStore auditEvents;
 
@@ -55,9 +55,11 @@ class CustomerService implements CustomerDirectory {
         requireAdmin(actor);
         CustomerEntity customer = required(customerId);
         try {
+            CustomerView before = view(customer);
             customer.update(name, externalRef);
             CustomerEntity updated = customers.saveAndFlush(customer);
-            appendAudit(actor, updated, "CUSTOMER_UPDATED");
+            auditEvents.appendChange(AuditActors.type(actor), AuditActors.userId(actor), "CUSTOMER_UPDATED", "CUSTOMER", customerId,
+                    before, view(updated), java.util.Map.of("name", updated.name()));
             return view(updated);
         } catch (DataIntegrityViolationException exception) {
             throw duplicate();
@@ -90,7 +92,7 @@ class CustomerService implements CustomerDirectory {
     private static void requireAdmin(Authentication actor) {
         boolean admin = actor != null
                 && actor.isAuthenticated()
-                && actor.getAuthorities().stream().anyMatch(authority -> ADMIN_AUTHORITY.equals(authority.getAuthority()));
+                && actor.getAuthorities().stream().anyMatch(authority -> MANAGE_INTEGRATIONS.equals(authority.getAuthority()));
         if (!admin) throw ApiProblemException.accessDenied();
     }
 

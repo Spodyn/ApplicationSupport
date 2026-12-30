@@ -59,7 +59,7 @@ class OperationalReminderController {
         try { id = UUID.fromString(authentication.getName()); }
         catch (IllegalArgumentException failure) { throw ApiProblemException.authenticationRequired(); }
         if (!Boolean.TRUE.equals(jdbc.queryForObject("""
-                SELECT EXISTS (SELECT 1 FROM users WHERE id = ? AND active AND role IN ('USER', 'ADMIN')
+                SELECT EXISTS (SELECT 1 FROM users WHERE id = ? AND active
                     AND (valid_from IS NULL OR valid_from <= CURRENT_TIMESTAMP)
                     AND (valid_until IS NULL OR valid_until > CURRENT_TIMESTAMP))
                 """, Boolean.class, id))) throw ApiProblemException.accessDenied();

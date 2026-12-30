@@ -160,8 +160,28 @@ class PushNotificationIntegrationTests {
         assertThat(projector.messageCreated(first)).isZero();
         assertThat(projector.messageCreated(reply)).isEqualTo(1);
         assertThat(jdbc.queryForList("SELECT kind || ':' || title FROM push_deliveries WHERE user_id = ? ORDER BY created_at", String.class, owner))
-                .containsExactly("ASSIGNED:Przypisano Ci sprawę " + reference(caseId), "CUSTOMER_REPLY:Nowa odpowiedź klienta — " + reference(caseId));
+                .containsExactly("ASSIGNED:Przypisano Ci sprawę " + reference(caseId), "CUSTOMER_REPLY:Nowa odpowiedź klienta: " + reference(caseId));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM push_deliveries WHERE user_id = ?", Integer.class, admin)).isZero();
+    }
+
+    @Test
+    void aReplyInACaseOfADeactivatedOwnerReachesEveryoneElse() throws Exception {
+        UUID owner = user("Former");
+        UUID first = user("First");
+        UUID second = user("Second");
+        subscribe(owner, "former");
+        subscribe(first, "first");
+        subscribe(second, "second");
+        UUID caseId = intake("thread-former", "Pierwsza");
+        jdbc.update("UPDATE cases SET status = 'VERIFICATION', owner_user_id = ?, claimed_at = now() WHERE id = ?", owner, caseId);
+        jdbc.update("UPDATE users SET active = FALSE WHERE id = ?", owner);
+        intake("thread-former", "Czy ktoś tam jest?");
+        UUID reply = jdbc.queryForObject("SELECT id FROM messages WHERE case_id = ? AND body = 'Czy ktoś tam jest?'", UUID.class, caseId);
+
+        assertThat(projector.messageCreated(reply)).isEqualTo(2);
+        assertThat(projector.messageCreated(reply)).isZero();
+        assertThat(jdbc.queryForList("SELECT user_id FROM push_deliveries WHERE kind = 'CUSTOMER_REPLY'", UUID.class))
+                .containsExactlyInAnyOrder(first, second);
     }
 
     @Test
@@ -183,7 +203,7 @@ class PushNotificationIntegrationTests {
         assertThat(projector.slaWarnings(Instant.now())).isEqualTo(1);
         assertThat(projector.slaWarnings(Instant.now())).isZero();
         assertThat(jdbc.queryForObject("SELECT title FROM push_deliveries WHERE kind = 'SLA_WARNING'", String.class))
-                .matches("SLA za (9|10) min — " + reference(caseId));
+                .matches("SLA za (9|10) min: " + reference(caseId));
     }
 
     @Test

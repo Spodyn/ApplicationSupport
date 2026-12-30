@@ -38,7 +38,7 @@ async function expectTheme(page: Page, look: Look, mode: Mode) {
 
 const screens = [
   { name: "02-chats", path: "/cases", ready: (page: Page) => page.getByText("Same pattern as CASE-00001982", { exact: false }) },
-  { name: "03-direct-messages", path: `/direct-messages?conversation=${selectedConversationId}`, ready: (page: Page) => page.getByRole("region", { name: "Conversation Magdalena Wiśniewska" }).getByText("Great. I’m in a call 15:00–16:00.") },
+  { name: "03-direct-messages", path: `/direct-messages?conversation=${selectedConversationId}`, ready: (page: Page) => page.getByRole("region", { name: "Conversation Magdalena Wiśniewska" }).getByText("Great. I’m in a call 15:00-16:00.") },
   { name: "04-statistics", path: "/statistics", ready: (page: Page) => page.getByRole("heading", { name: "Current work" }) },
   { name: "05-users", path: "/users", ready: (page: Page) => page.getByRole("row").filter({ hasText: "Rafał Wójcik" }) },
   { name: "06-settings-integrations", path: "/settings?tab=integrations", ready: (page: Page) => page.getByText("Integration is ready", { exact: true }) },
@@ -110,7 +110,7 @@ test("reduced motion stops the sign-in flows and hides the moving packets", asyn
 test("an account without a saved appearance starts in Violet Aura dark and saves nothing on its own", async ({ page }) => {
   const state = await prepareDesign(page)
   await page.goto("/cases")
-  await expect(page.getByRole("heading", { name: "Cases" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Cases", exact: true })).toBeVisible()
   await expectTheme(page, "violet", "dark")
   expect(state.appearanceWrites).toEqual([])
 })
@@ -176,7 +176,7 @@ test("each account sees only its own appearance in a shared browser", async ({ p
   await page.getByLabel("Email").fill(agent.email)
   await page.getByLabel("Password").fill("example-only")
   await page.getByRole("button", { name: "Sign in" }).click()
-  await expect(page.getByRole("heading", { name: "Cases" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Cases", exact: true })).toBeVisible()
   // The second account has no preference: it gets the default, not the first account's choice.
   await expectTheme(page, "violet", "dark")
   expect(store.has(agent.id)).toBe(false)
@@ -189,13 +189,39 @@ test("a standard user reaches Personalization without any administrative setting
   await page.goto("/cases")
   await page.getByRole("link", { name: "Settings", exact: true }).click()
   await expect(page.getByRole("heading", { name: "Personalization" })).toBeVisible()
-  // Every user manages personal saved replies (DEC-SAVED-REPLIES-001); still no administrative tab.
-  await expect(page.getByRole("tab")).toHaveText(["Personalization", "Inbox preferences", "Saved replies"])
+  // Every user protects their account and manages personal saved replies; still no administrative tab.
+  await expect(page.getByRole("tab")).toHaveText(["My profile", "Personalization", "Account security", "Inbox preferences", "Saved replies"])
   await page.getByRole("radio", { name: "Azure Precision" }).check()
   await expect.poll(() => store.get(agent.id)).toEqual({ look: "PRECISION", mode: "DARK" })
   await page.goto("/settings?tab=integrations")
-  await expect(page.getByRole("heading", { name: "Personalization" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "My profile" })).toBeVisible()
   expect(state.requests.filter((request) => request.includes("/admin/"))).toEqual([])
+})
+
+test("someone who may only read logs sees both logs, filters them and exports a file (DEC-LOG-VIEWS-001)", async ({ page }, testInfo) => {
+  const state = await prepareDesign(page, { session: { ...admin, effectivePermissions: ["view_audit"] } })
+  await page.goto("/settings?tab=audit-logs")
+  await expect(page.getByRole("heading", { name: "Audit Logs" })).toBeVisible()
+  await expect(page.getByRole("tab", { name: "General" })).toHaveCount(0)
+  const audit = page.getByRole("list", { name: "Audit Logs" })
+  await expect(audit).toContainText("2026-11-29 13:00:05 UTC")
+  await expect(audit).toContainText("name:TestHDInbox")
+  await expect(audit).toContainText("password:changed")
+  await page.screenshot({ path: testInfo.outputPath("audit-logs.png"), fullPage: true })
+
+  await page.getByRole("tab", { name: "App Logs" }).click()
+  const app = page.getByRole("list", { name: "App Logs" })
+  await expect(app).toContainText("Error 409")
+  await expect(app).toContainText("POST /api/v1/cases/{caseId}/claim")
+  await page.getByRole("button", { name: "Load older" }).click()
+  await expect(app.getByRole("link", { name: "CASE-00002048" })).toHaveAttribute("href", /caseId=/)
+  await page.screenshot({ path: testInfo.outputPath("app-logs.png"), fullPage: true })
+  await page.getByRole("switch", { name: "Errors only" }).click()
+  await page.getByLabel("From (UTC)").fill("2026-11-28")
+  await expect.poll(() => state.logQueries.at(-1)).toContain("from=2026-11-28T00%3A00%3A00Z&errorsOnly=true")
+  const download = page.waitForEvent("download")
+  await page.getByRole("button", { name: "Download CSV" }).click()
+  expect((await download).suggestedFilename()).toMatch(/^hdinbox-app-logs-.*\.csv$/)
 })
 
 test("a failed save keeps the preview, explains it and retries", async ({ page }) => {
@@ -272,6 +298,35 @@ test("the N shortcut opens notifications and typing keeps the letter", async ({ 
   await page.getByRole("heading", { name: "Cases", exact: true }).click()
   await page.keyboard.press("n")
   await expect(page.getByText("Support response is overdue")).toBeVisible()
+})
+
+test("my profile changes the name and picture, and only a square of the photo is sent", async ({ page }, testInfo) => {
+  await prepareDesign(page)
+  await page.route("**/e2e-picture.svg", (route) => route.fulfill({ contentType: "image/svg+xml", body: "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'><rect width='9' height='9' fill='teal'/></svg>" }))
+  await page.goto("/settings?tab=profile")
+  await expect(page.getByRole("heading", { name: "My profile" })).toBeVisible()
+  await expect(page.getByLabel("E-mail")).toBeDisabled()
+  await page.getByLabel("First name").fill("Test Maria")
+  await page.getByLabel("Job title").fill("Technical support")
+  await page.getByRole("button", { name: "Save changes" }).click()
+  await expect(page.getByText("Profile saved")).toBeVisible()
+  await expect(page.getByLabel("First name")).toHaveValue("Test Maria")
+
+  const upload = page.waitForRequest((request) => request.url().endsWith("/users/me/profile/picture") && request.method() === "PUT")
+  const photo = await page.evaluate(() => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 900, height: 300 })
+    canvas.getContext("2d")!.fillRect(0, 0, 900, 300)
+    return canvas.toDataURL("image/png").split(",")[1]
+  })
+  await page.getByLabel("Profile picture").setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: Buffer.from(photo, "base64") })
+  expect((await upload).headers()["content-type"]).toContain("multipart/form-data")
+  await expect(page.getByRole("button", { name: "Change picture" })).toBeVisible()
+  await expect(page.locator("main img[src='/e2e-picture.svg']")).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath("profile.png"), animations: "disabled" })
+  await page.getByLabel("Profile picture").setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("x") })
+  await expect(page.getByText("This file cannot be read")).toBeVisible()
+  await page.getByRole("button", { name: "Remove picture" }).click()
+  await expect(page.getByRole("button", { name: "Add picture" })).toBeVisible()
 })
 
 for (const width of [1920, 1280, 1024, 768, 390, 320]) {

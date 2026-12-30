@@ -176,6 +176,24 @@ public class OutboxEventStore {
         return Objects.requireNonNull(updated, "transaction returned no update count") == 1;
     }
 
+    /** Removes delivered events only, in short transactions so that writers are never held up. */
+    public int deletePublishedBefore(Duration retention, int batchSize) {
+        Objects.requireNonNull(retention, "retention");
+        int deleted = 0;
+        int batch;
+        do {
+            batch = Objects.requireNonNull(transactionTemplate.execute(status -> jdbcTemplate.update("""
+                    DELETE FROM outbox_events WHERE id IN (
+                        SELECT id FROM outbox_events
+                        WHERE status = 'PUBLISHED'
+                          AND published_at < CURRENT_TIMESTAMP - (? * INTERVAL '1 millisecond')
+                        ORDER BY published_at LIMIT ? FOR UPDATE SKIP LOCKED)
+                    """, retention.toMillis(), batchSize)));
+            deleted += batch;
+        } while (batch == batchSize);
+        return deleted;
+    }
+
     @Transactional(readOnly = true)
     public Optional<OutboxEvent> findById(UUID id) {
         Objects.requireNonNull(id, "id");

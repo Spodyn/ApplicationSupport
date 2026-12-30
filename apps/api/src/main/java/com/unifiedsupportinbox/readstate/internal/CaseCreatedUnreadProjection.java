@@ -46,7 +46,6 @@ class CaseCreatedUnreadProjection {
                 JOIN users u
                   ON u.created_at <= c.created_at
                  AND u.active = TRUE
-                 AND u.role IN ('USER', 'ADMIN')
                  AND (u.valid_from IS NULL OR u.valid_from <= c.created_at)
                  AND (u.valid_until IS NULL OR u.valid_until > c.created_at)
                 WHERE c.id = ?

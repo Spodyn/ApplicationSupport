@@ -12,16 +12,17 @@
 
 | E-mail | Trigger | Recipient | Contains |
 |---|---|---|---|
-| Password reset | `POST /api/v1/auth/password-reset/request`, or an administrator issues a reset | Account owner | One-time link, valid 30 minutes |
+| Password reset | `POST /api/v1/auth/password-reset/request`, or an administrator issues a reset | Account owner | One-time link, valid 5 minutes |
 | Invitation | Administrator issues an invitation | Invited account | One-time link, valid 24 hours |
 | SLA and operational alert | A notification intent (`sla_breached`, `sla_warning`, `unclaimed_too_long`, `in_progress_too_long`, `integration_disconnected`) matches an enabled e-mail rule | Case owner, all active administrators and/or fixed addresses | Event, Case reference, customer name, severity and a deep link |
+| Company deletion code | A superadmin deletes a removed company before 30 days have passed | The fixed address `usi.platform.deletion-email`, never shown | Six digits, valid 5 minutes |
 | Test | Administrator clicks *Send test* | The administrator, or an address they enter | Fixed confirmation text |
 
 Notification e-mail follows contract section 14 and carries metadata only. It never includes a customer message body or an attachment.
 
 ## Configuration (Settings → Connections → E-mail)
 
-ADMIN role only. Both `/api/v1/admin/mail/**` and the service layer reject every other role. No granular permission grants access, because the settings hold an SMTP credential.
+ADMIN and SUPERADMIN only. Both `/api/v1/admin/mail/**` and the service layer reject every other role. No granular permission grants access, because the settings hold an SMTP credential.
 
 - **Presets** fill in the host, port and security for Gmail/Google Workspace, Microsoft 365 and Amazon SES. *Other SMTP server* accepts any server.
 - **Security:**
@@ -35,6 +36,15 @@ ADMIN role only. Both `/api/v1/admin/mail/**` and the service layer reject every
 - **Concurrency:** every save carries the settings `version`. A stale version returns `409`.
 - **Audit:** every save is recorded as `MAIL_SETTINGS_UPDATED` with the host, port, security, enabled flag and whether the password changed. Rule changes are recorded as `MAIL_NOTIFICATION_RULES_UPDATED`. Secret values are never written to the audit log.
 - **Disabled mail** sends nothing. Self-service reset then creates no token, and the response stays neutral.
+
+## Mail of the owner's console
+
+DEC-PLATFORM-MAIL-001. *Settings → Superadmin → Superadmin mail* holds a second set of the same settings (`mail_settings` row 2,
+`/api/v1/platform/mail/**`). It sends only messages about managing companies, today the company deletion code.
+
+- It needs the `SUPERADMIN` role with two-factor sign-in, and saving needs a fresh code in `X-Two-Factor-Code`.
+- Its deliveries have the category `PLATFORM`. They never leave through the company's server, and company mail never leaves through this one.
+- Company administrators see neither its settings nor its deliveries. Changes are audited as `PLATFORM_MAIL_SETTINGS_UPDATED`.
 
 ## Delivery
 

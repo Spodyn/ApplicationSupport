@@ -17,6 +17,7 @@ final class MailTemplates {
 
     static final String ACCOUNT_RESET = "PASSWORD_RESET";
     static final String INVITATION = "INVITATION";
+    static final String COMPANY_DELETION = "COMPANY_DELETION";
     static final String NOTIFICATION = "NOTIFICATION";
     static final String TEST = "TEST";
     static final String WEEKLY_REPORT = "WEEKLY_REPORT";
@@ -37,13 +38,13 @@ final class MailTemplates {
 
     static OutgoingMail passwordReset(String recipient, MailLocale locale, String organization, String name, String link, Instant expiresAt) {
         boolean pl = locale == MailLocale.PL;
-        String subject = pl ? "Reset hasła — " + organization : "Password reset — " + organization;
+        String subject = pl ? "Reset hasła: " + organization : "Password reset: " + organization;
         String intro = pl
                 ? "Otrzymaliśmy prośbę o zresetowanie hasła do Twojego konta. Link jest jednorazowy i ważny do " + TIME.format(expiresAt) + "."
                 : "We received a request to reset the password for your account. The link can be used once and is valid until " + TIME.format(expiresAt) + ".";
         String ignore = pl
-                ? "Jeśli to nie Ty, zignoruj tę wiadomość — Twoje hasło pozostanie bez zmian."
-                : "If this was not you, ignore this message — your password stays unchanged.";
+                ? "Jeśli to nie Ty, zignoruj tę wiadomość, Twoje hasło pozostanie bez zmian."
+                : "If this was not you, ignore this message, your password stays unchanged.";
         return build(recipient, subject, organization, greeting(pl, name), intro, pl ? "Ustaw nowe hasło" : "Set a new password", link, ignore);
     }
 
@@ -51,12 +52,26 @@ final class MailTemplates {
         boolean pl = locale == MailLocale.PL;
         String subject = pl ? "Zaproszenie do " + organization : "Invitation to " + organization;
         String intro = pl
-                ? "Masz konto w Unified Support Inbox. Ustaw hasło, aby się zalogować. Link jest jednorazowy i ważny do " + TIME.format(expiresAt) + "."
-                : "An account was created for you in Unified Support Inbox. Set a password to sign in. The link can be used once and is valid until " + TIME.format(expiresAt) + ".";
+                ? "Masz konto w HDInbox. Ustaw hasło, aby się zalogować. Link jest jednorazowy i ważny do " + TIME.format(expiresAt) + "."
+                : "An account was created for you in HDInbox. Set a password to sign in. The link can be used once and is valid until " + TIME.format(expiresAt) + ".";
         String ignore = pl
                 ? "Jeśli nie spodziewasz się tego zaproszenia, zignoruj tę wiadomość."
                 : "If you did not expect this invitation, ignore this message.";
         return build(recipient, subject, organization, greeting(pl, name), intro, pl ? "Ustaw hasło" : "Set password", link, ignore);
+    }
+
+    static OutgoingMail companyDeletion(String recipient, MailLocale locale, String organization, String company, String code, Instant expiresAt) {
+        boolean pl = locale == MailLocale.PL;
+        String subject = pl ? "Kod usunięcia firmy w HDInbox" : "Company deletion code for HDInbox";
+        String intro = pl
+                ? "Ktoś chce od razu i na stałe usunąć dane firmy " + company + ". Tej operacji nie można cofnąć.\n\nKod: " + code
+                        + "\n\nKod działa 5 minut, do " + TIME.format(expiresAt) + "."
+                : "Someone wants to permanently delete the data of " + company + " now. This cannot be undone.\n\nCode: " + code
+                        + "\n\nThe code works for 5 minutes, until " + TIME.format(expiresAt) + ".";
+        String ignore = pl
+                ? "Jeśli to nie Ty, nie podawaj nikomu kodu i zmień hasło superadmina."
+                : "If this was not you, do not share the code and change the superadmin password.";
+        return build(recipient, subject, organization, pl ? "Usunięcie firmy " + company : "Deleting " + company, intro, null, null, ignore);
     }
 
     static OutgoingMail notification(String recipient, MailLocale locale, String organization, String eventType,
@@ -68,7 +83,7 @@ final class MailTemplates {
         if (reference != null) details.append(pl ? "Sprawa: " : "Case: ").append(reference).append('\n');
         if (customer != null) details.append(pl ? "Klient: " : "Customer: ").append(customer).append('\n');
         if (severity != null) details.append(pl ? "Priorytet: " : "Severity: ").append(severity).append('\n');
-        String subject = "[" + organization + "] " + event + (reference == null ? "" : " — " + reference);
+        String subject = "[" + organization + "] " + event + (reference == null ? "" : ": " + reference);
         String footer = pl
                 ? "Powiadomienie wysłane automatycznie. Treść rozmowy z klientem jest dostępna tylko w aplikacji."
                 : "Automatic notification. The customer conversation is available only in the application.";
@@ -81,34 +96,34 @@ final class MailTemplates {
         boolean pl = locale == MailLocale.PL;
         String week = text(report, "week");
         StringBuilder body = new StringBuilder();
-        body.append(pl ? "Okres: " : "Period: ").append(text(report, "from")).append(" – ").append(text(report, "to"))
+        body.append(pl ? "Okres: " : "Period: ").append(text(report, "from")).append(" - ").append(text(report, "to"))
                 .append(" (").append(text(report, "timezone")).append(")\n\n");
         body.append(pl ? "Nowe sprawy: " : "New cases: ").append(number(report, "created")).append('\n');
         body.append(pl ? "Rozwiązane: " : "Resolved: ").append(number(report, "resolved")).append('\n');
         body.append(pl ? "Otwarte teraz: " : "Open now: ").append(number(report, "open")).append('\n');
         JsonNode median = report.get("medianFirstResponseSeconds");
         body.append(pl ? "Mediana pierwszej odpowiedzi: " : "Median first response: ")
-                .append(median == null || median.isNull() ? "—" : duration(median.asLong(), pl)).append('\n');
+                .append(median == null || median.isNull() ? "-" : duration(median.asLong(), pl)).append('\n');
         long due = number(report, "slaDue");
         body.append(pl ? "SLA pierwszej odpowiedzi dotrzymane: " : "First-response SLA met: ")
-                .append(due == 0 ? "—" : Math.round(100.0 * number(report, "slaMet") / due) + "% (" + number(report, "slaMet") + "/" + due + ")")
+                .append(due == 0 ? "-" : Math.round(100.0 * number(report, "slaMet") / due) + "% (" + number(report, "slaMet") + "/" + due + ")")
                 .append('\n');
         JsonNode channels = report.get("channels");
         if (channels != null && !channels.isEmpty()) {
-            body.append('\n').append(pl ? "Najwięcej spraw — kanały:" : "Busiest channels:").append('\n');
+            body.append('\n').append(pl ? "Najwięcej spraw, kanały:" : "Busiest channels:").append('\n');
             channels.forEach(item -> body.append("• ").append(text(item, "channel")).append(" (").append(provider(text(item, "provider")))
                     .append("): ").append(number(item, "count")).append('\n'));
         }
         JsonNode oldest = report.get("oldestOpen");
         if (oldest != null && !oldest.isEmpty()) {
             body.append('\n').append(pl ? "Najstarsze otwarte sprawy:" : "Oldest open cases:").append('\n');
-            oldest.forEach(item -> body.append("• ").append(text(item, "reference")).append(" — ").append(text(item, "customer"))
+            oldest.forEach(item -> body.append("• ").append(text(item, "reference")).append(", ").append(text(item, "customer"))
                     .append(", ").append(number(item, "ageDays")).append(pl ? " dni" : " days").append('\n'));
         }
         String subject = "[" + organization + "] " + (pl ? "Raport tygodniowy " : "Weekly report ") + week;
         String footer = pl
-                ? "Raport wysyłany w każdy poniedziałek. Zawiera tylko liczby i numery spraw — bez treści rozmów."
-                : "Sent every Monday. It contains only figures and case numbers — never conversation text.";
+                ? "Raport wysyłany w każdy poniedziałek. Zawiera tylko liczby i numery spraw, bez treści rozmów."
+                : "Sent every Monday. It contains only figures and case numbers, never conversation text.";
         return build(recipient, subject, organization, (pl ? "Raport tygodniowy " : "Weekly report ") + week, body.toString().strip(),
                 pl ? "Otwórz statystyki" : "Open statistics", baseUrl + "/statistics", footer);
     }
@@ -137,6 +152,7 @@ final class MailTemplates {
             case "TELEGRAM" -> "Telegram";
             case "EMAIL" -> "E-mail";
             case "WHATSAPP" -> "WhatsApp";
+            case "TEAMS_PERSONAL" -> "Teams Free";
             case "DISCORD" -> "Discord";
             default -> code;
         };
@@ -144,10 +160,10 @@ final class MailTemplates {
 
     static OutgoingMail test(String recipient, MailLocale locale, String organization) {
         boolean pl = locale == MailLocale.PL;
-        return build(recipient, pl ? "Test poczty — " + organization : "Mail test — " + organization, organization,
+        return build(recipient, pl ? "Test poczty: " + organization : "Mail test: " + organization, organization,
                 pl ? "Konfiguracja poczty działa" : "Mail configuration works",
-                pl ? "Ta wiadomość potwierdza, że Unified Support Inbox może wysyłać e-maile przez skonfigurowany serwer SMTP."
-                        : "This message confirms that Unified Support Inbox can send e-mail through the configured SMTP server.",
+                pl ? "Ta wiadomość potwierdza, że HDInbox może wysyłać e-maile przez skonfigurowany serwer SMTP."
+                        : "This message confirms that HDInbox can send e-mail through the configured SMTP server.",
                 null, null, pl ? "Wiadomość testowa wysłana przez administratora." : "Test message sent by an administrator.");
     }
 

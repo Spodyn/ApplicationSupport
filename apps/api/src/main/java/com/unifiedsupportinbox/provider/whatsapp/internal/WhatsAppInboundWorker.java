@@ -38,10 +38,12 @@ class WhatsAppInboundWorker {
     private final ObjectProvider<InboundMessageCommandHandler> handlers;
     private final ObjectMapper json;
     private final TransactionTemplate tx;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     WhatsAppInboundWorker(InboundEventStore events, InboundEventProcessor processor, InboundEventOutcomeStore outcomes,
             ChannelIngestionPolicy channels, ObjectProvider<InboundMessageCommandHandler> handlers, ObjectMapper json,
-            PlatformTransactionManager transactions) {
+            PlatformTransactionManager transactions, org.springframework.jdbc.core.JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
         this.events = events;
         this.processor = processor;
         this.outcomes = outcomes;
@@ -94,11 +96,26 @@ class WhatsAppInboundWorker {
             }
             InboundMessageCommandHandler handler = handlers.getIfUnique();
             if (handler == null) throw new IllegalStateException("Inbound message handler is unavailable.");
+            var body = body(inbound, message);
             handler.handle(new InboundMessageCommandHandler.Command(inbound.id(), inbound.integrationId(),
                     channel.channelId(), IntegrationProvider.WHATSAPP, inbound.externalEventId(), message.from(),
-                    inbound.externalEventId(), null, message.from(), message.text(), Mutation.CREATE, message.sentAt(),
-                    inbound.correlationId(), message.profileName() == null ? "+" + message.from() : message.profileName()));
+                    inbound.externalEventId(), null, message.from(), body.text(), Mutation.CREATE, message.sentAt(),
+                    inbound.correlationId(), message.profileName() == null ? "+" + message.from() : message.profileName(), body.format()));
         });
+    }
+
+    /** The answered message is known to USI only when it belongs to the same conversation. */
+    private com.unifiedsupportinbox.messaging.RichText.Body body(InboundEvent inbound, Message message) {
+        var text = WhatsAppText.read(message.text());
+        if (message.context() == null) return text.body();
+        return jdbc.query("""
+                SELECT COALESCE(m.author_name, u.display_name) AS author, m.body, m.body_format
+                FROM messages m JOIN cases c ON c.id = m.case_id LEFT JOIN users u ON u.id = m.author_user_id
+                WHERE c.integration_id = ? AND c.external_conversation_id = ? AND m.external_message_id = ?
+                  AND m.deleted_at IS NULL LIMIT 1
+                """, (row, index) -> text.quoting(row.getString("author"), com.unifiedsupportinbox.messaging.RichText.words(
+                        row.getString("body"), com.unifiedsupportinbox.messaging.MessageBodyFormat.valueOf(row.getString("body_format")))),
+                inbound.integrationId(), message.from(), message.context()).stream().findFirst().orElse(text).body();
     }
 
     private Message decode(InboundEvent inbound) {
@@ -108,11 +125,12 @@ class WhatsAppInboundWorker {
             String from = root.path("from").asText(null);
             String text = root.path("text").asText(null);
             if (from == null || !from.matches("[0-9]{5,20}") || text == null || text.isBlank()) return null;
-            return new Message(from, root.path("profileName").asText(null), text, Instant.parse(root.path("sentAt").asText()));
+            return new Message(from, root.path("profileName").asText(null), text, Instant.parse(root.path("sentAt").asText()),
+                    root.path("context").asText(null));
         } catch (RuntimeException malformed) {
             return null;
         }
     }
 
-    private record Message(String from, String profileName, String text, Instant sentAt) {}
+    private record Message(String from, String profileName, String text, Instant sentAt, String context) {}
 }

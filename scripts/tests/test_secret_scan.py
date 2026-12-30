@@ -136,6 +136,13 @@ class SecretScanTest(unittest.TestCase):
 
         self.assertEqual([], scan_text("safe-example", text))
 
+    def test_interface_text_is_not_a_secret_but_a_quoted_value_still_is(self) -> None:
+        shown = '"Skopiuj token": "Copy the token",\nPASSWORD_INCORRECT: "To hasło jest złe.",'
+        self.assertEqual([], scan_text("texts", shown))
+        for name, value in (('"api_token"', "correct horse battery"), ('"my token"', "qX7-kfw93.zmQ0a"), ("password", "qX7 kfw93 zmQ0a.")):
+            with self.subTest(name):
+                self.assertEqual(1, len(scan_text("values", f'{name}: "{value}"')))
+
     def test_current_worktree_contains_no_secret_finding(self) -> None:
         self.assertEqual(
             [],

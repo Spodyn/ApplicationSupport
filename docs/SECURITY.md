@@ -27,7 +27,7 @@ and ticket ownership for each control.
 - State-changing authenticated browser commands are CSRF-protected.
 - Same-origin architecture is preferred; CORS deny/off by default, never wildcard for convenience.
 
-Production security headers include restrictive CSP, `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, strict referrer policy and HSTS for one year. `preload`/`includeSubDomains` are not enabled automatically.
+Production security headers include restrictive CSP, `frame-ancestors 'none'` (the only exception is an authorized CLEAN PDF attachment, which this application's own viewer may frame with `frame-ancestors 'self'`), `X-Content-Type-Options: nosniff`, strict referrer policy and HSTS for one year. `preload`/`includeSubDomains` are not enabled automatically.
 
 ## 3. Password and account security
 
@@ -38,17 +38,19 @@ Production security headers include restrictive CSP, `frame-ancestors 'none'`, `
 - Login abuse baseline: 10 attempts/account/15m + 50/IP/15m, progressive backoff, no permanent account lockout.
 - Password-reset abuse: max 5 requests/e-mail/hour + 20/IP/hour, neutral external response.
 
-Invitation/reset tokens use at least 256-bit CSPRNG entropy, store only a hash, are one-time-use, and expire after 24h/30m respectively.
+Invitation/reset tokens use at least 256-bit CSPRNG entropy, store only a hash, are one-time-use, and expire after 24h/5m respectively. An account with two-factor sign-in also needs a current authenticator code to complete a reset (DEC-PASSWORD-RESET-001).
 
 ## 4. Authorization
 
-Roles are exactly `USER` and `ADMIN`. Permissions are exactly:
+Roles are exactly `USER`, `CUSTOM`, `ADMIN` and `SUPERADMIN` (DEC-ROLES-001). Where this document says that a route requires `ADMIN` plus a granular permission, a `CUSTOM` account with that permission also passes. Permissions are exactly:
 
 `manage_users`, `manage_integrations`, `manage_sla`, `manage_schedule`, `manage_notifications`, `view_global_statistics`, `reassign_cases`, `force_resolve`, `view_audit`.
 
 - UI visibility never substitutes backend authorization.
-- `USER + permission` does not grant an ADMIN operation.
-- The last active `ADMIN + manage_users` cannot be disabled, deleted, demoted or stripped of that permission.
+- A permission stored for a `USER`, or `manage_users` stored for a `CUSTOM` account, grants nothing.
+- `ADMIN` and `SUPERADMIN` must use two-factor sign-in. Only `usi.security.administrator-two-factor=false`, meant for local development, lifts this for `ADMIN`.
+- Only a superadmin with a fresh code gives or takes away `SUPERADMIN`; administrators cannot edit, reset or remove such an account. Removing someone's second step also needs the administrator's own fresh code. A role change ends the person's sessions.
+- The last active administrator and the last active superadmin cannot be disabled, deleted or demoted.
 - Self-promotion/self-grant is blocked.
 - Case read visibility is deployment-wide for active users, while workflow actions enforce ownership/permission rules.
 
@@ -170,9 +172,9 @@ The trusted-main workflow only qualifies (read-only token). Complete protected m
 ## AI assistance and translation (DEC-AI-GEMINI-001, DEC-TRANSLATION-001)
 
 - Provider keys are server secrets: the files `usi.ai.gemini-api-key` and `usi.ai.google-translate-api-key` in the core secrets directory in staging and production (`USI_GEMINI_API_KEY` / `USI_GOOGLE_TRANSLATE_API_KEY` only in the local profile). They are sent only in the `x-goog-api-key` header, never in URLs, logs, audit records or the browser.
-- Provider calls run on the server, outside database transactions, with timeouts and no redirects, to the fixed Google endpoints. Provider errors are reduced to stable codes; response text from the provider is never shown as an error.
+- Provider calls run on the server, outside database transactions, with timeouts and no redirects, to the fixed Google endpoints. The optional `gemini-relay` container forwards the encrypted connection only: it holds no key, cannot read the traffic and leads to one address. Provider errors are reduced to stable codes; response text from the provider is never shown as an error.
 - Data minimisation: the AI prompt contains conversation text labelled Customer/Team only — no person names, e-mail addresses from metadata, internal notes or attachments — bounded to 60 messages, 2,000 characters per message and 15,000 in total. Translation sends only the one message or draft being translated (at most 5,000 characters). Customer text is wrapped as data and the instructions tell the model to ignore instructions inside it; output is plain text that a person reviews, and AI never sends messages or changes Cases.
-- Endpoints require an authenticated session, like the conversation endpoints they assist (every signed-in team member can open every Case); recording the original of a translated reply is limited to its author within 15 minutes. The settings endpoint is ADMIN-only and audited (`AI_SETTINGS_UPDATED`). The monthly translation limit is enforced atomically before each provider call.
+- Endpoints require an authenticated session, like the conversation endpoints they assist (every signed-in team member can open every Case); recording the original of a translated reply is limited to its author within 15 minutes. The settings endpoint is ADMIN-only and audited (`AI_SETTINGS_UPDATED`). The monthly translation limit is enforced atomically before each provider call. The monthly AI limit (DEC-AI-LIMIT-001) is changed only by a superadmin or, in a company's environment, by the server agent with the provisioning token, and every change is audited (`AI_LIMIT_UPDATED`).
 - Before turning AI on in production, the operator confirms the provider's terms for the deployment region (the free Gemini tier may use submitted content to improve Google products and has regional restrictions for EEA/UK users) and mentions the processing in the customer-facing privacy notice.
 
 ## E-mail support channel (DEC-EMAIL-CHANNEL-001)
@@ -185,7 +187,33 @@ The trusted-main workflow only qualifies (read-only token). Complete protected m
 - HTML mail is reduced to plain text (scripts, styles and markup removed) before it is stored or shown. Bodies are bounded to 20,000 characters.
 - Attachments: at most 20 per message, 25 MiB each. They are streamed through a bounded temporary file into quarantined object storage with SHA-256, then pass the common malware/file-type scan. They are downloadable or forwarded only when `CLEAN`; outgoing replies refuse any non-`CLEAN` attachment.
 - Outgoing `Message-ID` values are derived from the delivery idempotency key, so retries cannot send a second distinct message. The recipient is always the conversation's sender, never an address taken from message content.
-- An administrator can point IMAP/SMTP at any reachable host (same accepted SSRF boundary as system mail).
+- IMAP, SMTP and system mail servers must have a public address: a name that points to a private, loopback or otherwise special address is refused like an unknown host, because on a shared server that network holds databases and other companies' environments. A single-company installation with a mail relay in its own network sets `usi.outbound.allow-private-addresses=true` (`USI_OUTBOUND_ALLOW_PRIVATE_ADDRESSES`).
+
+## Customer environments and two-factor sign-in (DEC-PLATFORM-001)
+
+- `/api/v1/platform/**` needs the `SUPERADMIN` role plus two-factor sign-in; an administrator gets 403. The first superadmin comes only from server configuration. `/api/v1/platform-agent/**` and `/api/v1/provisioning/**` accept only their own bearer token, compared in constant time, and the environment entrance answers 404 for them.
+- The TOTP secret is stored encrypted, each code works once, and attempts are limited durably (10 per 15 minutes per account). There are no recovery codes: an administrator resets a lost phone, and the last administrator uses the server command in [OPERATIONS.md](OPERATIONS.md#lost-phone-of-the-last-administrator).
+- An administrator with `manage_users` may require two-factor sign-in for administrators or for everyone (DEC-MANDATORY-TWO-FACTOR-001). A session that signs in without it is locked on the server: every address except its own session, sign-out and the setup answers 403 `TWO_FACTOR_SETUP_REQUIRED`, including `/ws`, and it carries no permissions. Finishing the setup needs the password and a code. While it is required, nobody can switch it off for themselves.
+- An administrator's activation link is shown to the owner once and is then removed from the server.
+- Removing a company (DEC-COMPANY-DELETION-001) needs its typed name and a fresh two-factor code; access ends at once and the data is deleted after 30 days. Deleting earlier needs a random six-digit code e-mailed to `usi.platform.deletion-email`: valid for 5 minutes, 5 attempts, one e-mail a minute, stored encrypted. The API and the list of sent mail never show that address. After the first 30 days a fresh two-factor code is enough. Every step is audited.
+- The mail server of the owner's console (DEC-PLATFORM-MAIL-001) can be changed only by a superadmin with a fresh code: whoever controls it could read deletion codes.
+- Audit Logs and App Logs (`GET /api/v1/admin/logs`, `/options`, DEC-LOG-VIEWS-001) require `view_audit`; there is no route that changes or deletes an entry. A change keeps the values before and after, while fields that hold a password, token, key or secret are only named. A failed sign-in is kept for an existing account; an unknown address is not, because people type passwords there. Refused and failed requests keep the route pattern, never the address with its values or any content, at most 30 per person and minute. Entries of the owner's console are visible only to a superadmin. `app_log_events` is deleted after 100 days.
+- Every change, failure and slow request is one server log line with the person's e-mail. These lines stay up to 100 days, also after a company is deleted, so the privacy policy must say so.
+- Daily log files on the server are readable only by root (DEC-DAILY-LOGS-001). The rule that secrets are never logged applies to them.
+- On a server a company's address is served by the main entrance over HTTPS. Only entrances share a network between companies; databases, queues, files and applications never do. A certificate is requested only for a company that answers on the server, so invented names cannot use up the certificate limit. The company's entrance believes `X-Forwarded-*` only there, after the main entrance replaced what the visitor sent.
+- The agent runs as a systemd service with a read-only system, one writable folder and its token read from a file, never from an argument. Access to Docker still equals root on the server.
+- Environment backups are encrypted and authenticated; a changed file is refused before anything is restored.
+
+## Request limits
+
+- One signed-in person, or one address without a session, may make `usi.api.requests-per-minute` API requests (default 1800, evenly refilled, per application instance); above that the answer is 429 with `Retry-After`. Sign-in, password and code attempts keep their own stricter limits in the database.
+
+## Personal Teams accounts (DEC-TEAMS-PERSONAL-001)
+
+- Administration routes (`/api/v1/admin/integrations/teams-personal`, `/{id}/teams-personal-account/**`) require ROLE_ADMIN plus `manage_integrations`; adding, signing in and signing out are audited without codes or tokens. The sign-in code is returned only to an administrator with `no-store`, and the browser links only to Microsoft hosts.
+- The session gives full access to the account's chats. It is AES-GCM encrypted in `provider_installed_secrets`, never in a process argument, environment variable, log or API answer. Signing out deletes it here; Microsoft offers no revocation for this sign-in, so the account owner can also end sessions in the Microsoft account.
+- Content of chats that are not turned on reaches the bridge's memory but is neither passed on nor stored.
+- Image addresses in messages are controlled by the sender. The bridge requests only `https` image objects on Teams' media hosts, and the session token is sent to no other host. Images pass the same type, size and malware checks as other attachments.
 
 ## WhatsApp and Discord channels (DEC-WHATSAPP-CHANNEL-001, DEC-DISCORD-CHANNEL-001)
 
@@ -195,9 +223,17 @@ The trusted-main workflow only qualifies (read-only token). Complete protected m
 - Discord replies disable all mentions (`allowed_mentions.parse=[]`), so a reply can never ping `@everyone`, roles or users. New Discord channels are ignored until an administrator turns them on.
 - Customer text from both providers is stored and shown as untrusted text, like every other provider.
 
+- Sender mode read (`GET /api/v1/admin/integrations/sender-mode/{provider}`, DEC-SENDER-MODE-001) requires ROLE_ADMIN plus `manage_integrations`; it is available only for SLACK and TEAMS and returns no secret, channel or customer data. The per-reply sender snapshot and its `CASE_REPLY_SENDER` audit hold only mode, version and an opaque identity reference, never tokens; delivery fails closed (no bot fallback) on a version change or a missing support-account connection. The Teams support-account token is sent only to the configured Graph base URL (official v1.0 by default, override for tests only), without redirects or logging, and only for the configured tenant. `ChannelMessage.ReadWrite` is broader than its use: USI calls only `softDelete`, and only for a reply it sent, on request of its author. The Slack support-account user token is used only for `chat.postMessage`, `chat.update`, `chat.delete` and the file upload of USI's own replies to the configured Slack Web API, only for the Integration's workspace, and its buffer is cleared after the call.
+- Sender mode change (`PUT` on the same path) requires the same role and permission plus CSRF protection, uses a version compare-and-swap (409) and audits the initiator (`SENDER_MODE_CHANGED`: provider, previous and new mode, version). `SUPPORT_ACCOUNT` fails closed without a matching connected account and full implementation readiness; no provider HTTP is performed.
+- Support-account OAuth (DEC-SENDER-MODE-001, N03) uses `.../sender-mode/{provider}/support-account/oauth/{start,callback}` and `DELETE .../support-account`, all ADMIN + `manage_integrations`. The `state` is 256-bit, single-use, session- and platform-bound with a 10-minute lifetime; Teams adds PKCE S256. Workspace/tenant and user identity are validated before anything is stored. Tokens are stored only encrypted (`provider_installed_secrets`, purpose-bound) and never appear in API responses, redirects, audit metadata or logs. Connect and disconnect are audited (`SUPPORT_ACCOUNT_CONNECTED`/`SUPPORT_ACCOUNT_DISCONNECTED`, provider only). The Teams id_token is trusted only after Spring Security OAuth2 JOSE verifies its RS256 signature (other algorithms, including `none`, are refused) against the Microsoft JWKS of the installed tenant (trusted configuration; no key URL is ever taken from the token), plus issuer `https://login.microsoftonline.com/{tid}/v2.0`, audience equal to the Teams client id, `exp`/`nbf`, and non-empty `tid` and `oid`; `tid` must then equal the installed tenant. Any failure ends in `EXCHANGE_FAILED` before anything is stored, without logging the token or claims. Tests use an in-memory key and a local JWKS, never Microsoft.
+
 - Slack OAuth state is 32 random bytes, bound to the administrator's session, single-use and valid for 10 minutes; a missing, foreign, expired or replayed state installs nothing.
 - The callback is an ADMIN + `manage_integrations` route like every other integration administration route; the token exchange uses HTTP Basic client authentication and runs outside a database transaction.
 - Only a `bot` token starting with `xoxb-` for a valid team ID is accepted. It is stored AES-GCM encrypted (`provider_installed_secrets`, purpose-bound associated data, key derived from the server instance key) under `installed/slack/<team_id>`; the plaintext is wiped after use and never returned to the browser or logged.
 - App-level values (client secret, signing secret) stay in the server secret directory under the provider's default reference; an `installed/` reference falls back to that reference only for keys the install flow did not issue.
 - A rotated instance key makes stored install tokens unreadable; the integration then reports `Wymaga uwagi` and the administrator repeats "Add to Slack".
 - E-mail provider detection looks up only the public MX records of a syntactically valid domain, stores nothing and never contacts the mailbox.
+
+## Profile pictures
+
+Uploads are PNG or JPEG up to 2 MB and 4096 pixels a side. The dimensions are checked in the header before decoding, and the server stores only its own 256 x 256 JPEG, so metadata and foreign bytes are dropped. Pictures need a session (`GET /api/v1/users/{userId}/picture`) and are cached privately (DEC-USER-PROFILE-001).

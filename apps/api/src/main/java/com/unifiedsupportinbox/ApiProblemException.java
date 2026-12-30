@@ -61,6 +61,25 @@ public final class ApiProblemException extends RuntimeException {
                 null);
     }
 
+    public static ApiProblemException twoFactorRequired() {
+        return new ApiProblemException(
+                ApiProblemCode.TWO_FACTOR_REQUIRED,
+                HttpStatus.UNAUTHORIZED,
+                "Two-factor code required",
+                "Enter the current code from your authenticator app.",
+                null);
+    }
+
+    public static ApiProblemException twoFactorCodeInvalid() {
+        return new ApiProblemException(ApiProblemCode.TWO_FACTOR_CODE_INVALID, HttpStatus.BAD_REQUEST,
+                "Incorrect code", "The code is incorrect or was already used.", null);
+    }
+
+    public static ApiProblemException passwordIncorrect() {
+        return new ApiProblemException(ApiProblemCode.PASSWORD_INCORRECT, HttpStatus.BAD_REQUEST,
+                "Incorrect password", "The password is incorrect.", null);
+    }
+
     public static ApiProblemException accessDenied() {
         return new ApiProblemException(
                 ApiProblemCode.ACCESS_DENIED,

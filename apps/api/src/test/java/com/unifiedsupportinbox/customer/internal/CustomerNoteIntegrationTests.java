@@ -118,7 +118,7 @@ class CustomerNoteIntegrationTests {
                     """, customer, integration, active, conversation);
         }
         jdbc.update("UPDATE cases SET status = 'RESOLVED', resolved_at = now() WHERE external_conversation_id = 'resolved'");
-        var admin = new UsernamePasswordAuthenticationToken("admin", "", List.of(new SimpleGrantedAuthority("ROLE_ADMIN")));
+        var admin = new UsernamePasswordAuthenticationToken("admin", "", List.of(new SimpleGrantedAuthority("manage_integrations")));
 
         assertThat(usage.list(admin)).containsExactlyInAnyOrder(
                 new CustomerUsageService.CustomerUsage(customer, 2, 2),

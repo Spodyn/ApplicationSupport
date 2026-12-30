@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   administrationPermissions,
   administrationRoles,
+  customRolePermissions,
   hasAdministrationPermission,
 } from "@/lib/domain/administration"
 import {
@@ -63,14 +64,15 @@ describe("kanoniczny workflow inbox", () => {
 })
 
 describe("kanały v1", () => {
-  it("udostępnia wyłącznie Slack, Microsoft Teams, Telegram, e-mail, WhatsApp i Discord (DEC-EMAIL-CHANNEL-001, DEC-WHATSAPP-CHANNEL-001, DEC-DISCORD-CHANNEL-001)", () => {
-    expect(Object.keys(channelLabels)).toEqual(["slack", "teams", "telegram", "email", "whatsapp", "discord"])
+  it("udostępnia wyłącznie Slack, Microsoft Teams, Telegram, e-mail, WhatsApp, Discord i prywatne Teams (DEC-EMAIL-CHANNEL-001, DEC-WHATSAPP-CHANNEL-001, DEC-DISCORD-CHANNEL-001, DEC-TEAMS-PERSONAL-001)", () => {
+    expect(Object.keys(channelLabels)).toEqual(["slack", "teams", "telegram", "email", "whatsapp", "discord", "teams_personal"])
   })
 })
 
 describe("kontrakt autoryzacji aplikacji", () => {
   it("udostępnia wyłącznie zamrożone role i permissions", () => {
-    expect(administrationRoles).toEqual(["USER", "ADMIN"])
+    expect(administrationRoles).toEqual(["USER", "CUSTOM", "ADMIN", "SUPERADMIN"])
+    expect(customRolePermissions).not.toContain("manage_users")
     expect(administrationPermissions).toEqual([
       "manage_users",
       "manage_integrations",

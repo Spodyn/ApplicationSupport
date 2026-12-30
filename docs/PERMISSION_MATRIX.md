@@ -1,14 +1,22 @@
 # Role aplikacji i matryca uprawnień
 
-**Stan: 24 sierpnia 2026 - FROZEN.**
+**Stan: 30 grudnia 2026 (DEC-ROLES-001).**
 
 ## Role
 
-Kanoniczne role są dokładnie dwie: `USER` i `ADMIN`.
+Kanoniczne role są dokładnie cztery:
 
-Normalna funkcja administracyjna wymaga jednocześnie roli `ADMIN` i właściwego granular permission. Wyjątkiem są ustawienia Ogólne oraz odczyt admin current-work overview, które wymagają samej roli `ADMIN` zgodnie z finalnym freeze.
+| Rola | Nazwa na ekranie | Co może | Drugi krok logowania |
+|---|---|---|---|
+| `SUPERADMIN` | Superadmin | Wszystko, także zarządzanie firmami (Środowiska). Nadaje i odbiera ją tylko superadmin, za każdym razem ze świeżym kodem. | zawsze wymagany |
+| `ADMIN` | Administrator | Wszystko w swojej firmie. Nadaje role Administrator, Użytkownik i Niestandardowy. | zawsze wymagany |
+| `CUSTOM` | Niestandardowy | To co Użytkownik oraz zaznaczone permissions, nigdy `manage_users`. | według ustawień |
+| `USER` | Użytkownik | Praca na sprawach, własne podstawowe statystyki, własne konto. Widzi wszystkie sprawy firmy. | według ustawień |
 
-Permission zapisany przy `USER` nie nadaje admin capability. Backend jest authoritative; ukrycie przycisku/trasy nie jest zabezpieczeniem.
+`ADMIN` i `SUPERADMIN` mają zawsze komplet permissions; osobno zaznacza się je tylko przy `CUSTOM`. O dostępie do funkcji decyduje permission, a nie nazwa roli.
+Ustawienia Ogólne, AI, poczta systemowa i zasady logowania są tylko dla `ADMIN` i `SUPERADMIN`. W tabelach poniżej `ADMIN` oznacza też `SUPERADMIN`.
+
+Permission zapisany przy `USER` nie daje niczego. Backend jest authoritative; ukrycie przycisku/trasy nie jest zabezpieczeniem.
 
 ## Zamknięty katalog permissions
 
@@ -22,7 +30,7 @@ Permission zapisany przy `USER` nie nadaje admin capability. Backend jest author
 | `view_global_statistics` | Statystyki globalne/per-user dla organizacji. |
 | `reassign_cases` | Administracyjny assign/reassign/unassign. |
 | `force_resolve` | Administracyjny force-resolve nieterminalnego Case. |
-| `view_audit` | Wyszukiwanie/eksport sanitizowanego audytu. |
+| `view_audit` | Podgląd logów: Audit Logs i App Logs własnej firmy, z eksportem CSV. |
 
 Nie dodawać nowego permission bez jawnej zmiany kontraktu.
 
@@ -30,20 +38,24 @@ Nie dodawać nowego permission bez jawnej zmiany kontraktu.
 
 | Widok/akcja | Wymaganie |
 |---|---|
-| `/cases`, Case detail/messages, zwykłe workflow | Aktywne USER/ADMIN + state/ownership guards. |
-| Własne statystyki | Aktywne USER/ADMIN. |
-| Global/team statistics | `ADMIN + view_global_statistics`. |
+| `/cases`, Case detail/messages, zwykłe workflow | Każde aktywne konto + state/ownership guards. |
+| Własne statystyki | Każde aktywne konto. |
+| Global/team statistics | `view_global_statistics`. |
 | `/statistics` -> `Aktualna praca` (odczyt) | `ADMIN` bez `view_global_statistics`. |
 | `/users` | `ADMIN + manage_users`. |
 | `/settings` -> Ogólne | `ADMIN`. |
-| `/settings` -> SLA | `ADMIN + manage_sla`. |
-| `/settings` -> Godziny/OOO | `ADMIN + manage_schedule`. |
-| `/settings` -> Integracje/Kanały | `ADMIN + manage_integrations`. |
-| `/settings` -> Powiadomienia | `ADMIN + manage_notifications`. |
-| `/settings` -> Uprawnienia | `ADMIN + manage_users`. |
-| Reassign/unassign | `ADMIN + reassign_cases`. |
-| Force-resolve | `ADMIN + force_resolve`. |
-| Audit search/export | `ADMIN + view_audit`. |
+| `/settings` -> SLA | `manage_sla`. |
+| `/settings` -> Godziny/OOO | `manage_schedule`. |
+| `/settings` -> Integracje/Kanały | `manage_integrations`. |
+| `/settings` -> Powiadomienia | `manage_notifications`. |
+| `/settings` -> Logowanie dwuetapowe, AI, Poczta systemowa | `ADMIN`. |
+| `/settings` -> Poczta Superadmina | `SUPERADMIN` z drugim krokiem; zapis wymaga świeżego kodu. |
+| `/environments` | `SUPERADMIN` z włączonym drugim krokiem. |
+| Usunięcie firmy | `SUPERADMIN`, nazwa firmy i świeży kod (DEC-COMPANY-DELETION-001). |
+| Wyłączenie komuś drugiego kroku | `ADMIN` i własny świeży kod. |
+| Reassign/unassign | `reassign_cases`. |
+| Force-resolve | `force_resolve`. |
+| Audit search/export | `view_audit`. |
 
 UI może ukrywać niedostępne zakładki/akcje, ale backend ponownie sprawdza role, permissions, aktywność, ownership i state.
 
@@ -51,23 +63,27 @@ UI może ukrywać niedostępne zakładki/akcje, ale backend ponownie sprawdza ro
 
 Wszystkie ścieżki pod `/api/v1`.
 
-- `/cases/**`: aktywne USER/ADMIN + reguły stanu i własności. Uprawniony właściciel może odpowiadać i rozwiązać sprawę w OPEN i ASKED. Notatkę wewnętrzną może dodać każdy uprawniony użytkownik z dostępem do odczytu sprawy, bez przejmowania (DEC-NOTE-ANY-VIEWER-001). Uprawniony agent może przejąć historyczną sprawę ASKED bez właściciela, zgodnie z ograniczeniem Ignore.
+- `/cases/**`: każde aktywne konto + reguły stanu i własności. Uprawniony właściciel może odpowiadać i rozwiązać sprawę w OPEN i ASKED. Notatkę wewnętrzną może dodać każdy uprawniony użytkownik z dostępem do odczytu sprawy, bez przejmowania (DEC-NOTE-ANY-VIEWER-001). Uprawniony agent może przejąć historyczną sprawę ASKED bez właściciela, zgodnie z ograniczeniem Ignore.
 - `/admin/users/**`: `ADMIN + manage_users`.
 - `/admin/settings/general`: ADMIN.
-- `/admin/sla/**`: `ADMIN + manage_sla`.
-- `/admin/schedule/**`, `/admin/out-of-office/**`: `ADMIN + manage_schedule`.
-- `/admin/integrations/**`, `/admin/channels/**`: `ADMIN + manage_integrations`.
-- `/admin/notifications/**`: `ADMIN + manage_notifications`.
+- `/admin/sla/**`: `manage_sla`.
+- `/admin/schedule/**`, `/admin/out-of-office/**`: `manage_schedule`.
+- `/admin/integrations/**`, `/admin/channels/**`: `manage_integrations`.
+- `/admin/notifications/**`: `manage_notifications`.
 - `/statistics/me/**`: current active user.
-- `/statistics/**` global/team: `ADMIN + view_global_statistics`.
+- `/statistics/**` global/team: `view_global_statistics`.
 - `GET /admin/current-cases`: ADMIN.
-- `/admin/cases/{id}/reassign|unassign`: `ADMIN + reassign_cases`.
-- `/admin/cases/{id}/force-resolve`: `ADMIN + force_resolve`.
-- `/admin/audit/**`: `ADMIN + view_audit`.
+- `/admin/cases/{id}/reassign|unassign`: `reassign_cases`.
+- `/admin/cases/{id}/force-resolve`: `force_resolve`.
+- `/admin/audit/**`, `/admin/logs/**`: `view_audit`.
+
+Każdy zmienia własne imię, nazwisko, stanowisko i zdjęcie; e-mail i rolę zmienia tylko administrator (DEC-USER-PROFILE-001). Zdjęcie widzą zalogowane osoby z tej samej firmy.
 
 ## Administrative invariants
 
-- Nowy ADMIN dostaje domyślnie komplet dziewięciu permissions; `ADMIN + manage_users` może je ograniczyć.
+- `ADMIN` ma zawsze komplet dziewięciu permissions; kto ma mieć mniej, dostaje rolę `CUSTOM`.
+- Zawsze zostaje co najmniej jeden aktywny `SUPERADMIN` tam, gdzie ta rola istnieje. Zmiana roli wylogowuje daną osobę.
+- Administrator nie zmieni, nie wyłączy ani nie usunie konta superadmina.
 - Nie wolno samemu podnieść swojej roli ani nadać sobie brakującego permission.
 - System zawsze musi zachować co najmniej jednego aktywnego ADMIN-a z `manage_users`.
 - Brak sesji -> `401`; brak roli/permission -> `403`; autoryzowany command kolidujący z workflow/state zwraca stabilny conflict/problem code zgodnie z endpointem.

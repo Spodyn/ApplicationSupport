@@ -43,8 +43,8 @@ public class AuditEventStore {
         jdbc.update("""
                 INSERT INTO audit_events (
                     actor_type, actor_user_id, action, entity_type, entity_id, case_id,
-                    correlation_id, metadata_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb))
+                    correlation_id, metadata_json, actor_reference
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), (SELECT email FROM users WHERE id = ?))
                 """,
                 actorType.name(),
                 actorUserId,
@@ -53,7 +53,18 @@ public class AuditEventStore {
                 entityId,
                 caseId,
                 correlationId(),
-                serializedMetadata(metadata));
+                serializedMetadata(metadata),
+                actorUserId);
+    }
+
+    /** Like {@link #append}, with every changed field as "from what to what"; secrets are only named. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void appendChange(
+            AuditActorType actorType, UUID actorUserId, String action, String entityType, UUID entityId,
+            Object before, Object after, Map<String, ?> metadata) {
+        Map<String, Object> complete = new java.util.LinkedHashMap<>(metadata);
+        complete.put("changes", AuditChanges.between(objectMapper, before, after));
+        append(actorType, actorUserId, action, entityType, entityId, null, complete);
     }
 
     private String serializedMetadata(Map<String, ?> metadata) {

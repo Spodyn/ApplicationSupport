@@ -1,3 +1,4 @@
+import type { MentionTarget } from "@/lib/domain/rich-text"
 import { translate as t } from "@/lib/i18n/catalog"
 import type { InboxAttachment, InboxActivity, InboxCase, InboxMessage, InboxStatus } from "@/lib/domain/inbox"
 import type { Channel, User } from "@/lib/domain/shared"
@@ -76,7 +77,7 @@ export interface InboxInternalNoteInput {
 export interface InboxSendInput {
   replyToMessageId?: string
   body: string
-  /** "markdown" only when a formatted saved reply was inserted for Slack or Teams; otherwise plain text. */
+  /** "markdown" when the reply carries formatting or mentions; otherwise plain text exactly as written. */
   bodyFormat?: "plain" | "markdown"
   attachments?: Array<File | InboxPendingAttachment | { fileName: string; size: string }>
   simulateFailure?: boolean
@@ -116,12 +117,16 @@ export interface InboxBulkResult {
 export interface InboxMessageMutationInput {
   action: "edit" | "delete"
   body?: string
+  bodyFormat?: "plain" | "markdown"
   expectedRevision: number
   idempotencyKey: string
 }
 
 export interface InboxRepository {
   mutateMessage(messageId: string, input: InboxMessageMutationInput): Promise<{ operationId: string }>
+  /** People and groups that can be mentioned in a reply; empty where the channel has no mentions. */
+  getMentionTargets(caseId: string): Promise<MentionTarget[]>
+  setReaction(messageId: string, emoji: string, active: boolean): Promise<void>
   retryMessageMutation(messageId: string, operationId: string, idempotencyKey: string): Promise<{ operationId: string }>
   listSlaReminders(): Promise<{ items: InboxSlaReminder[]; unreadCount: number }>
   markSlaRemindersRead(deadlineId?: string): Promise<void>
@@ -248,7 +253,9 @@ function matchesQuickView(item: InboxCase, view: Exclude<InboxQuickView, "all">)
 }
 
 export const mockInboxRepository: InboxRepository = {
+  async getMentionTargets() { return [] },
   async mutateMessage() { throw new Error("Provider mutations require the API.") },
+  async setReaction() { throw new Error("Provider reactions require the API.") },
   async retryMessageMutation() { throw new Error("Provider mutations require the API.") },
   async listSlaReminders() { return { items: [], unreadCount: 0 } },
   async markSlaRemindersRead() {},
@@ -496,7 +503,7 @@ export const mockInboxRepository: InboxRepository = {
     if (record.status === "verification") {
       record.status = "waiting_for_customer"
       record.waitingUntil = new Date(Date.now() + 24 * 60 * 60_000).toISOString()
-      if (getCurrentAdministrationSettingsSnapshot().sla.pauseWhileWaiting) {
+      if (getCurrentAdministrationSettingsSnapshot().sla?.pauseWhileWaiting) {
         record.sla = { state: "paused", dueAt: undefined }
       }
     }

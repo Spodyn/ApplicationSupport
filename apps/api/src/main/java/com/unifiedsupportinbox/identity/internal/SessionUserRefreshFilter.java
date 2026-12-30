@@ -1,5 +1,9 @@
 package com.unifiedsupportinbox.identity.internal;
 
+import com.unifiedsupportinbox.ApiProblemCode;
+import com.unifiedsupportinbox.ApiProblemFactory;
+import tools.jackson.databind.ObjectMapper;
+import org.springframework.http.HttpStatus;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -18,16 +22,25 @@ import org.springframework.web.filter.OncePerRequestFilter;
 final class SessionUserRefreshFilter extends OncePerRequestFilter {
 
     private final UserAccountRepository users;
-    private final PermissionService permissions;
+    private final PlatformOperators permissions;
     private final SecurityContextRepository securityContexts;
+    private final TwoFactorService twoFactor;
+    private final ApiProblemFactory problems;
+    private final ObjectMapper mapper;
 
     SessionUserRefreshFilter(
             UserAccountRepository users,
-            PermissionService permissions,
-            SecurityContextRepository securityContexts) {
+            PlatformOperators permissions,
+            SecurityContextRepository securityContexts,
+            TwoFactorService twoFactor,
+            ApiProblemFactory problems,
+            ObjectMapper mapper) {
         this.users = users;
         this.permissions = permissions;
         this.securityContexts = securityContexts;
+        this.twoFactor = twoFactor;
+        this.problems = problems;
+        this.mapper = mapper;
     }
 
     @Override
@@ -55,7 +68,12 @@ final class SessionUserRefreshFilter extends OncePerRequestFilter {
         }
 
         UsiSessionPrincipal refreshedPrincipal = UsiSessionPrincipal.from(user);
-        List<String> effectivePermissions = permissions.effectivePermissions(user);
+        boolean locked = TwoFactorSetupLock.held(request);
+        if (locked && !twoFactor.setupMissing(user.id(), user.role())) {
+            TwoFactorSetupLock.set(request.getSession(false), false);
+            locked = false;
+        }
+        List<String> effectivePermissions = locked ? List.of() : permissions.sessionPermissions(user);
         UsernamePasswordAuthenticationToken refreshedAuthentication =
                 new UsernamePasswordAuthenticationToken(
                         refreshedPrincipal,
@@ -66,6 +84,15 @@ final class SessionUserRefreshFilter extends OncePerRequestFilter {
         SecurityContext context = SecurityContextHolder.getContext();
         context.setAuthentication(refreshedAuthentication);
         securityContexts.saveContext(context, request, response);
+        if (locked && !TwoFactorSetupLock.allows(request)) {
+            response.setStatus(HttpStatus.FORBIDDEN.value());
+            response.setContentType("application/problem+json");
+            response.setHeader("Cache-Control", "no-store");
+            response.getWriter().write(mapper.writeValueAsString(problems.create(HttpStatus.FORBIDDEN,
+                    ApiProblemCode.TWO_FACTOR_SETUP_REQUIRED, "Two-factor sign-in required",
+                    "Set up two-factor sign-in to continue.", request, List.of())));
+            return;
+        }
         filterChain.doFilter(request, response);
     }
 }

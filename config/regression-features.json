@@ -168,7 +168,7 @@
         },
         {
           "source": "apps/web/tests/e2e/application.spec.ts",
-          "identifier": "an administrator reactivates an inactive account and copies a one-time token",
+          "identifier": "an administrator reactivates an inactive account and copies a one-time link",
           "layer": "browser",
           "ci": "web",
           "kind": "test"
@@ -251,8 +251,9 @@
       "feature": "Integration configuration and health",
       "status": "IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "Secret refs only; enabled/status independent of health; sanitized test-connection errors",
+      "expected": "Secret refs only; enabled/status independent of health; sanitized test-connection errors; per-provider Slack/Teams sender mode defaulting to BOT (ADMIN + manage_integrations) with a versioned audited change (stale version 409, explicit BOT, SUPPORT_ACCOUNT refused without a matching connected account and full readiness, discovery untouched); admin OAuth connect/renew/disconnect of the one shared SUPPORT_ACCOUNT credential (Slack user chat:write, Graph delegated ChannelMessage.Send) with single-use session/platform-bound state, PKCE for Teams, workspace/tenant and identity validation, encrypted storage, no secret in API or logs, bot credential untouched and the mode never switched by connecting; each reply keeps a sender mode/version/identity-reference snapshot (also in the operator audit, no tokens), and delivery including automatic and manual retry stops before any provider call when the version changed or SUPPORT_ACCOUNT has no connection, never falling back to the bot",
       "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/messaging/internal/MessageDeliveryWorkerIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/IntegrationConnectionTestRunnerTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/IntegrationHealthCoordinatorTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/IntegrationIntegrationTests.java",
@@ -294,11 +295,158 @@
           "kind": "suite"
         },
         {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/messaging/internal/MessageDeliveryWorkerIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/messaging/internal/MessageDeliveryWorkerIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
           "source": "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/IntegrationIntegrationTests.java",
           "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/IntegrationIntegrationTests.java",
           "layer": "integration",
           "ci": "integration",
           "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/IntegrationIntegrationTests.java",
+          "identifier": "senderModeDefaultsToBotForSlackAndTeamsWithoutSecretsOrChannelFields",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "test"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/IntegrationIntegrationTests.java",
+          "identifier": "senderModeReadRequiresAdminRoleAndManageIntegrationsAndRejectsOtherProviders",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "test"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/IntegrationIntegrationTests.java",
+          "identifier": "senderModeStoresPerProviderConfigurationWithoutChannelOrCustomerAndKeepsExistingIntegrationApi",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "test"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/IntegrationIntegrationTests.java",
+          "identifier": "slackSupportAccountStartUsesUserScopeWithoutPkceAndExposesNoSecret",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "test"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/IntegrationIntegrationTests.java",
+          "identifier": "slackCallbackStoresEncryptedUserTokenKeepsBotUntouchedAndLogsNoSecret",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "test"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/IntegrationIntegrationTests.java",
+          "identifier": "oauthStateIsSingleUseBoundToSessionAndPlatformAndStoresNothingOnMismatch",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "test"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/IntegrationIntegrationTests.java",
+          "identifier": "slackWorkspaceMismatchProviderErrorAndConsentDenialStoreNoCredential",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "test"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/IntegrationIntegrationTests.java",
+          "identifier": "teamsSupportAccountUsesPkceDelegatedScopeAndValidatesTenant",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "test"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/IntegrationIntegrationTests.java",
+          "identifier": "teamsSupportAccountRejectsUntrustedIdTokenEvenWithExpectedTenant",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "test"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/IntegrationIntegrationTests.java",
+          "identifier": "supportAccountRoutesRequireAdminRoleAndManageIntegrationsAndRejectOtherProviders",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "test"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/IntegrationIntegrationTests.java",
+          "identifier": "disconnectRemovesOnlySupportAccountCredentialAndIsIdempotent",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "test"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/IntegrationIntegrationTests.java",
+          "identifier": "renewalReplacesTheSingleSharedCredentialInsteadOfAddingAnother",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "test"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/IntegrationIntegrationTests.java",
+          "identifier": "lostSupportAccountKeepsModeUntilAdminChoosesBotWithNewVersionAuditAndUntouchedDiscovery",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "test"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/IntegrationIntegrationTests.java",
+          "identifier": "staleSenderModeVersionIsAConflictThatChangesAndAuditsNothing",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "test"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/IntegrationIntegrationTests.java",
+          "identifier": "senderModeChangeRequiresAdminRoleAndManageIntegrations",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "test"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/IntegrationIntegrationTests.java",
+          "identifier": "supportAccountModeIsRefusedWithoutAccountAndEnabledForTeamsWithAMatchingAccount",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "test"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/integration/internal/IntegrationIntegrationTests.java",
+          "identifier": "supportAccountModeIsRefusedWhenAccountBelongsToAnotherOrganization",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "test"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/messaging/internal/MessageDeliveryWorkerIntegrationTests.java",
+          "identifier": "teamsSupportAccountPostsGraphRepliesUnderEachRootEvenWhenReplyingToAReply",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "test"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/messaging/internal/MessageDeliveryWorkerIntegrationTests.java",
+          "identifier": "teamsSupportAccountGraphResultWithoutMessageIdIsNeitherConfirmedNorRetriedAsBot",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "test"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/messaging/internal/MessageDeliveryWorkerIntegrationTests.java",
+          "identifier": "teamsSupportAccountFromAnotherTenantSendsNothing",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "test"
         },
         {
           "source": "apps/web/tests/unit/administration-channel-settings.test.ts",
@@ -322,7 +470,7 @@
       "feature": "Slack discovery/mapping",
       "status": "IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "Complete membership snapshot; inactive disappearance; customer/grouping configuration; source-name Case titles independent of customer mapping; durable rename refresh without identity changes; display customer names before opening mapping selectors, preserving inactive mappings",
+      "expected": "Complete membership snapshot; inactive disappearance; customer/grouping configuration; source-name Case titles independent of customer mapping; durable rename refresh without identity changes; display customer names before opening mapping selectors, preserving inactive mappings; last message time follows stored customer and Support messages",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/channel/internal/ChannelIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackChannelDiscoveryServiceTests.java",
@@ -590,7 +738,7 @@
       "feature": "Outbound support delivery",
       "status": "IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "Same channel/thread; text and/or CLEAN files; durable per-part retry; rate-limit and permanent failure",
+      "expected": "Same channel/thread; text and/or CLEAN files; durable per-part retry; rate-limit and permanent failure; a SUPPORT_ACCOUNT reply posts with the shared user token under the thread root, and auth_revoked, 429, a missing account or another workspace never fall back to the bot, also when the author edits or deletes that reply; the resulting webhooks never become customer commands",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/messaging/internal/MessageDeliveryWorkerIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/HttpSlackWebApiClientTests.java",
@@ -646,6 +794,41 @@
           "layer": "backend",
           "ci": "backend",
           "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackMessageDeliveryProviderTests.java",
+          "identifier": "supportAccountRepliesUseUserTokenUnderEachThreadRoot",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "test"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackMessageDeliveryProviderTests.java",
+          "identifier": "supportAccountAuthRevokedFailsWithoutBotFallbackOrDisconnectingTheBot",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "test"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackMessageDeliveryProviderTests.java",
+          "identifier": "supportAccountRateLimitIsRetriedLaterWithoutBotFallback",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "test"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackMessageDeliveryProviderTests.java",
+          "identifier": "missingSupportAccountSendsNothingEvenWhenBotTokenExists",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "test"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackMessageDeliveryProviderTests.java",
+          "identifier": "supportAccountFromAnotherWorkspaceSendsNothing",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "test"
         },
         {
           "source": "apps/web/tests/fullstack/workflows.spec.ts",
@@ -1190,7 +1373,8 @@
         "apps/web/tests/unit/settings-presentation.test.tsx",
         "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseOperationalDeadlineTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/workflow/CaseDetailServiceIntegrationTests.java",
-        "apps/api/src/test/java/com/unifiedsupportinbox/sla/internal/ScheduleChangeOpenCaseIntegrationTests.java"
+        "apps/api/src/test/java/com/unifiedsupportinbox/sla/internal/ScheduleChangeOpenCaseIntegrationTests.java",
+        "apps/web/tests/unit/case-details-sla-note.test.tsx"
       ],
       "gap": "Production SLO/load evidence is not a unit-test pass",
       "sources": [
@@ -1323,6 +1507,13 @@
           "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/sla/internal/ScheduleChangeOpenCaseIntegrationTests.java",
           "layer": "integration",
           "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/case-details-sla-note.test.tsx",
+          "identifier": "apps/web/tests/unit/case-details-sla-note.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
           "kind": "suite"
         }
       ],
@@ -1624,7 +1815,7 @@
       "feature": "Statistics/admin views",
       "status": "PARTIALLY_IMPLEMENTED",
       "risk": "MEDIUM",
-      "expected": "Self/admin boundaries; organization reporting dates; shared first-response outcomes across chart and filtered cohorts; separate historical, active support and follow-up counts; bounded cold query plan with unchanged FRT/NRT/follow-up facts and owner visibility; CSV/XLSX export of the filtered dashboard with formula-safe cells; closure-type and deadline-state filters User performance lists every known agent with zeros and resolves missing names from the directory.",
+      "expected": "Self/admin boundaries; organization reporting dates; shared first-response outcomes across chart and filtered cohorts; separate historical, active support and follow-up counts; bounded cold query plan with unchanged FRT/NRT/follow-up facts and owner visibility; CSV/XLSX export of the filtered dashboard with formula-safe cells; closure-type and deadline-state filters User performance lists every known agent with zeros and resolves missing names from the directory. Claim times come from the first Claim, not from an administrator assignment; per-agent and per-customer rows add up to the totals; backlog age is measured to now; the browser asks only for open Cases and those finished since the chosen range. Resolved Cases per AI tag add up to the resolved total with untagged Cases listed, and the dashboard filters by tag.",
       "tests": [
         "apps/web/tests/unit/analytics-workflow.test.ts",
         "apps/api/src/test/java/com/unifiedsupportinbox/AnalyticsContractDocumentationTests.java",
@@ -1633,7 +1824,8 @@
         "apps/web/tests/fullstack/workflows.spec.ts",
         "apps/api/src/test/java/com/unifiedsupportinbox/analytics/AnalyticsRecordsIntegrationTests.java",
         "apps/web/tests/e2e/application.spec.ts",
-        "apps/web/tests/unit/analytics-export.test.ts"
+        "apps/web/tests/unit/analytics-export.test.ts",
+        "apps/web/tests/unit/analytics-tags.test.ts"
       ],
       "gap": "Live and browser audit covers localized chart legends, stable unassigned-customer identity and honest unavailable exports; export and drill-down workflows remain unimplemented; historical per-user features in unmerged PRs are not claimed implemented",
       "sources": [
@@ -1718,6 +1910,13 @@
           "layer": "frontend",
           "ci": "web",
           "kind": "test"
+        },
+        {
+          "source": "apps/web/tests/unit/analytics-tags.test.ts",
+          "identifier": "apps/web/tests/unit/analytics-tags.test.ts",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
         }
       ],
       "verification": {
@@ -2018,7 +2217,7 @@
       "feature": "Uploads/downloads/quarantine/storage",
       "status": "PARTIALLY_IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "Clipboard and picker limits; CLEAN-only authorized preview and download; typed Office packages; Slack uploads, download and retry; localized scan and scope errors",
+      "expected": "Clipboard and picker limits; CLEAN-only authorized preview and download; typed Office packages; Slack uploads, download and retry; localized scan and scope errors; every CLEAN file downloads, and images, PDF, Word, Excel, CSV and text open in the built-in viewer",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/ProviderAttachmentGatewayContractTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackOutboundAttachmentServiceTests.java",
@@ -2032,9 +2231,11 @@
         "apps/api/src/test/java/com/unifiedsupportinbox/storage/internal/DefaultAttachmentSecurityServiceTests.java",
         "apps/web/tests/fullstack/workflows.spec.ts",
         "apps/web/tests/unit/inbox-api-adapter.test.ts",
-        "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackFileReferenceTests.java"
+        "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackFileReferenceTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/storage/internal/AttachmentPdfViewTests.java",
+        "apps/web/tests/unit/file-preview.test.ts"
       ],
-      "gap": "Live Slack and real scanner acceptance is separate from deterministic full-stack tests; TIFF and HEIC/HEIF are download-only",
+      "gap": "Live Slack and real scanner acceptance is separate from deterministic full-stack tests; TIFF and HEIC/HEIF are download-only; PowerPoint is download-only and Word/Excel previews are simplified",
       "sources": [
         "docs/PRODUCT_CONTRACT.md",
         "apps/api/src/main/java/com/unifiedsupportinbox/storage",
@@ -2144,6 +2345,20 @@
           "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackFileReferenceTests.java",
           "layer": "backend",
           "ci": "backend",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/storage/internal/AttachmentPdfViewTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/storage/internal/AttachmentPdfViewTests.java",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/file-preview.test.ts",
+          "identifier": "apps/web/tests/unit/file-preview.test.ts",
+          "layer": "frontend",
+          "ci": "web",
           "kind": "suite"
         }
       ],
@@ -2273,7 +2488,7 @@
       "feature": "PostgreSQL/RabbitMQ/MinIO/Flyway",
       "status": "IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "Fresh disposable services; constraints; clean plus immediate-previous upgrade; persistence lifecycle",
+      "expected": "Fresh disposable services; constraints; clean plus immediate-previous upgrade; persistence lifecycle A zero character in a provider payload is removed instead of losing the message; in a request it is a 400.",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/InfrastructureSmokeIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/ParallelInfrastructureIsolationIntegrationTests.java",
@@ -3329,7 +3544,7 @@
       "feature": "Slack/Teams opt-in manual and automatic history recovery",
       "status": "IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "Durable pagination/old-thread replies; current-window overdue scheduling; webhook dedup; provenance; insertion-time FRT/NRT; partial channel failures; authenticated selected-team installation routing before any channel message; lifecycle removal, stale-event ordering and bilingual repair diagnostics",
+      "expected": "Durable pagination/old-thread replies; per-channel automatic catch-up from the last fully processed until, unmoved by manual, failed or unprocessed scans and bounded by monitoring start and deliberate disable gaps;webhook dedup; provenance; insertion-time FRT/NRT; partial channel failures; authenticated selected-team installation routing before any channel message; lifecycle removal, stale-event ordering and bilingual repair diagnostics; a sent SUPPORT_ACCOUNT reply found again by webhook or history stays one Message without a new Case or SLA, including a Slack webhook before the send result (client_msg_id), never matched by author",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/internal/HistoryRecoveryIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/internal/HistoryRecoveryControllerTests.java",
@@ -3370,6 +3585,13 @@
           "layer": "integration",
           "ci": "integration",
           "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/internal/HistoryRecoveryIntegrationTests.java",
+          "identifier": "automaticRecoveryResumesTwelveHourGapFromLastSuccessfulUntil",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "test"
         },
         {
           "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/internal/HistoryRecoveryControllerTests.java",
@@ -3630,7 +3852,7 @@
     {
       "id": "INBOX_PREFERENCES",
       "status": "IMPLEMENTED",
-      "expected": "Per-account server-persisted Unified/Separate inbox modes; scoped server pages, search, counters and bulk selection; safe drafts, readable light/dark platform controls and account-only realtime synchronization. Separate mode header and navigation badge total every platform; Quick Views name the active platform (DEC-INBOX-HEADER-TOTAL-001).",
+      "expected": "Per-account server-persisted Unified/Separate inbox modes; scoped server pages, search, counters and bulk selection; safe drafts, readable light/dark platform controls and account-only realtime synchronization. Separate mode header and navigation badge total every platform; Quick Views name the active platform (DEC-INBOX-HEADER-TOTAL-001). Leaving the page with an unsent draft asks first.",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/InboxPreferencesIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/PostgresFlywayLifecycleIntegrationTests.java",
@@ -3761,6 +3983,7 @@
         "apps/api/src/test/java/com/unifiedsupportinbox/PostgresFlywayLifecycleIntegrationTests.java",
         "apps/web/tests/unit/message-mutations.test.tsx",
         "apps/web/tests/fullstack/workflows.spec.ts",
+        "apps/api/src/test/java/com/unifiedsupportinbox/provider/teams/internal/TeamsGraphRepliesTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/teams/internal/TeamsMutationCapabilityTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/teams/internal/TeamsInboxIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/provider/slack/internal/SlackFilteringInboundIntegrationTests.java",
@@ -3791,6 +4014,13 @@
         }
       },
       "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/teams/internal/TeamsGraphRepliesTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/provider/teams/internal/TeamsGraphRepliesTests.java",
+          "layer": "backend",
+          "ci": "backend",
+          "kind": "suite"
+        },
         {
           "source": "apps/api/src/test/java/com/unifiedsupportinbox/messaging/internal/MessageMutationIntegrationTests.java",
           "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/messaging/internal/MessageMutationIntegrationTests.java",
@@ -4508,7 +4738,7 @@
       "feature": "Web Push notifications per device with per-kind choices and metadata-only encrypted payloads",
       "status": "IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "A person subscribes a device with a known HTTPS browser push endpoint and chooses kinds (new Case, assigned, customer reply, SLA warning); new unclaimed Cases, assignments by someone else, follow-up customer replies and approaching SLA deadlines queue one deduplicated delivery per person; the worker encrypts with RFC 8291 aes128gcm and signs with VAPID, removes gone subscriptions, retries transient failures and expires after 24 hours; payloads carry metadata only and open a same-origin Case URL; push is off without VAPID keys; the service worker never caches the API",
+      "expected": "A person subscribes a device with a known HTTPS browser push endpoint and chooses kinds (new Case, assigned, customer reply, SLA warning); new unclaimed Cases, assignments by someone else, follow-up customer replies and approaching SLA deadlines queue one deduplicated delivery per person; the worker encrypts with RFC 8291 aes128gcm and signs with VAPID, removes gone subscriptions, retries transient failures and expires after 24 hours; payloads carry metadata only and open a same-origin Case URL; push is off without VAPID keys; the service worker never caches the API A reply in a Case whose owner is deactivated reaches everyone else.",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/push/internal/PushNotificationIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/push/internal/WebPushCryptoTests.java",
@@ -4667,7 +4897,7 @@
       "feature": "Optional AI assistance: conversation summary, reply suggestion, background topic and urgency, topic routing condition",
       "status": "IMPLEMENTED",
       "risk": "HIGH",
-      "expected": "AI is off until an administrator enables it and the server has a provider key; summary and reply suggestion run on the server and send only Customer/Team-labelled, bounded conversation text without names or internal notes; the suggestion fills the draft and never sends; new Cases are classified in the background with SKIP LOCKED leases into one administrator topic and an urgency flag, retried with backoff, and a routing rule with that topic assigns a still unowned NEW Case; a used-up daily provider limit returns RATE_LIMITED, pauses classification and the UI shows 'Limit AI na dziś wyczerpany'; settings are ADMIN-only and audited",
+      "expected": "AI is off until an administrator enables it and the server has a provider key; summary and reply suggestion run on the server and send only Customer/Team-labelled, bounded conversation text without names or internal notes; the suggestion fills the draft and never sends; new Cases are classified in the background with SKIP LOCKED leases into one administrator topic and an urgency flag, retried with backoff, and a routing rule with that topic assigns a still unowned NEW Case; a used-up daily provider limit returns RATE_LIMITED, pauses classification and the UI shows 'Limit AI na dziś wyczerpany'; settings are ADMIN-only and audited; with the separate switch on, every resolved Case gets one tag from the list per closure, never one outside it, and a failed or limited provider only delays it; the estimated monthly cost is counted per company, and at the limit set only by a superadmin AI stops for that company until the next month",
       "tests": [
         "apps/api/src/test/java/com/unifiedsupportinbox/ai/internal/AiAndTranslationIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/ai/internal/GeminiTextProviderTests.java",
@@ -4675,6 +4905,7 @@
         "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
         "apps/api/src/test/java/com/unifiedsupportinbox/ModulithArchitectureTests.java",
         "apps/web/tests/unit/ai-assist.test.ts",
+        "apps/web/tests/unit/ai-limit.test.tsx",
         "apps/web/tests/unit/routing-rules.test.ts",
         "apps/web/tests/e2e/application.spec.ts"
       ],
@@ -4682,12 +4913,15 @@
       "sources": [
         "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/AiAssistService.java",
         "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/AiClassificationWorker.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/AiCaseTagWorker.java",
         "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/ConversationText.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/AiUsage.java",
         "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/GeminiTextProvider.java",
         "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/AiSettingsService.java",
         "apps/api/src/main/java/com/unifiedsupportinbox/ai/internal/AiController.java",
         "apps/api/src/main/java/com/unifiedsupportinbox/routing/internal/AssignmentRuleRouter.java",
         "apps/api/src/main/resources/db/migration/V75__ai_and_translation.sql",
+        "apps/api/src/main/resources/db/migration/V87__case_tags_on_close.sql",
         "apps/web/components/settings/ai-settings-panel.tsx",
         "apps/web/components/cases/ai-assist.tsx",
         "apps/web/components/cases/conversation-panel.tsx",
@@ -4746,6 +4980,13 @@
         {
           "source": "apps/web/tests/unit/ai-assist.test.ts",
           "identifier": "apps/web/tests/unit/ai-assist.test.ts",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/ai-limit.test.tsx",
+          "identifier": "apps/web/tests/unit/ai-limit.test.tsx",
           "layer": "frontend",
           "ci": "web",
           "kind": "suite"
@@ -4837,6 +5078,100 @@
         {
           "source": "apps/web/tests/unit/ai-assist.test.ts",
           "identifier": "apps/web/tests/unit/ai-assist.test.ts",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/e2e/application.spec.ts",
+          "identifier": "apps/web/tests/e2e/application.spec.ts",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "3a952d1527d5dfc5b0b661635a25a6cc015aef38",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "No live provider acceptance is claimed."
+      }
+    },
+    {
+      "id": "TELEGRAM_BOT_CHANNEL",
+      "feature": "Telegram bot support channel and the choice between a bot and the shared account",
+      "status": "IMPLEMENTED",
+      "risk": "HIGH",
+      "expected": "Only ADMIN with manage_integrations connects a bot after getMe accepts its token; token and webhook secret are write-only and encrypted and the webhook is registered by the server; private chats, groups and forum topics become channels of the default customer, group names follow Telegram; text, files, replies, edits and deletions go out as the bot without duplicates; a reply always leaves through the connection that received the chat; for Slack and Teams the sender can be chosen before the shared account is connected and takes effect when it is authorised A group upgraded to a supergroup keeps its channel, Cases and earlier messages.",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/provider/telegram/internal/TelegramBotChannelIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/provider/telegram/internal/TelegramWebhookIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+        "apps/web/tests/unit/messaging-channels.test.tsx",
+        "apps/web/tests/unit/connect-channel-wizard.test.tsx",
+        "apps/web/tests/e2e/application.spec.ts"
+      ],
+      "gap": "The live Bot API is not exercised in CI; a local HTTP stub stands in. Reactions and deletions made by customers are not reported by bots",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/telegram/internal/TelegramBotService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/telegram/internal/TelegramBotUpdates.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/telegram/internal/TelegramBotApi.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/telegram/internal/TelegramBotMessageDelivery.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/telegram/internal/TelegramMessageDeliveryProvider.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/telegram/internal/TelegramConnectionTester.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/integration/internal/SenderModeService.java",
+        "apps/api/src/main/resources/db/migration/V86__telegram_bots_and_planned_sender.sql",
+        "apps/web/components/settings/telegram-bot-dialog.tsx",
+        "apps/web/components/settings/sender-mode-control.tsx"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "TELEGRAM_BOT_CHANNEL-POSITIVE",
+          "expected": "An administrator connects a bot, the first private message opens a Case and the reply, its edit and its deletion go out as the bot"
+        },
+        "negative": {
+          "id": "TELEGRAM_BOT_CHANNEL-NEGATIVE",
+          "expected": "A non-admin, a wrong token, another bot's token and an unsigned update are refused and nothing is stored; /start and service messages open no Case"
+        },
+        "boundary": {
+          "id": "TELEGRAM_BOT_CHANNEL-BOUNDARY",
+          "expected": "An unconfirmed send is never repeated, a rate limit waits as told, a group moved to a new id still gets the reply and topic 1 is sent without a thread"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/telegram/internal/TelegramBotChannelIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/provider/telegram/internal/TelegramBotChannelIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/telegram/internal/TelegramWebhookIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/provider/telegram/internal/TelegramWebhookIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/messaging-channels.test.tsx",
+          "identifier": "apps/web/tests/unit/messaging-channels.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/connect-channel-wizard.test.tsx",
+          "identifier": "apps/web/tests/unit/connect-channel-wizard.test.tsx",
           "layer": "frontend",
           "ci": "web",
           "kind": "suite"
@@ -5037,6 +5372,591 @@
         "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
         "live": "NOT TESTED",
         "note": "No live provider acceptance is claimed."
+      }
+    },
+    {
+      "id": "TEAMS_PERSONAL_CHANNEL",
+      "feature": "Personal Microsoft Teams account chats through a separate bridge program",
+      "status": "IMPLEMENTED",
+      "risk": "HIGH",
+      "expected": "Only ADMIN with manage_integrations adds an account after acknowledging the unofficial interface; device-code sign-in shows only Microsoft's page; the rotating session is encrypted and never returned; another account is refused; chats start ignored and nothing of them is stored until turned on; one active Case per chat, duplicates dropped, edits and deletions applied; replies, edits and deletions only in chats that are on; renamed groups are followed; images are scanned on the way in and sent with the text in one message; documents follow as separate messages and are deleted with the reply; OneDrive files show a name and link; reactions follow the provider and only the Case owner sets them; an unknown result is never resent; a stopped program reconnects from the stored session and keeps known sender names; the last event time is recorded",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/provider/teamspersonal/internal/TeamsPersonalIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+        "apps/web/tests/unit/teams-personal-dialog.test.tsx",
+        "apps/web/tests/unit/messaging-channels.test.tsx",
+        "apps/web/tests/unit/connect-channel-wizard.test.tsx",
+        "apps/web/tests/unit/message-reactions.test.tsx"
+      ],
+      "gap": "No live personal account is contacted: a synthetic bridge process stands in, and the bridge program has its own tests outside this repository",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/teamspersonal/internal/TeamsPersonalAccounts.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/teamspersonal/internal/TeamsPersonalBridge.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/teamspersonal/internal/TeamsPersonalInbound.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/teamspersonal/internal/TeamsPersonalMessageDeliveryProvider.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/teamspersonal/internal/TeamsPersonalRepository.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/teamspersonal/internal/TeamsPersonalService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/teamspersonal/internal/TeamsPersonalConnectionTester.java",
+        "apps/api/src/main/resources/db/migration/V82__teams_personal_accounts.sql",
+        "apps/api/src/main/resources/db/migration/V83__teams_personal_images_and_reactions.sql",
+        "apps/api/src/main/java/com/unifiedsupportinbox/provider/teamspersonal/internal/TeamsPersonalImages.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/messaging/internal/MessageReactionService.java",
+        "apps/web/components/cases/message-reactions.tsx",
+        "apps/web/components/settings/teams-personal-dialog.tsx",
+        "apps/web/lib/domain/messaging-channels.ts"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "TEAMS_PERSONAL_CHANNEL-POSITIVE",
+          "expected": "An administrator signs in with a code, turns on a chat, its messages join one active Case and the reply, edit and deletion reach the same chat"
+        },
+        "negative": {
+          "id": "TEAMS_PERSONAL_CHANNEL-NEGATIVE",
+          "expected": "A non-admin and a missing acknowledgement are refused, an ignored chat stores no event, a reply to it is not sent, a different account is refused"
+        },
+        "boundary": {
+          "id": "TEAMS_PERSONAL_CHANNEL-BOUNDARY",
+          "expected": "A duplicate message, an edit of a message from before the approval, an unknown delivery result and a stopped program"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/provider/teamspersonal/internal/TeamsPersonalIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/provider/teamspersonal/internal/TeamsPersonalIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/teams-personal-dialog.test.tsx",
+          "identifier": "apps/web/tests/unit/teams-personal-dialog.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/messaging-channels.test.tsx",
+          "identifier": "apps/web/tests/unit/messaging-channels.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/connect-channel-wizard.test.tsx",
+          "identifier": "apps/web/tests/unit/connect-channel-wizard.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/message-reactions.test.tsx",
+          "identifier": "apps/web/tests/unit/message-reactions.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "3a952d1527d5dfc5b0b661635a25a6cc015aef38",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "No live provider acceptance is claimed."
+      }
+    },
+    {
+      "id": "PLATFORM_ENVIRONMENTS",
+      "feature": "Owner console for separate customer environments",
+      "status": "IMPLEMENTED",
+      "risk": "HIGH",
+      "expected": "Only a superadmin with two-factor sign-in creates, starts, stops, updates, rolls back and backs up environments and invites their administrators; an update keeps people working, starts with a proven backup and returns to the old version on failure; an activation link is shown once",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+        "scripts/tests/test_platform_agent.py",
+        "apps/web/tests/e2e/platform.spec.ts",
+        "apps/web/tests/unit/platform.test.tsx"
+      ],
+      "gap": "Docker is not started in CI; infra/platform/acceptance.py proves an update under load on a real environment",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/platform/internal/PlatformController.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/platform/internal/PlatformAgentController.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/platform/internal/PlatformService.java",
+        "infra/platform/agent.py",
+        "infra/platform/migrations.py",
+        "infra/platform/build_release.py",
+        "infra/platform/compose.environment.yaml",
+        "apps/web/components/platform/environments-page.tsx"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "PLATFORM_ENVIRONMENTS-POSITIVE",
+          "expected": "The owner adds a company, hands over the link and updates it"
+        },
+        "negative": {
+          "id": "PLATFORM_ENVIRONMENTS-NEGATIVE",
+          "expected": "A full administrator is refused and a release with an interrupting database change or a fixable serious vulnerability is not offered"
+        },
+        "boundary": {
+          "id": "PLATFORM_ENVIRONMENTS-BOUNDARY",
+          "expected": "A failed installation repeats the invitation, a failed new version leaves the old one running"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/testing/ApiSurfaceIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "scripts/tests/test_platform_agent.py",
+          "identifier": "scripts/tests/test_platform_agent.py",
+          "layer": "configuration",
+          "ci": "configuration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/e2e/platform.spec.ts",
+          "identifier": "apps/web/tests/e2e/platform.spec.ts",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/platform.test.tsx",
+          "identifier": "apps/web/tests/unit/platform.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "3a952d1527d5dfc5b0b661635a25a6cc015aef38",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "Local acceptance 2026-12-25 only; no server deployment is claimed."
+      }
+    },
+    {
+      "id": "TWO_FACTOR",
+      "feature": "Two-factor sign-in for every account",
+      "status": "IMPLEMENTED",
+      "risk": "HIGH",
+      "expected": "A person turns it on with one form (QR code, password, code) and sign-in then needs a fresh code; there are no recovery codes; an administrator may require it for administrators or for everyone, and the next sign-in then cannot continue without setting it up; attempts are limited; an administrator can remove a lost second step",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+        "apps/web/tests/e2e/platform.spec.ts",
+        "apps/web/tests/unit/platform.test.tsx"
+      ],
+      "gap": "No real authenticator app in CI; codes are computed from the test secret",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/identity/internal/TwoFactorController.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/identity/internal/TwoFactorService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/identity/internal/TwoFactorSetupLock.java",
+        "apps/web/components/auth/two-factor-setup-form.tsx",
+        "apps/web/components/auth/two-factor-setup-screen.tsx",
+        "apps/web/components/settings/two-factor-panel.tsx",
+        "apps/web/components/auth/login-form.tsx"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "TWO_FACTOR-POSITIVE",
+          "expected": "Sign-in with password and code"
+        },
+        "negative": {
+          "id": "TWO_FACTOR-NEGATIVE",
+          "expected": "A wrong or missing code is refused; a session without the required second step gets nothing but its setup"
+        },
+        "boundary": {
+          "id": "TWO_FACTOR-BOUNDARY",
+          "expected": "A code cannot be used twice; turning the requirement on never interrupts people already signed in"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/e2e/platform.spec.ts",
+          "identifier": "apps/web/tests/e2e/platform.spec.ts",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/platform.test.tsx",
+          "identifier": "apps/web/tests/unit/platform.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "3a952d1527d5dfc5b0b661635a25a6cc015aef38",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "Local acceptance 2026-12-25 only; no server deployment is claimed."
+      }
+    },
+    {
+      "id": "FOUR_ROLES",
+      "feature": "Superadmin, Administrator, User and Custom",
+      "status": "IMPLEMENTED",
+      "risk": "HIGH",
+      "expected": "Each role opens only its own functions; permissions are chosen only for a custom account; only a superadmin with a fresh code gives that role; the last one stays",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PermissionIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/PostgresFlywayLifecycleIntegrationTests.java",
+        "apps/web/tests/unit/roles.test.tsx"
+      ],
+      "gap": "None known",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/identity/UserRole.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/identity/internal/PermissionCatalog.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/identity/internal/UserAdministrationService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/identity/internal/StepUpService.java",
+        "apps/web/app/users/page.tsx",
+        "apps/web/app/statistics/page.tsx",
+        "apps/web/lib/navigation.ts"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "FOUR_ROLES-POSITIVE",
+          "expected": "An administrator gives a custom account one permission and it opens that function"
+        },
+        "negative": {
+          "id": "FOUR_ROLES-NEGATIVE",
+          "expected": "A user, or manage_users stored for a custom account, opens nothing"
+        },
+        "boundary": {
+          "id": "FOUR_ROLES-BOUNDARY",
+          "expected": "The last superadmin and the last administrator cannot be demoted"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PermissionIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PermissionIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/PostgresFlywayLifecycleIntegrationTests.java",
+          "identifier": "upgradesV66AddingTrigramMessageAndNoteSearchIndexes",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "test"
+        },
+        {
+          "source": "apps/web/tests/unit/roles.test.tsx",
+          "identifier": "apps/web/tests/unit/roles.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "e66516902a9a3cf8bda8a0c907184e14c81cc3ee",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "Tested locally on 2026-12-30; no server check is claimed here."
+      }
+    },
+    {
+      "id": "COMPANY_DELETION",
+      "feature": "Removing, restoring and deleting a company",
+      "status": "IMPLEMENTED",
+      "risk": "HIGH",
+      "expected": "A removed company stops at once, can be restored, and its data is deleted after 30 days or earlier with an e-mailed code",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+        "scripts/tests/test_platform_agent.py",
+        "apps/web/tests/unit/platform.test.tsx",
+        "apps/api/src/test/java/com/unifiedsupportinbox/mail/internal/SystemMailIntegrationTests.java",
+        "apps/web/tests/unit/platform-mail.test.tsx"
+      ],
+      "gap": "Docker is not started in CI",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/platform/internal/PlatformController.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/platform/internal/PlatformService.java",
+        "infra/platform/agent.py",
+        "apps/web/components/platform/environments-page.tsx",
+        "apps/web/components/design-system/code-dialog.tsx",
+        "apps/api/src/main/java/com/unifiedsupportinbox/platform/internal/PlatformMailController.java"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "COMPANY_DELETION-POSITIVE",
+          "expected": "The owner removes a company and restores it with its data"
+        },
+        "negative": {
+          "id": "COMPANY_DELETION-NEGATIVE",
+          "expected": "A wrong, used or expired code and a wrong name delete nothing"
+        },
+        "boundary": {
+          "id": "COMPANY_DELETION-BOUNDARY",
+          "expected": "After 30 days a two-factor code is enough also when the time was extended"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "scripts/tests/test_platform_agent.py",
+          "identifier": "scripts/tests/test_platform_agent.py",
+          "layer": "configuration",
+          "ci": "configuration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/platform.test.tsx",
+          "identifier": "apps/web/tests/unit/platform.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/mail/internal/SystemMailIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/mail/internal/SystemMailIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/platform-mail.test.tsx",
+          "identifier": "apps/web/tests/unit/platform-mail.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "e66516902a9a3cf8bda8a0c907184e14c81cc3ee",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "Tested locally on 2026-12-30; no server check is claimed here."
+      }
+    },
+    {
+      "id": "DAILY_LOGS",
+      "feature": "Server logs in daily text files",
+      "status": "IMPLEMENTED",
+      "risk": "HIGH",
+      "expected": "Every relevant container line lands once in the file of its UTC day with its company and person; files are compressed after 7 days and disappear after 100 days or above 5 GB",
+      "tests": [
+        "scripts/tests/test_daily_logs.py"
+      ],
+      "gap": "Docker is not started in CI",
+      "sources": [
+        "infra/staging/daily_logs.py",
+        "infra/staging/hdinbox-logs.service",
+        "infra/staging/hdinbox-logs.timer"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "DAILY_LOGS-POSITIVE",
+          "expected": "Lines of several services are ordered by time in one file"
+        },
+        "negative": {
+          "id": "DAILY_LOGS-NEGATIVE",
+          "expected": "Other projects, other files, routine lines and database values are left out"
+        },
+        "boundary": {
+          "id": "DAILY_LOGS-BOUNDARY",
+          "expected": "Midnight UTC splits the files and repeated runs add nothing twice"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "scripts/tests/test_daily_logs.py",
+          "identifier": "scripts/tests/test_daily_logs.py",
+          "layer": "configuration",
+          "ci": "configuration",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "e66516902a9a3cf8bda8a0c907184e14c81cc3ee",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "Tested locally on 2026-12-30; no server check is claimed here."
+      }
+    },
+    {
+      "id": "LOG_VIEWS",
+      "feature": "Audit Logs, App Logs and the request log",
+      "status": "IMPLEMENTED",
+      "risk": "HIGH",
+      "expected": "Settings show who changed what from what to what, sign-ins, work and errors, with filters and CSV; secrets, message text and mistyped addresses are never kept",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/LogViewIntegrationTests.java",
+        "apps/web/tests/unit/log-view.test.tsx",
+        "apps/web/tests/e2e/redesign.spec.ts"
+      ],
+      "gap": "Exports above 10,000 entries need narrower dates",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/audit/LogViewController.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/audit/LogViewRepository.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/audit/AppLog.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/audit/AuditChanges.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/identity/internal/RequestLogFilter.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/identity/internal/SignInLog.java",
+        "apps/web/components/settings/log-view-panel.tsx"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "LOG_VIEWS-POSITIVE",
+          "expected": "A settings change lists the person, UTC time and both values"
+        },
+        "negative": {
+          "id": "LOG_VIEWS-NEGATIVE",
+          "expected": "Without view_audit access is refused; a password is only named"
+        },
+        "boundary": {
+          "id": "LOG_VIEWS-BOUNDARY",
+          "expected": "Paging continues without gaps and work entries end after 100 days"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/LogViewIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/LogViewIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/log-view.test.tsx",
+          "identifier": "apps/web/tests/unit/log-view.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/e2e/redesign.spec.ts",
+          "identifier": "apps/web/tests/e2e/redesign.spec.ts",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "a4f564aab6c8c157f95cff2042da16e39972b4b8",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "Tested locally on 2026-12-30; no server check is claimed here."
+      }
+    },
+    {
+      "id": "USER_PROFILE",
+      "feature": "Own profile and password reset",
+      "status": "IMPLEMENTED",
+      "risk": "HIGH",
+      "expected": "A person edits the own name, job title and picture; colleagues see them in direct messages and on the user list; a password reset link works once for 5 minutes and asks for the two-factor code",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+        "apps/web/tests/unit/profile.test.tsx",
+        "apps/web/tests/e2e/redesign.spec.ts"
+      ],
+      "gap": "A name is split into first and last name at the last space",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/identity/internal/ProfileService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/identity/internal/ProfilePicture.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/identity/internal/UserAdministrationService.java",
+        "apps/web/components/settings/profile-panel.tsx",
+        "apps/web/components/auth/credential-form.tsx"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "USER_PROFILE-POSITIVE",
+          "expected": "A new name and picture appear in direct messages; a reset with the right code sets the password"
+        },
+        "negative": {
+          "id": "USER_PROFILE-NEGATIVE",
+          "expected": "Files other than pictures, a reset without the code and visitors without a session are refused"
+        },
+        "boundary": {
+          "id": "USER_PROFILE-BOUNDARY",
+          "expected": "A link after 5 minutes or after its first use no longer works; pictures end at 2 MB and 4096 pixels"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/profile.test.tsx",
+          "identifier": "apps/web/tests/unit/profile.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/e2e/redesign.spec.ts",
+          "identifier": "apps/web/tests/e2e/redesign.spec.ts",
+          "layer": "browser",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "a4f564aab6c8c157f95cff2042da16e39972b4b8",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "Tested locally on 2026-12-30; no server check is claimed here."
       }
     }
   ],

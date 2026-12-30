@@ -6,13 +6,14 @@ import { Search } from "lucide-react"
 import type { SavedReply } from "@/lib/domain/saved-replies"
 import { useT } from "@/lib/i18n/provider"
 import { cn } from "@/lib/utils"
+import { RichMessage } from "./rich-message"
 
 /**
  * Saved-reply list shown above the composer. It opens from "/" typed at the start of an empty reply or from the
  * templates button; the composer owns the query and keyboard focus for the "/" variant.
  */
 export function SavedReplyPicker({
-  results, activeIndex, loading, failed, searchable, query, preview, onQueryChange, onActiveChange, onPick, onClose, onKeyDown,
+  results, activeIndex, loading, failed, searchable, query, preview, formatted, onQueryChange, onActiveChange, onPick, onClose, onKeyDown,
 }: {
   results: SavedReply[]
   activeIndex: number
@@ -23,6 +24,8 @@ export function SavedReplyPicker({
   query: string
   /** The highlighted reply with variables filled and formatted for the Case's platform. */
   preview?: string
+  /** Whether the preview shows formatting instead of plain words. */
+  formatted?: boolean
   onQueryChange: (query: string) => void
   onActiveChange: (index: number) => void
   onPick: (reply: SavedReply) => void
@@ -73,7 +76,7 @@ export function SavedReplyPicker({
               ))}
             </ul>
             <div data-saved-reply-preview className="usi-scroll hidden min-h-0 overflow-y-auto whitespace-pre-wrap p-3 text-[13px] leading-normal text-ink2 sm:block">
-              {preview}
+              {preview && formatted ? <div className="usi-body !mt-0 !text-[13px]"><RichMessage content={preview} /></div> : preview}
             </div>
           </>}
       </div>

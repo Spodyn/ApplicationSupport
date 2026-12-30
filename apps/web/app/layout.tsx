@@ -31,18 +31,18 @@ export async function generateMetadata(): Promise<Metadata> {
   const origin = `${protocol}://${host}`
 
   return {
-    title: process.env.USI_DEPLOYMENT_PROFILE === 'staging' ? 'STAGING — Unified Support Inbox' : 'Unified Support Inbox',
+    title: 'HDInbox',
     description: t(description),
-    applicationName: 'Unified Support Inbox',
+    applicationName: 'HDInbox',
     manifest: `/pwa/manifest/${selectedLanguage}`,
     appleWebApp: {
       capable: true,
-      title: 'Support Inbox',
+      title: 'HDInbox',
       statusBarStyle: 'default',
     },
     formatDetection: { telephone: false },
     openGraph: {
-      title: 'Unified Support Inbox',
+      title: 'HDInbox',
       description: t('Jedna skrzynka. Wszystkie kanały.'),
       type: 'website',
       locale: selectedLanguage === 'en' ? 'en_GB' : 'pl_PL',
@@ -51,13 +51,13 @@ export async function generateMetadata(): Promise<Metadata> {
           url: `${origin}/og.png`,
           width: 1734,
           height: 907,
-          alt: t('Unified Support Inbox — jedna skrzynka, wszystkie kanały'),
+          alt: t('HDInbox: jedna skrzynka, wszystkie kanały'),
         },
       ],
     },
     twitter: {
       card: 'summary_large_image',
-      title: 'Unified Support Inbox',
+      title: 'HDInbox',
       description: t('Jedna skrzynka. Wszystkie kanały.'),
       images: [`${origin}/og.png`],
     },

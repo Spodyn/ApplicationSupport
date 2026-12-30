@@ -29,9 +29,10 @@ const statusLabels: Record<string, string> = {
   READY: "Konto zalogowane",
   DISCONNECTING: "Trwa odłączanie konta",
   RESTARTING_LOGIN: "Rozpoczynanie logowania od nowa…",
-  AUTHORIZATION_UNAVAILABLE: "Telegram wymaga kroku, którego USI nie obsługuje. Rozpocznij od nowa lub użyj kodu QR.",
+  AUTHORIZATION_UNAVAILABLE: "Telegram wymaga kroku, którego HDInbox nie obsługuje. Rozpocznij od nowa lub użyj kodu QR.",
   ACCOUNT_NOT_REGISTERED: "Telegram nie znalazł istniejącego konta w tym środowisku. Rozpocznij od nowa z kontem zarejestrowanym w tym środowisku.",
   ACCOUNT_MISMATCH: "To połączenie jest przypisane do innego konta Telegram.",
+  ACCOUNT_IN_USE: "To konto Telegram jest już połączone w innym połączeniu.",
   CONFIGURATION_ERROR: "Sprawdź poświadczenia aplikacji Telegram na serwerze.",
   UNAVAILABLE: "Integracja Telegrama jest niedostępna.",
   STARTING: "Uruchamianie sesji Telegrama",
@@ -54,7 +55,7 @@ const deliveryLabels: Record<string, string> = {
   EMAIL: "Sprawdź skrzynkę e-mail, w tym spam.",
 }
 const restartablePhases = new Set(["WAIT_QR", "WAIT_CODE", "WAIT_EMAIL", "WAIT_EMAIL_CODE", "WAIT_PASSWORD",
-  "ACCOUNT_NOT_REGISTERED", "AUTHORIZATION_UNAVAILABLE"])
+  "ACCOUNT_NOT_REGISTERED", "ACCOUNT_IN_USE", "AUTHORIZATION_UNAVAILABLE"])
 
 function TelegramQr({ url }: { url: string }) {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -115,9 +116,10 @@ export function TelegramAccountDialog({ integrationId, close, editCredentials }:
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("Konto Telegram")}</DialogTitle>
-          <DialogDescription>{t("Telegram udziela dostępu do konta. USI zapisuje metadane rozmów, a do Cases przyjmuje wiadomości wyłącznie po ręcznym włączeniu monitoringu.")}</DialogDescription>
+          <DialogDescription>{t("Telegram udziela dostępu do konta. HDInbox zapisuje metadane rozmów, a do Cases przyjmuje wiadomości wyłącznie po ręcznym włączeniu monitoringu.")}</DialogDescription>
         </DialogHeader>
         <p role="status">{t(state.isError && !account ? "Integracja Telegrama jest niedostępna." : statusLabels[phase] ?? "Integracja Telegrama jest niedostępna.")}</p>
+        {phase === "READY" && account?.accountName && <p className="text-sm font-medium">{t("Zalogowane konto: {{name}}", { name: account.accountName })}</p>}
         {authorizing && <p role="status">{t("Czekamy na odpowiedź Telegrama…")}</p>}
         {!authorizing && issue && phase !== "READY" && <p role="alert" className="text-sm text-destructive">{t(issue)}</p>}
         {checkingCode && delivery && <p className="text-sm text-muted-foreground">{t(delivery)}</p>}

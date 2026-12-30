@@ -1,4 +1,6 @@
+import { PLATFORM_OPERATOR, PLATFORM_OPERATOR_SETUP } from "@/lib/domain/platform"
 import {
+  Building2,
   ChartColumn,
   MessagesSquare,
   MessageCircleMore,
@@ -12,7 +14,7 @@ export interface NavItem {
   href: string
   icon: LucideIcon
   description: string
-  requiredPermission?: string
+  requiredPermission?: string | string[]
 }
 
 /** Główna nawigacja aplikacji (lewa listwa). */
@@ -33,8 +35,8 @@ export const navItems: NavItem[] = [
     label: "Statystyki",
     href: "/statistics",
     icon: ChartColumn,
+    // Without view_global_statistics the page shows only the person's own numbers.
     description: "Wskaźniki i trendy zespołu wsparcia",
-    requiredPermission: "view_global_statistics",
   },
   {
     label: "Użytkownicy",
@@ -42,6 +44,13 @@ export const navItems: NavItem[] = [
     icon: Users,
     description: "Agenci i klienci w systemie",
     requiredPermission: "manage_users",
+  },
+  {
+    label: "Środowiska",
+    href: "/environments",
+    icon: Building2,
+    description: "Osobny HDInbox dla każdej firmy",
+    requiredPermission: [PLATFORM_OPERATOR, PLATFORM_OPERATOR_SETUP],
   },
   {
     label: "Ustawienia",
@@ -52,6 +61,11 @@ export const navItems: NavItem[] = [
   },
 ]
 
+/** Permissions that open at least one administrative section of Settings. */
+const settingsPermissions = ["manage_users", "manage_integrations", "manage_sla", "manage_schedule", "manage_notifications", "view_audit"]
+export const managesSettings = (permissions: readonly string[]) => settingsPermissions.some((permission) => permissions.includes(permission))
+
 export function visibleNavItems(user: { role: string; effectivePermissions: string[] } | undefined) {
-  return navItems.filter((item) => !item.requiredPermission || user?.effectivePermissions.includes(item.requiredPermission))
+  return navItems.filter((item) => !item.requiredPermission
+    || [item.requiredPermission].flat().some((permission) => user?.effectivePermissions.includes(permission)))
 }

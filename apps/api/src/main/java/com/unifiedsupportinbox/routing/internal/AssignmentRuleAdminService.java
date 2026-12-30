@@ -25,7 +25,7 @@ class AssignmentRuleAdminService {
     static final int MAX_RULES = 100;
     static final int MAX_PHRASE_LENGTH = 100;
     static final int MAX_TOPIC_LENGTH = 60;
-    private static final String ADMIN_AUTHORITY = "ROLE_ADMIN";
+    private static final String MANAGE_INTEGRATIONS = "manage_integrations";
 
     private final AssignmentRuleRepository rules;
     private final AuditEventStore audit;
@@ -42,11 +42,10 @@ class AssignmentRuleAdminService {
         requireAdmin(actor);
         List<Person> people = jdbc.query("""
                 SELECT id, display_name, away_until,
-                       active = TRUE AND role IN ('USER', 'ADMIN')
+                       active = TRUE
                          AND (valid_from IS NULL OR valid_from <= CURRENT_TIMESTAMP)
                          AND (valid_until IS NULL OR valid_until > CURRENT_TIMESTAMP) AS assignable
                 FROM users
-                WHERE role IN ('USER', 'ADMIN')
                 ORDER BY display_name, id
                 """, (rs, row) -> {
             OffsetDateTime away = rs.getObject("away_until", OffsetDateTime.class);
@@ -65,7 +64,7 @@ class AssignmentRuleAdminService {
             throw ApiProblemException.validationFailed("At most " + MAX_RULES + " routing rules are allowed.");
         }
         AssignmentRule rule = rules.insert(normalized);
-        record(actor, "ASSIGNMENT_RULE_CREATED", rule);
+        record(actor, "ASSIGNMENT_RULE_CREATED", null, rule);
         return view(rule);
     }
 
@@ -74,10 +73,10 @@ class AssignmentRuleAdminService {
         requireAdmin(actor);
         if (input == null || input.version() == null) throw ApiProblemException.validationFailed("version is required.");
         AssignmentRuleRepository.Input normalized = validate(input);
-        rules.find(id).orElseThrow(() -> ApiProblemException.notFound("Routing rule was not found."));
+        AssignmentRule before = rules.find(id).orElseThrow(() -> ApiProblemException.notFound("Routing rule was not found."));
         AssignmentRule rule = rules.update(id, input.version(), normalized)
                 .orElseThrow(() -> ApiProblemException.conflict("The routing rule changed; reload and try again."));
-        record(actor, "ASSIGNMENT_RULE_UPDATED", rule);
+        record(actor, "ASSIGNMENT_RULE_UPDATED", before, rule);
         return view(rule);
     }
 
@@ -86,7 +85,7 @@ class AssignmentRuleAdminService {
         requireAdmin(actor);
         AssignmentRule rule = rules.find(id).orElseThrow(() -> ApiProblemException.notFound("Routing rule was not found."));
         rules.delete(id);
-        record(actor, "ASSIGNMENT_RULE_DELETED", rule);
+        record(actor, "ASSIGNMENT_RULE_DELETED", null, rule);
     }
 
     @Transactional
@@ -107,7 +106,7 @@ class AssignmentRuleAdminService {
     private AssignmentRuleRepository.Input validate(RuleInput input) {
         if (input == null) throw ApiProblemException.validationFailed("A routing rule is required.");
         String name = input.name() == null ? "" : input.name().strip();
-        if (name.isEmpty() || name.length() > 120) throw ApiProblemException.validationFailed("name must be 1–120 characters.");
+        if (name.isEmpty() || name.length() > 120) throw ApiProblemException.validationFailed("name must be 1-120 characters.");
         if (input.targetType() == null) throw ApiProblemException.validationFailed("targetType is required.");
         List<UUID> targets = distinct(input.targetUserIds());
         if (targets.isEmpty()) throw ApiProblemException.validationFailed("At least one person is required.");
@@ -138,7 +137,7 @@ class AssignmentRuleAdminService {
         if (topics.size() > 30 || topics.stream().anyMatch(topic -> topic.length() > MAX_TOPIC_LENGTH)) {
             throw ApiProblemException.validationFailed("At most 30 topics of up to " + MAX_TOPIC_LENGTH + " characters.");
         }
-        if (rules.count("users", targets, "AND role IN ('USER', 'ADMIN')") != targets.size()) {
+        if (rules.count("users", targets, "") != targets.size()) {
             throw ApiProblemException.validationFailed("Every person must be an existing user.");
         }
         if (rules.count("channels", channels, "") != channels.size()) {
@@ -156,7 +155,7 @@ class AssignmentRuleAdminService {
         return List.copyOf(new LinkedHashSet<>(values.stream().filter(java.util.Objects::nonNull).toList()));
     }
 
-    private void record(Authentication actor, String action, AssignmentRule rule) {
+    private void record(Authentication actor, String action, AssignmentRule before, AssignmentRule rule) {
         Map<String, Object> metadata = new LinkedHashMap<>();
         metadata.put("name", rule.name());
         metadata.put("enabled", rule.enabled());
@@ -166,12 +165,13 @@ class AssignmentRuleAdminService {
         metadata.put("customerCount", rule.customerIds().size());
         metadata.put("phraseCount", rule.phrases().size());
         metadata.put("topics", rule.topics());
-        audit.append(AuditActors.type(actor), AuditActors.userId(actor), action, "ASSIGNMENT_RULE", rule.id(), null, metadata);
+        if (before == null) audit.append(AuditActors.type(actor), AuditActors.userId(actor), action, "ASSIGNMENT_RULE", rule.id(), null, metadata);
+        else audit.appendChange(AuditActors.type(actor), AuditActors.userId(actor), action, "ASSIGNMENT_RULE", rule.id(), before, rule, metadata);
     }
 
     private static void requireAdmin(Authentication actor) {
         boolean admin = actor != null && actor.isAuthenticated()
-                && actor.getAuthorities().stream().anyMatch(authority -> ADMIN_AUTHORITY.equals(authority.getAuthority()));
+                && actor.getAuthorities().stream().anyMatch(authority -> MANAGE_INTEGRATIONS.equals(authority.getAuthority()));
         if (!admin) throw ApiProblemException.accessDenied();
     }
 

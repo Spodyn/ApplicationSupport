@@ -8,13 +8,15 @@ type ApiUser = {
   id: string
   fullName: string
   email: string
-  role: "USER" | "ADMIN"
+  role: AdministrationUser["role"]
   active: boolean
   validFrom?: string | null
   validUntil?: string | null
   lastLoginAt?: string | null
   presence: "online" | "away" | "offline"
   activeAssignedCases: number
+  jobTitle?: string | null
+  pictureUrl?: string | null
   permissions?: AdministrationPermission[]
 }
 
@@ -25,6 +27,8 @@ function mapUser(user: ApiUser): AdministrationUser {
     validFrom: user.validFrom?.slice(0, 10) ?? "",
     validUntil: user.validUntil?.slice(0, 10),
     lastLoginAt: user.lastLoginAt ?? undefined,
+    jobTitle: user.jobTitle ?? undefined,
+    pictureUrl: user.pictureUrl ?? undefined,
   }
 }
 
@@ -52,7 +56,7 @@ export const apiAdministrationUserRepository: AdministrationUserRepository = {
   async getCurrent() {
     const client = createApiClient(browserApiTransport)
     const session = await client.getCurrentSession()
-    if (session.role !== "ADMIN") return undefined
+    if (session.role === "USER") return undefined
     const page = await client.listAdminUsers({ search: session.email, limit: 100 })
     const current = page.items.find((user) => user.id === session.id)
     if (!current) return undefined

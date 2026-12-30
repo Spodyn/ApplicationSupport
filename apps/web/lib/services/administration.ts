@@ -64,7 +64,8 @@ export interface AdministrationSettingsRepository {
   getResync(id: string): Promise<import("@/lib/domain/administration").IntegrationResyncView>
   saveResync(id: string, settings: import("@/lib/domain/administration").IntegrationResyncSettings): Promise<import("@/lib/domain/administration").IntegrationResyncSettings>
   startResync(id: string, mode: "from_date" | "all_history", from?: string): Promise<{ id: string }>
-  get(): Promise<AdministrationSettings>
+  /** Reads only the sections the given permissions open. */
+  get(permissions: readonly string[]): Promise<AdministrationSettings>
   saveSection<K extends keyof AdministrationSettings>(
     key: K,
     value: AdministrationSettings[K],
@@ -147,7 +148,7 @@ export function requireCurrentAdministrator() {
       current.validFrom <= today &&
       (!current.validUntil || current.validUntil >= today),
   )
-  if (!valid || current?.role !== "ADMIN") {
+  if (!valid || !current || current.role === "USER") {
     throw new AdministratorRoleRequiredError()
   }
   return current
@@ -255,7 +256,7 @@ export const mockAdministrationSettingsRepository: AdministrationSettingsReposit
   async getProviderSetup() { return ["slack", "teams"].map((platform) => ({ platform: platform as "slack" | "teams", callbackUrl: `https://example.invalid/api/v1/${platform === "slack" ? "providers/slack/events" : "provider-callbacks/teams"}`, botConfigured: false })) },
   async getSlackInstallation() {
     requireCurrentAdministrationPermission("manage_integrations")
-    const manifest = JSON.stringify({ display_information: { name: "Application Support" } }, null, 2)
+    const manifest = JSON.stringify({ display_information: { name: "HDInbox" } }, null, 2)
     return { manifest, createAppUrl: `https://api.slack.com/apps?new_app=1&manifest_json=${encodeURIComponent(manifest)}`,
       redirectUrl: "https://example.invalid/api/v1/admin/integrations/slack/oauth/callback", eventsUrl: "https://example.invalid/api/v1/providers/slack/events", oauthReady: false }
   },
@@ -280,6 +281,7 @@ export const mockAdministrationSettingsRepository: AdministrationSettingsReposit
       channels: "manage_integrations",
       notifications: "manage_notifications",
       rolePermissions: "manage_users",
+      twoFactorPolicy: "manage_users",
     }
     const requiredPermission = permissionBySection[key]
     if (requiredPermission) {

@@ -150,7 +150,7 @@ usi_rabbitmq_queues="$(
 usi_minio_version="$(
   "${usi_compose[@]}" exec -T minio minio --version
 )"
-[[ "${usi_minio_version}" == *"RELEASE.2025-09-07T16-13-09Z"* ]]
+[[ "${usi_minio_version}" == *"RELEASE.2025-10-15T17-29-55Z"* ]]
 
 usi_user_table_count="$(
   "${usi_compose[@]}" exec -T postgres \

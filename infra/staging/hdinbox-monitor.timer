@@ -1,0 +1,9 @@
+[Unit]
+Description=Every minute: HDInbox check
+
+[Timer]
+OnCalendar=*-*-* *:*:30
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

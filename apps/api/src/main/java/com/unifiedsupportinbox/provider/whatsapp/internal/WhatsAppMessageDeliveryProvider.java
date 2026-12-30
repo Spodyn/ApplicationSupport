@@ -48,7 +48,7 @@ class WhatsAppMessageDeliveryProvider implements MessageDeliveryProvider {
         String to = command.externalConversationId();
         if (to == null || !to.matches("[0-9]{5,20}")) return DeliveryResult.permanentFailure("WHATSAPP_INVALID_RECIPIENT");
         if (!attachments.findByMessageId(command.messageId()).isEmpty()) return DeliveryResult.permanentFailure("ATTACHMENTS_UNSUPPORTED");
-        String body = command.body() == null ? "" : command.body();
+        String body = command.body() == null ? "" : WhatsAppText.write(com.unifiedsupportinbox.messaging.RichText.of(command.body(), command.bodyFormat()));
         if (body.isBlank()) return DeliveryResult.permanentFailure("MESSAGE_EMPTY");
         if (body.length() > MAX_TEXT) return DeliveryResult.permanentFailure("MESSAGE_TOO_LONG");
         String context = jdbc.query("SELECT provider_message_ref FROM message_reply_targets WHERE message_id = ?",

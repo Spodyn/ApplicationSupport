@@ -1,3 +1,4 @@
+import type { FileViewer } from "@/lib/files/file-preview"
 import type {
   Channel,
   MessageDeliveryStatus,
@@ -135,6 +136,8 @@ export interface InboxAttachment {
   type: "image" | "document" | "archive"
   downloadUrl?: string
   previewUrl?: string
+  /** How the built-in viewer shows this file; missing when it can only be downloaded. */
+  viewer?: FileViewer
   scanStatus?: string
   failureStage?: string
   processingStage?: string
@@ -145,6 +148,9 @@ export interface InboxAttachment {
 export interface InboxMessage {
   /** Server projection: the provider can deliver a reply to this exact message. */
   replyable?: boolean
+  reactions?: { emoji: string; count: number; own: boolean; authors: string[] }[]
+  /** Server projection: this person can react as the connected account. */
+  canReact?: boolean
   mutation?: {
     isAuthor: boolean; canEdit: boolean; canDelete: boolean; revision: number
     editUnavailable?: string; deleteUnavailable?: string
@@ -158,6 +164,8 @@ export interface InboxMessage {
   kind: "customer" | "support" | "system" | "internal_note"
   sender?: string
   body: string
+  /** "markdown" when the body carries formatting (DEC-RICH-TEXT-001); plain text otherwise. */
+  format?: "markdown"
   createdAt: string
   edited?: boolean
   deleted?: boolean

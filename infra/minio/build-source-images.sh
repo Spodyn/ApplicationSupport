@@ -4,8 +4,10 @@ set -euo pipefail
 usi_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mode="${1:-all}"
 
-MINIO_TAG="RELEASE.2025-09-07T16-13-09Z"
-MINIO_COMMIT="07c3a429bfed433e49018cb0f78a52145d4bedeb"
+# Raise when only the Go toolchain, libraries or runtime packages change.
+USI_BUILD="usi1"
+MINIO_TAG="RELEASE.2025-10-15T17-29-55Z"
+MINIO_COMMIT="9e49d5e7a648f00e26f2246f4dc28e6b07f8c84a"
 MC_TAG="RELEASE.2025-08-13T08-35-41Z"
 MC_COMMIT="7394ce0dd2a80935aded936b09fa12cbb3cb8096"
 
@@ -14,7 +16,7 @@ build_server() {
     --file "${usi_dir}/Dockerfile.server" \
     --build-arg "MINIO_TAG=${MINIO_TAG}" \
     --build-arg "MINIO_COMMIT=${MINIO_COMMIT}" \
-    --tag "usi/minio:${MINIO_TAG}" \
+    --tag "usi/minio:${MINIO_TAG}-${USI_BUILD}" \
     "${usi_dir}"
 }
 
@@ -23,7 +25,7 @@ build_mc() {
     --file "${usi_dir}/Dockerfile.mc" \
     --build-arg "MC_TAG=${MC_TAG}" \
     --build-arg "MC_COMMIT=${MC_COMMIT}" \
-    --tag "usi/minio-mc:${MC_TAG}" \
+    --tag "usi/minio-mc:${MC_TAG}-${USI_BUILD}" \
     "${usi_dir}"
 }
 

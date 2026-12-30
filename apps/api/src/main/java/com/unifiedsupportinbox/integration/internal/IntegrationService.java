@@ -55,8 +55,11 @@ class IntegrationService implements ProviderIntegrationProvisioning {
     @Transactional
     public IntegrationView updateIntegration(Authentication actor, UUID integrationId, IntegrationProvider provider,
             String displayName, String workspaceExternalId, String workspaceName, String secretRef) {
-        return update(actor, integrationId,
+        boolean enabled = integrations.findById(integrationId).map(current -> current.status() == IntegrationStatus.ENABLED).orElse(false);
+        IntegrationView updated = update(actor, integrationId,
                 new IntegrationConfigurationInput(provider, displayName, workspaceExternalId, workspaceName, secretRef));
+        // The channel form has already checked its credentials; saving a name or a customer must not stop receiving.
+        return enabled ? setStatus(actor, integrationId, IntegrationStatus.ENABLED) : updated;
     }
 
     @Override
@@ -77,6 +80,12 @@ class IntegrationService implements ProviderIntegrationProvisioning {
         return integrations.findById(integrationId)
                 .map(IntegrationRecord::toView)
                 .orElseThrow(() -> ApiProblemException.notFound("Integration was not found."));
+    }
+
+    static IntegrationProvider senderModeProvider(String value) {
+        if ("SLACK".equals(value)) return IntegrationProvider.SLACK;
+        if ("TEAMS".equals(value)) return IntegrationProvider.TEAMS;
+        throw ApiProblemException.validationFailed("Sender mode is available only for SLACK and TEAMS.");
     }
 
     @Transactional
@@ -112,13 +121,15 @@ class IntegrationService implements ProviderIntegrationProvisioning {
             throw ApiProblemException.validationFailed("Integration provider cannot be changed.");
         }
         try {
+            IntegrationRecord before = integrations.findById(integrationId).orElse(null);
             IntegrationRecord updated = integrations.updateConfiguration(
                             integrationId,
                             normalized.displayName(),
                             normalized.workspaceExternalId(),
                             normalized.workspaceName(),
                             normalized.secretRef());
-            appendAudit(actor, updated, "INTEGRATION_CONFIGURATION_UPDATED", Map.of());
+            auditEvents.appendChange(AuditActors.type(actor), AuditActors.userId(actor), "INTEGRATION_CONFIGURATION_UPDATED",
+                    "INTEGRATION", integrationId, configuration(before), configuration(updated), Map.of("provider", updated.provider().name()));
             return updated.toView();
         } catch (DataIntegrityViolationException exception) {
             throw ApiProblemException.conflict("An active integration already exists for this workspace.");
@@ -137,6 +148,10 @@ class IntegrationService implements ProviderIntegrationProvisioning {
                 .orElseThrow(() -> ApiProblemException.notFound("Integration was not found."));
         if (status == IntegrationStatus.ENABLED && current.secretRef() == null) {
             throw ApiProblemException.validationFailed("Integration credentials must be configured before enabling it.");
+        }
+        if (status == IntegrationStatus.ENABLED && current.provider() == IntegrationProvider.TEAMS
+                && integrations.teamConnectedElsewhere(integrationId)) {
+            throw ApiProblemException.conflict("Another connection already receives this team.");
         }
         IntegrationRecord updated;
         try {
@@ -174,8 +189,8 @@ class IntegrationService implements ProviderIntegrationProvisioning {
         return new IntegrationConnectionTestView(updated.toView(), result.outcome(), errorCode);
     }
 
-    private static void requireManageIntegrations(Authentication actor) {
-        if (!hasAuthority(actor, "ROLE_ADMIN") || !hasAuthority(actor, MANAGE_INTEGRATIONS)) throw ApiProblemException.accessDenied();
+    static void requireManageIntegrations(Authentication actor) {
+        if (!hasAuthority(actor, MANAGE_INTEGRATIONS)) throw ApiProblemException.accessDenied();
     }
 
     private static IntegrationConfigurationInput normalize(IntegrationConfigurationInput input) {
@@ -232,6 +247,15 @@ class IntegrationService implements ProviderIntegrationProvisioning {
                 && actor.isAuthenticated()
                 && actor.getAuthorities().stream()
                         .anyMatch(authority -> expected.equals(authority.getAuthority()));
+    }
+
+    private static Map<String, Object> configuration(IntegrationRecord integration) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        if (integration == null) return values;
+        values.put("displayName", integration.displayName());
+        values.put("workspaceName", integration.workspaceName());
+        values.put("workspaceExternalId", integration.workspaceExternalId());
+        return values;
     }
 
     private void appendAudit(

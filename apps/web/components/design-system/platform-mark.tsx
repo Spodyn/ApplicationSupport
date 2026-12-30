@@ -24,7 +24,7 @@ export function PlatformMark({ channel, size = "sm", className }: {
           <span className="rounded-[2px] bg-[#36C5F0]" /><span className="rounded-[2px] bg-[#2EB67D]" />
           <span className="rounded-[2px] bg-[#E01E5A]" /><span className="rounded-[2px] bg-[#ECB22E]" />
         </span>
-      ) : channel === "teams" ? (
+      ) : channel === "teams" || channel === "teams_personal" ? (
         <UsersRound aria-hidden="true" className={cn(style.icon, "text-channel-teams")} strokeWidth={2} />
       ) : channel === "telegram" ? (
         <Send aria-hidden="true" className={cn(style.icon, "text-channel-telegram")} strokeWidth={2} />

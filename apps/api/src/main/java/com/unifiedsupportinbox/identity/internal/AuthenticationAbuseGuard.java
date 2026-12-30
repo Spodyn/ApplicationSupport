@@ -37,6 +37,11 @@ class AuthenticationAbuseGuard {
         return reserve("action-ip", peer, 50, 900, false);
     }
 
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public long twoFactor(java.util.UUID userId) {
+        return reserve("two-factor", userId.toString(), 10, 900, true);
+    }
+
     private long reserve(String scope, String identity, int limit, int windowSeconds, boolean backoff) {
         String key = scope + ":" + digest(identity == null ? "" : identity);
         jdbc.update("""

@@ -57,7 +57,8 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
     private final Path storage;
     private final boolean testDc;
     private final TdlibCredentialVault vault;
-    private volatile Session current;
+    /** One TDLib process per connected account. */
+    private final Map<UUID, Session> sessions = new ConcurrentHashMap<>();
     private boolean stopped;
 
     TdlibAccount(ProviderIntegrationCredentialLookup integrations, ConfiguredProviderSecretResolver secrets,
@@ -97,18 +98,13 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
             throw ApiProblemException.conflict("Telegram application credentials cannot be provisioned.");
         }
         if (vault.exists()) {
-            var candidates = accountIntegrations();
-            var session = current;
-            if (!candidates.isEmpty() && (candidates.size() != 1 || session == null
-                    || !session.reference.equals(candidates.getFirst()) || !session.transport.alive()
-                    || !session.canReplaceCredentials())) {
+            // The application is shared by all accounts of this server.
+            if (accountIntegrations().stream().map(candidate -> sessions.get(candidate.integrationId()))
+                    .anyMatch(session -> session == null || !session.transport.alive() || !session.canReplaceCredentials())) {
                 throw ApiProblemException.conflict("Disconnect Telegram and wait for the login screen before changing application credentials.");
             }
             vault.replace(apiId, apiHash);
-            if (session != null) {
-                current = null;
-                session.transport.close();
-            }
+            closeAll();
             return;
         }
         vault.create(apiId, apiHash);
@@ -131,7 +127,7 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
     }
 
     static boolean accountIntegration(CredentialReference reference) {
-        return WORKSPACE.equals(reference.workspaceExternalId());
+        return com.unifiedsupportinbox.integration.TelegramAccountRuntime.accountWorkspace(reference.workspaceExternalId());
     }
 
     private java.util.List<CredentialReference> accountIntegrations() {
@@ -143,24 +139,28 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
     synchronized void reconnect() {
         if (stopped) return;
         var candidates = accountIntegrations();
-        var candidate = candidates.size() == 1 ? candidates.getFirst() : null;
-        if (current != null && (!current.transport.alive() || !current.reference.equals(candidate))) {
-            var previous = current;
-            current = null;
-            previous.transport.close();
+        for (var session : java.util.List.copyOf(sessions.values())) {
+            if (session.transport.alive() && candidates.contains(session.reference)) continue;
+            sessions.remove(session.reference.integrationId(), session);
+            session.transport.close();
         }
+        candidates.forEach(this::reconnect);
+    }
+
+    private void reconnect(CredentialReference candidate) {
+        var current = sessions.get(candidate.integrationId());
         if (current != null && "VERIFYING_ACCOUNT".equals(current.state)) current.verifyIdentity();
         if (current != null && current.connected && "READY".equals(current.state) && current.automaticDiscovery
                 && (current.discoveredAt == null || current.discoveredAt.isBefore(Instant.now().minus(Duration.ofMinutes(5))))
                 && (current.discoveryAttemptAt == null || current.discoveryAttemptAt.isBefore(Instant.now().minusSeconds(30)))) {
             current.discover(true);
         }
-        if (current == null && candidate != null) {
+        if (current == null) {
             var settings = parameters(candidate);
             if (settings == null) return;
             try {
                 var session = new Session(candidate, settings);
-                current = session;
+                sessions.put(candidate.integrationId(), session);
                 session.transport.start();
             } catch (TdlibProcess.Unavailable unavailable) {
                 // Deployment health is reflected by the account status, without native diagnostics.
@@ -169,14 +169,13 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
     }
 
     View view(UUID integration) {
-        Session session = current;
-        if (session != null && session.reference.integrationId().equals(integration)
-                && (session.transport.alive() || "DISCONNECTING".equals(session.state) || "RESTARTING_LOGIN".equals(session.state))) {
+        Session session = sessions.get(integration);
+        if (session != null && (session.transport.alive() || "DISCONNECTING".equals(session.state) || "RESTARTING_LOGIN".equals(session.state))) {
             return new View(session.state, "READY".equals(session.state) && session.connected, session.qr, session.discovering.get(),
                     session.discoveredAt, session.automaticDiscovery, session.authorizing, session.authorizationIssue,
-                    session.codeDelivery, session.resendInSeconds());
+                    session.codeDelivery, session.resendInSeconds(), session.accountName);
         }
-        return new View("UNAVAILABLE", false, null, false, null, false, false, null, null, null);
+        return new View("UNAVAILABLE", false, null, false, null, false, false, null, null, null, null);
     }
 
     synchronized void authorize(UUID integration, String action, String input) {
@@ -242,9 +241,8 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
     }
 
     synchronized boolean disconnect(UUID integration) {
-        Session session = current;
-        if (session != null && session.reference.integrationId().equals(integration)
-                && "DISCONNECTING".equals(session.state)) return false;
+        Session session = sessions.get(integration);
+        if (session != null && "DISCONNECTING".equals(session.state)) return false;
         session = session(integration);
         if ("WAIT_LOGIN".equals(session.state) && !session.authorizationStarted) return false;
         if (!"READY".equals(session.state)) throw ApiProblemException.conflict("Telegram account is not authorized.");
@@ -282,8 +280,8 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
     }
 
     private Session session(UUID integration) {
-        var session = current;
-        if (session == null || !session.reference.integrationId().equals(integration) || !session.transport.alive()) {
+        var session = sessions.get(integration);
+        if (session == null || !session.transport.alive()) {
             throw new TdlibProcess.Unavailable();
         }
         return session;
@@ -332,7 +330,7 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
                     .put("database_encryption_key", key).put("use_message_database", false)
                     .put("use_chat_info_database", false).put("use_file_database", false).put("use_secret_chats", false)
                     .put("api_id", id).put("api_hash", hash).put("system_language_code", "en")
-                    .put("device_model", "Unified Support Inbox").put("application_version", "USI v1");
+                    .put("device_model", "HDInbox").put("application_version", "HDInbox v1");
         } catch (IllegalArgumentException invalid) {
             return null;
         } finally {
@@ -345,9 +343,19 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
     @PreDestroy
     synchronized void shutdown() {
         stopped = true;
-        var session = current;
-        current = null;
-        if (session != null) session.transport.close();
+        closeAll();
+    }
+
+    private void closeAll() {
+        for (var session : java.util.List.copyOf(sessions.values())) {
+            sessions.remove(session.reference.integrationId(), session);
+            session.transport.close();
+        }
+    }
+
+    @Override public boolean signedIn(UUID integration) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM telegram_account_bindings WHERE integration_id = ?)", Boolean.class, integration));
     }
 
     private Path fileDirectory(UUID integrationId) {
@@ -356,7 +364,7 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
 
     record View(String state, boolean connected, String qrUrl, boolean discovering, Instant discoveredAt,
             boolean automaticDiscovery, boolean authorizing, String authorizationIssue, String codeDelivery,
-            Integer resendInSeconds) {}
+            Integer resendInSeconds, String accountName) {}
 
     final class Session {
         final CredentialReference reference;
@@ -383,12 +391,17 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
         private volatile boolean discoverNewChats;
         private final Map<Long, java.util.Set<String>> membership = new ConcurrentHashMap<>();
         private volatile long self;
+        private volatile String accountName;
 
         Session(CredentialReference reference, ObjectNode parameters) {
             this.reference = reference;
             this.parameters = parameters;
             this.transport = new TdlibProcess(json, python, bridge, library,
                     storage.resolve(reference.integrationId().toString()).toAbsolutePath().normalize(), this::update);
+        }
+
+        private boolean active() {
+            return sessions.get(reference.integrationId()) == this;
         }
 
         JsonNode call(ObjectNode request) {
@@ -450,7 +463,7 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
         }
 
         private void update(JsonNode update) {
-            if (current != this || !transport.alive()) return;
+            if (!active() || !transport.alive()) return;
             long chatId = update.path("chat_id").asLong();
             switch (type(update)) {
                 case "updateAuthorizationState" -> authorization(update.path("authorization_state"));
@@ -573,10 +586,17 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
             if (!verifyingIdentity.compareAndSet(false, true)) return;
             Thread.ofVirtual().name("telegram-account-verification").start(() -> {
                 try {
-                    long id = call(payloads.command("getMe")).path("id").asLong();
-                    if (id <= 0 || current != this || !"VERIFYING_ACCOUNT".equals(state)) return;
+                    var me = call(payloads.command("getMe"));
+                    long id = me.path("id").asLong();
+                    if (id <= 0 || !active() || !"VERIFYING_ACCOUNT".equals(state)) return;
+                    if (connectedElsewhere(id)) {
+                        call(payloads.command("logOut"));
+                        state = "ACCOUNT_IN_USE";
+                        return;
+                    }
                     boolean matches = bindIdentity(id);
-                    if (current != this || !"VERIFYING_ACCOUNT".equals(state)) return;
+                    accountName = (me.path("first_name").asText("") + " " + me.path("last_name").asText("")).strip();
+                    if (!active() || !"VERIFYING_ACCOUNT".equals(state)) return;
                     state = matches ? "READY" : "ACCOUNT_MISMATCH";
                     if (matches && connected) discover(automaticDiscovery);
                 } catch (TdlibProcess.Unavailable unavailable) {
@@ -585,6 +605,14 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
                     verifyingIdentity.set(false);
                 }
             });
+        }
+
+        /** The same account in two connections would put every message in the inbox twice. */
+        private boolean connectedElsewhere(long id) {
+            return Boolean.TRUE.equals(jdbc.queryForObject("""
+                    SELECT EXISTS (SELECT 1 FROM telegram_account_bindings b JOIN integrations i ON i.id = b.integration_id
+                        WHERE b.account_user_id = ? AND b.integration_id <> ? AND i.status <> 'DISABLED')
+                    """, Boolean.class, id, reference.integrationId()));
         }
 
         private boolean bindIdentity(long id) {
@@ -641,7 +669,7 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
 
         private void project(long id) {
             var route = channel(id);
-            if (current != this || !"READY".equals(state)) return;
+            if (!active() || !"READY".equals(state)) return;
             if (route != null && (automaticDiscovery || discoverNewChats
                     || policy.resolve(reference.integrationId(), route.externalChannelId()).isPresent())) channels.upsert(route);
             else if (discoveredAt != null) {
@@ -673,7 +701,7 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
                 if (target == null) {
                     // A message sent from this account through USI was revoked in a Telegram client.
                     ownMessages.observe(IntegrationProvider.TELEGRAM, reference.integrationId(), conversation,
-                            conversation, id, null, null, true, occurred);
+                            conversation, id, null, (com.unifiedsupportinbox.messaging.RichText.Body) null, true, occurred);
                     continue;
                 }
                 String event = "account:" + chatId + ":" + id + ":delete";
@@ -688,19 +716,22 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
         /** Only messages USI delivered with a confirmed target are reconciled; other outgoing messages are ignored. */
         private void observeOwnEdit(long chatId, JsonNode message) {
             long id = message.path("id").asLong();
-            if (current != this || !"READY".equals(state) || id <= 0 || message.path("edit_date").asLong() <= 0) return;
+            if (!active() || !"READY".equals(state) || id <= 0 || message.path("edit_date").asLong() <= 0) return;
             var content = message.path("content");
             boolean text = "messageText".equals(type(content));
             if (!text && TdlibPayloads.file(content) == null) return;
             String conversation = Long.toString(chatId);
+            var formatted = content.path(text ? "text" : "caption");
+            var entities = json.createArrayNode();
+            TelegramText.copyTdlib(formatted.path("entities"), entities);
             // getMessage returns the current content, so it is ordered by the time it was observed.
             ownMessages.observe(IntegrationProvider.TELEGRAM, reference.integrationId(), conversation, conversation,
-                    Long.toString(id), null, content.path(text ? "text" : "caption").path("text").asText(), false,
+                    Long.toString(id), null, TelegramText.read(formatted.path("text").asText(), entities).body(), false,
                     Instant.now());
         }
 
         private void accept(JsonNode message, boolean edit) {
-            if (current != this || !"READY".equals(state)) return;
+            if (!active() || !"READY".equals(state)) return;
             var route = channel(message.path("chat_id").asLong());
             var update = payloads.incoming(message, route, self, edit);
             if (update == null) return;
@@ -712,8 +743,28 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
                 if (!name.isEmpty()) update.payload().put("authorName", name.substring(0,
                         name.offsetByCodePoints(0, Math.min(200, name.codePointCount(0, name.length())))));
             }
+            quote(message, update);
             inbound.acceptMessage(reference.integrationId(), update.chatId(), update.sentAt(), update.eventId(),
                     update.payload().toString(), UUID.randomUUID().toString());
+        }
+
+        /** The answered message as this application stored it; anything else stays out. */
+        private void quote(JsonNode message, TdlibPayloads.Incoming update) {
+            var answered = message.path("reply_to");
+            if (!"messageReplyToMessage".equals(type(answered))
+                    || answered.path("chat_id").asLong() != message.path("chat_id").asLong()) return;
+            jdbc.query("""
+                    SELECT COALESCE(m.author_name, u.display_name) AS author, m.body, m.body_format
+                    FROM messages m JOIN cases c ON c.id = m.case_id LEFT JOIN users u ON u.id = m.author_user_id
+                    WHERE c.integration_id = ? AND c.external_conversation_id = ? AND m.external_message_id = ?
+                      AND m.deleted_at IS NULL LIMIT 1
+                    """, row -> {
+                        String words = com.unifiedsupportinbox.messaging.RichText.words(row.getString("body"),
+                                com.unifiedsupportinbox.messaging.MessageBodyFormat.valueOf(row.getString("body_format")));
+                        String chosen = answered.path("quote").path("text").path("text").asText("");
+                        update.payload().putObject("quote").put("author", row.getString("author"))
+                                .put("text", chosen.isBlank() ? words : chosen);
+                    }, reference.integrationId(), update.chatId(), answered.path("message_id").asText());
         }
 
         private void discover(boolean exposeNew) {
@@ -724,7 +775,7 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
                 try {
                     var snapshot = new java.util.HashMap<Long, java.util.Set<String>>();
                     for (String listType : new String[]{"chatListMain", "chatListArchive"}) {
-                        while (current == this && "READY".equals(state)) {
+                        while (active() && "READY".equals(state)) {
                             var request = payloads.command("loadChats").put("limit", 100);
                             request.set("chat_list", payloads.command(listType));
                             var response = call(request);
@@ -733,7 +784,7 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
                                 break;
                             }
                         }
-                        if (current != this || !"READY".equals(state)) return;
+                        if (!active() || !"READY".equals(state)) return;
                         var listing = payloads.command("getChats").put("limit", 20_000);
                         listing.set("chat_list", payloads.command(listType));
                         var result = call(listing);
@@ -743,7 +794,7 @@ class TdlibAccount implements com.unifiedsupportinbox.integration.TelegramAccoun
                         // Never make existing chats unavailable based on a truncated catalog.
                         if (result.path("chat_ids").size() >= 20_000) return;
                     }
-                    if (current == this && "READY".equals(state)) {
+                    if (active() && "READY".equals(state)) {
                         transport.awaitUpdates();
                         membership.keySet().retainAll(snapshot.keySet());
                         snapshot.forEach(membership::put);

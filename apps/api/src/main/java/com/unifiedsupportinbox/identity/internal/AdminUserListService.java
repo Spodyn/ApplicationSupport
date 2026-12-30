@@ -47,9 +47,6 @@ class AdminUserListService {
             String cursor,
             Integer requestedLimit) {
         UsiSessionPrincipal actor = principal(authentication);
-        if (actor.role() != UserRole.ADMIN) {
-            throw ApiProblemException.accessDenied();
-        }
         permissions.requirePermission(actor, PermissionCatalog.MANAGE_USERS);
 
         String normalizedSearch = search == null ? "" : search.strip().toLowerCase(Locale.ROOT);
@@ -72,6 +69,7 @@ class AdminUserListService {
         StringBuilder sql = new StringBuilder("""
                 SELECT u.id, u.email, u.display_name, u.role, u.active,
                        u.valid_from, u.valid_until, u.last_login_at, u.created_at,
+                       p.job_title, p.picture_version,
                        (SELECT count(*) FROM cases c
                         WHERE c.owner_user_id = u.id
                           AND c.status NOT IN ('IGNORED', 'RESOLVED')) AS active_assigned_cases,
@@ -82,6 +80,7 @@ class AdminUserListService {
                              AND s.last_access_time >= (EXTRACT(EPOCH FROM CURRENT_TIMESTAMP) * 1000) - 300000
                        ) AS recently_online
                 FROM users u
+                LEFT JOIN user_profiles p ON p.user_id = u.id
                 WHERE 1 = 1
                 """);
         MapSqlParameterSource params = new MapSqlParameterSource()
@@ -142,7 +141,10 @@ class AdminUserListService {
                 timestamp(rs, "last_login_at"),
                 rs.getLong("active_assigned_cases"),
                 timestamp(rs, "created_at"),
-                permissions.effectivePermissions(rs.getObject("id", UUID.class)));
+                permissions.effectivePermissions(rs.getObject("id", UUID.class)),
+                rs.getString("job_title"),
+                rs.getString("picture_version") == null ? null
+                        : "/api/v1/users/" + rs.getObject("id", UUID.class) + "/picture?v=" + rs.getString("picture_version"));
     }
 
     private static Instant timestamp(ResultSet rs, String column) throws SQLException {
@@ -175,6 +177,8 @@ class AdminUserListService {
             Instant lastLoginAt,
             long activeAssignedCases,
             Instant createdAt,
-            List<String> permissions) {
+            List<String> permissions,
+            String jobTitle,
+            String pictureUrl) {
     }
 }

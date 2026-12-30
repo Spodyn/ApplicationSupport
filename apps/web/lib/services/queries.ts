@@ -1,10 +1,14 @@
 "use client"
 
 import { translate as t } from "@/lib/i18n/catalog"
+import { useId } from "react"
 import { queryOptions, useInfiniteQuery, useIsMutating, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { InboxMode } from "./inbox-preferences"
+import { LOG_EXPORT_LIMIT, type LogEntry, type LogFilters, type LogKind } from "@/lib/domain/logs"
 import type { AccountAppearance, Appearance } from "@/lib/domain/appearance"
+import type { Profile, ProfileInput } from "@/lib/domain/profile"
 import { useRealtimeCase } from "@/lib/realtime/realtime-context"
+import { currentUserQueryKey } from "@/lib/services/current-user"
 import { serviceRegistry } from "./registry"
 import { collectMatchingCaseIds } from "./bulk-selection"
 import { deviceEndpoint, disableDevicePush, enableDevicePush } from "./push-device"
@@ -29,7 +33,10 @@ import type { DirectSendInput } from "./direct-messages"
 import type { AnalyticsFilters } from "@/lib/domain/analytics"
 import type { MailNotificationRule, MailSettingsInput } from "@/lib/domain/mail"
 import type { EmailMailboxInput } from "@/lib/domain/email-mailbox"
-import type { DiscordServerInput, WhatsAppNumberInput } from "@/lib/domain/messaging-channels"
+import type { DiscordServerInput, TeamsPersonalAccount, TeamsPersonalInput, TelegramBot, TelegramBotInput, WhatsAppNumberInput } from "@/lib/domain/messaging-channels"
+import type { EnvironmentCommand, EnvironmentInput } from "@/lib/domain/platform"
+import { jobActive } from "@/lib/domain/platform"
+import type { SenderModeProvider, SenderModeValue } from "@/lib/domain/sender-mode"
 import type { SavedReplyInput } from "@/lib/domain/saved-replies"
 import type { RoutingCatalog, RoutingRuleInput } from "@/lib/domain/routing"
 import type { AiAdminSettings, AiSettingsInput, CaseTranslations } from "@/lib/domain/ai"
@@ -47,11 +54,16 @@ export type AdministrationSectionInput = {
  */
 export const queryKeys = {
   mailSettings: ["mail", "settings"] as const,
+  platformMailSettings: ["mail", "platform-settings"] as const,
   mailRules: ["mail", "rules"] as const,
   mailDeliveries: ["mail", "deliveries"] as const,
   emailMailbox: (integrationId: string) => ["email-mailbox", integrationId] as const,
+  telegramBot: (integrationId: string) => ["telegram-bot", integrationId] as const,
   whatsAppNumber: (integrationId: string) => ["whatsapp-number", integrationId] as const,
   discordServer: (integrationId: string) => ["discord-server", integrationId] as const,
+  teamsPersonal: (integrationId: string) => ["teams-personal", integrationId] as const,
+  senderMode: (integrationId: string) => ["sender-mode", integrationId] as const,
+  nextSender: (provider: SenderModeProvider) => ["next-sender", provider] as const,
   customerNote: (customerId: string) => ["customer-note", customerId] as const,
   customerHistory: (customerId: string) => ["support-inbox", "customer-history", customerId] as const,
   savedReplies: (includeArchived = false) => ["saved-replies", includeArchived ? "all" : "active"] as const,
@@ -59,6 +71,8 @@ export const queryKeys = {
   awayStatus: (accountId: string) => ["away-status", accountId] as const,
   pushStatus: (accountId: string) => ["push-status", accountId] as const,
   pushDevice: (accountId: string) => ["push-device", accountId] as const,
+  twoFactor: () => ["two-factor"] as const,
+  platform: () => ["platform", "environments"] as const,
   aiStatus: () => ["ai", "status"] as const,
   aiSettings: () => ["ai", "settings"] as const,
   aiInsights: (caseIds: string[]) => ["ai", "insights", ...caseIds] as const,
@@ -70,6 +84,7 @@ export const queryKeys = {
   directRecipients: (accountId: string, search: string) => ["direct-recipients", accountId, search] as const,
   currentUser: () => ["current-user"] as const,
   inboxPreferences: (accountId: string) => ["inbox-preferences", accountId] as const,
+  profile: ["user-profile"] as const,
   appearance: (accountId: string) => ["appearance-preferences", accountId] as const,
   inboxCases: (query?: InboxListQuery) => query
     ? ["support-inbox", "cases", query] as const
@@ -122,6 +137,27 @@ export function useSaveInboxPreferences(accountId: string) {
     onSuccess: (mode) => client.setQueryData(queryKeys.inboxPreferences(accountId), mode),
     onSettled: () => client.invalidateQueries({ queryKey: queryKeys.inboxPreferences(accountId) }),
   })
+}
+
+export function useProfile() {
+  return useQuery({ queryKey: queryKeys.profile, queryFn: () => serviceRegistry.profile.get() })
+}
+
+/** The name and picture also show in the menu, private messages and the user list. */
+export function useProfileActions() {
+  const client = useQueryClient()
+  const done = {
+    onSuccess: (profile: Profile) => {
+      client.setQueryData(queryKeys.profile, profile)
+      void client.invalidateQueries({ queryKey: currentUserQueryKey })
+      void client.invalidateQueries({ queryKey: ["administration", "users"] })
+    },
+  }
+  return {
+    save: useMutation({ mutationFn: (input: ProfileInput) => serviceRegistry.profile.save(input), ...done }),
+    savePicture: useMutation({ mutationFn: (picture: Blob) => serviceRegistry.profile.savePicture(picture), ...done }),
+    removePicture: useMutation({ mutationFn: () => serviceRegistry.profile.removePicture(), ...done }),
+  }
 }
 
 export function useAppearancePreference(accountId: string) {
@@ -280,6 +316,14 @@ export function useInboxCases(query?: InboxListQuery, enabled = true) {
     refetchInterval: 15_000,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.nextCursor,
+  })
+}
+
+export function useMessageReaction(caseId: string, messageId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ emoji, active }: { emoji: string; active: boolean }) => serviceRegistry.inbox.setReaction(messageId, emoji, active),
+    onSuccess: () => client.invalidateQueries({ queryKey: queryKeys.inboxMessages(caseId) }),
   })
 }
 
@@ -508,10 +552,11 @@ export function useAdministrationUserActions() {
   return { save, deactivate, delete: deleteUser, issueInvitation, issuePasswordReset, supported: serviceRegistry.administrationUsers.supportsMutations !== false }
 }
 
-export function useAdministrationSettings() {
+/** Loads only the sections these permissions open; asking for others would fail the whole page. */
+export function useAdministrationSettings(permissions: readonly string[]) {
   return useQuery({
-    queryKey: queryKeys.administrationSettings(),
-    queryFn: () => serviceRegistry.administrationSettings.get(),
+    queryKey: [...queryKeys.administrationSettings(), "sections", [...permissions].sort()],
+    queryFn: () => serviceRegistry.administrationSettings.get(permissions),
     refetchInterval: 5000,
   })
 }
@@ -899,12 +944,23 @@ export function useSaveAiSettings() {
   })
 }
 
+/** DEC-AI-LIMIT-001: accepted only from the owner of the service. */
+export function useSaveOwnAiLimit() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (limitCents: number) => serviceRegistry.ai.saveOwnLimit(limitCents),
+    onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: queryKeys.aiSettings() }), client.invalidateQueries({ queryKey: queryKeys.aiStatus() })]),
+  })
+}
+
 /** Topic and urgency of the listed Cases; unclassified Cases are simply missing. */
 export function useCaseInsights(caseIds: string[], enabled: boolean) {
   const ids = [...new Set(caseIds)].sort().slice(0, 200)
   return useQuery({
     queryKey: queryKeys.aiInsights(ids),
     queryFn: () => serviceRegistry.ai.insights(ids),
+    // Tags appear in the background shortly after a Case is created or closed.
+    refetchInterval: 60_000,
     enabled: enabled && ids.length > 0,
     staleTime: 30_000,
     placeholderData: (previous) => previous,
@@ -926,6 +982,16 @@ export function useAiSummary(caseId: string) {
 
 export function useAiReplySuggestion(caseId: string) {
   return useAiTextMutation((draft: string) => serviceRegistry.ai.replySuggestion(caseId, draft))
+}
+
+/** People that can be mentioned with "@"; read once the agent starts typing one. */
+export function useMentionTargets(caseId: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: ["mention-targets", caseId ?? ""] as const,
+    queryFn: () => serviceRegistry.inbox.getMentionTargets(caseId ?? ""),
+    enabled: enabled && Boolean(caseId),
+    staleTime: 5 * 60_000,
+  })
 }
 
 export function useCaseTranslations(caseId: string | undefined, enabled: boolean) {
@@ -1026,6 +1092,59 @@ export function useMailActions() {
   return { saveSettings, sendTest, saveRules }
 }
 
+export function useLogEntries(kind: LogKind, filters: LogFilters) {
+  return useInfiniteQuery({
+    queryKey: ["logs", kind, filters],
+    queryFn: ({ pageParam }) => serviceRegistry.logs.search(kind, filters, pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.nextCursor,
+  })
+}
+
+/** Every entry behind the filters, newest first, up to the export limit. */
+export function useLogExport(kind: LogKind) {
+  return useMutation({
+    mutationFn: async (filters: LogFilters) => {
+      const items: LogEntry[] = []
+      let cursor: string | undefined
+      do {
+        const page = await serviceRegistry.logs.search(kind, filters, cursor, 500)
+        items.push(...page.items)
+        cursor = page.nextCursor
+      } while (cursor && items.length < LOG_EXPORT_LIMIT)
+      return { items, complete: !cursor }
+    },
+  })
+}
+
+export function useLogOptions(kind: LogKind) {
+  return useQuery({ queryKey: ["logs", kind, "options"], queryFn: () => serviceRegistry.logs.options(kind) })
+}
+
+export function usePlatformMailSettings() {
+  return useQuery({
+    queryKey: queryKeys.platformMailSettings,
+    queryFn: () => serviceRegistry.mail.getPlatformSettings(),
+  })
+}
+
+export function usePlatformMailActions() {
+  const client = useQueryClient()
+  const saveSettings = useMutation({
+    mutationFn: ({ input, code }: { input: MailSettingsInput; code: string }) => serviceRegistry.mail.savePlatformSettings(input, code),
+    onSuccess: (settings) => {
+      client.setQueryData(queryKeys.platformMailSettings, settings)
+      // The console says whether the deletion code can be sent.
+      void client.invalidateQueries({ queryKey: queryKeys.platform() })
+    },
+  })
+  const sendTest = useMutation({
+    mutationFn: (recipient?: string) => serviceRegistry.mail.sendPlatformTest(recipient),
+    onSettled: () => client.invalidateQueries({ queryKey: queryKeys.platformMailSettings }),
+  })
+  return { saveSettings, sendTest }
+}
+
 export function useEmailMailbox(integrationId: string | undefined) {
   return useQuery({
     queryKey: queryKeys.emailMailbox(integrationId ?? ""),
@@ -1062,6 +1181,56 @@ export function useWhatsAppNumberActions() {
     },
   })
   return { create, update }
+}
+
+/** DEC-PROVIDER-TELEGRAM-001: one connected Telegram bot. */
+export function useTelegramBot(integrationId: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.telegramBot(integrationId ?? ""),
+    queryFn: () => serviceRegistry.messagingChannels.getTelegramBot(integrationId ?? ""),
+    enabled: Boolean(integrationId),
+  })
+}
+
+/** The token passes through once and is not kept in the mutation cache. */
+export function useTelegramBotActions() {
+  const client = useQueryClient()
+  const saved = (bot: TelegramBot) => {
+    client.setQueryData(queryKeys.telegramBot(bot.integrationId), bot)
+    return client.invalidateQueries({ queryKey: queryKeys.administrationSettings() })
+  }
+  return {
+    create: useMutation({ gcTime: 0, mutationFn: (input: TelegramBotInput) => serviceRegistry.messagingChannels.createTelegramBot(input), onSuccess: saved }),
+    update: useMutation({ gcTime: 0, mutationFn: ({ integrationId, input }: { integrationId: string; input: TelegramBotInput }) =>
+      serviceRegistry.messagingChannels.updateTelegramBot(integrationId, input), onSuccess: saved }),
+  }
+}
+
+/** DEC-TEAMS-PERSONAL-001: one personal Teams account; polled while its sign-in or connection is in progress. */
+export function useTeamsPersonalAccount(integrationId: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.teamsPersonal(integrationId ?? ""),
+    queryFn: () => serviceRegistry.messagingChannels.getTeamsPersonalAccount(integrationId ?? ""),
+    enabled: Boolean(integrationId),
+    refetchInterval: (query) => query.state.data?.state === "READY" ? 15_000 : 2_000,
+  })
+}
+
+export function useTeamsPersonalActions() {
+  const client = useQueryClient()
+  const refresh = () => client.invalidateQueries({ queryKey: queryKeys.administrationSettings() })
+  const onSuccess = (account: TeamsPersonalAccount) => {
+    client.setQueryData(queryKeys.teamsPersonal(account.integrationId), account)
+    return refresh()
+  }
+  const channels = serviceRegistry.messagingChannels
+  return {
+    create: useMutation({ mutationFn: (input: TeamsPersonalInput) => channels.createTeamsPersonalAccount(input), onSuccess }),
+    update: useMutation({ mutationFn: ({ integrationId, input }: { integrationId: string; input: TeamsPersonalInput }) => channels.updateTeamsPersonalAccount(integrationId, input), onSuccess }),
+    login: useMutation({ mutationFn: (integrationId: string) => channels.loginTeamsPersonal(integrationId), onSuccess }),
+    logout: useMutation({ mutationFn: (integrationId: string) => channels.logoutTeamsPersonal(integrationId), onSuccess }),
+    refreshChats: useMutation({ mutationFn: (integrationId: string) => channels.refreshTeamsPersonalChats(integrationId), onSuccess: refresh }),
+  }
 }
 
 /** DEC-DISCORD-CHANNEL-001: one connected Discord server. */
@@ -1117,4 +1286,107 @@ export function useEmailMailboxActions() {
     },
   })
   return { create, update }
+}
+
+/** DEC-SENDER-MODE-001: the sender of one connection. */
+export function useSenderMode(integrationId: string) {
+  return useQuery({
+    queryKey: queryKeys.senderMode(integrationId),
+    queryFn: () => serviceRegistry.senderModes.get(integrationId),
+  })
+}
+
+export function useSenderModeActions(integrationId: string) {
+  const client = useQueryClient()
+  const refresh = () => client.invalidateQueries({ queryKey: queryKeys.senderMode(integrationId) })
+  const change = useMutation({
+    mutationFn: ({ mode, version }: { mode: SenderModeValue; version: number }) =>
+      serviceRegistry.senderModes.change(integrationId, mode, version),
+    onSettled: refresh,
+  })
+  const plan = useMutation({ mutationFn: (mode: SenderModeValue) => serviceRegistry.senderModes.plan(integrationId, mode), onSettled: refresh })
+  const connect = useMutation({ mutationFn: () => serviceRegistry.senderModes.startConnect(integrationId) })
+  const disconnect = useMutation({ mutationFn: () => serviceRegistry.senderModes.disconnect(integrationId), onSettled: refresh })
+  return { change, plan, connect, disconnect }
+}
+
+/** DEC-MANY-CONNECTIONS-001: the sender chosen in the wizard for the connection that is about to be added. */
+export function useNextSender(provider: SenderModeProvider) {
+  const client = useQueryClient()
+  const state = useQuery({
+    queryKey: queryKeys.nextSender(provider),
+    queryFn: () => serviceRegistry.senderModes.getNext(provider),
+  })
+  const choose = useMutation({
+    mutationFn: (mode: SenderModeValue) => serviceRegistry.senderModes.chooseNext(provider, mode),
+    onSettled: () => client.invalidateQueries({ queryKey: queryKeys.nextSender(provider) }),
+  })
+  return { state, choose }
+}
+
+export function useTwoFactor() {
+  return useQuery({ queryKey: queryKeys.twoFactor(), queryFn: () => serviceRegistry.twoFactor.status() })
+}
+
+/** Each opened setup form gets its own new key, which is dropped when the form closes. */
+export function useTwoFactorSetup() {
+  const form = useId()
+  return useQuery({ queryKey: [...queryKeys.twoFactor(), "setup", form], queryFn: () => serviceRegistry.twoFactor.begin(),
+    staleTime: Infinity, gcTime: 0, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false })
+}
+
+/** Secrets and codes pass through once and are not kept in the query cache. */
+export function useTwoFactorActions() {
+  const client = useQueryClient()
+  const refresh = async () => {
+    await Promise.all([
+      client.invalidateQueries({ queryKey: queryKeys.twoFactor() }),
+      client.invalidateQueries({ queryKey: currentUserQueryKey }),
+    ])
+  }
+  return {
+    confirm: useMutation({
+      mutationFn: ({ password, code }: { password: string; code: string }) => serviceRegistry.twoFactor.confirm(password, code),
+      gcTime: 0, onSuccess: refresh,
+    }),
+    disable: useMutation({
+      mutationFn: ({ password, code }: { password: string; code: string }) => serviceRegistry.twoFactor.disable(password, code),
+      gcTime: 0, onSuccess: refresh,
+    }),
+    reset: useMutation({ mutationFn: ({ userId, code }: { userId: string; code?: string }) => serviceRegistry.twoFactor.reset(userId, code), gcTime: 0 }),
+  }
+}
+
+/** DEC-PLATFORM-001: refreshes quickly while the server agent works, otherwise now and then. */
+export function usePlatform() {
+  return useQuery({
+    queryKey: queryKeys.platform(),
+    queryFn: () => serviceRegistry.platform.overview(),
+    refetchInterval: (query) => query.state.data?.environments.some((environment) => jobActive(environment.job)) ? 2_000 : 15_000,
+  })
+}
+
+export function usePlatformActions() {
+  const client = useQueryClient()
+  const onSettled = () => client.invalidateQueries({ queryKey: queryKeys.platform() })
+  const create = useMutation({ mutationFn: (input: EnvironmentInput) => serviceRegistry.platform.create(input), onSettled })
+  const command = useMutation({
+    mutationFn: ({ id, command: requested }: { id: string; command: EnvironmentCommand }) => serviceRegistry.platform.command(id, requested), onSettled,
+  })
+  const inviteAdmin = useMutation({
+    mutationFn: ({ id, admin }: { id: string; admin: { email: string; fullName: string } }) => serviceRegistry.platform.inviteAdmin(id, admin), onSettled,
+  })
+  const takeLink = useMutation({
+    mutationFn: ({ id, email }: { id: string; email: string }) => serviceRegistry.platform.takeLink(id, email), gcTime: 0, onSettled,
+  })
+  const archive = useMutation({
+    mutationFn: ({ id, name, code }: { id: string; name: string; code: string }) => serviceRegistry.platform.archive(id, name, code), gcTime: 0, onSettled,
+  })
+  const restore = useMutation({ mutationFn: (id: string) => serviceRegistry.platform.restore(id), onSettled })
+  const extend = useMutation({ mutationFn: ({ id, months }: { id: string; months: number }) => serviceRegistry.platform.extend(id, months), onSettled })
+  const aiLimit = useMutation({ mutationFn: ({ id, limitCents }: { id: string; limitCents: number }) => serviceRegistry.platform.aiLimit(id, limitCents), onSettled })
+  const sendDeletionCode = useMutation({ mutationFn: (id: string) => serviceRegistry.platform.sendDeletionCode(id), onSettled })
+  const deleteNow = useMutation({ mutationFn: ({ id, code }: { id: string; code: string }) => serviceRegistry.platform.deleteNow(id, code), gcTime: 0, onSettled })
+  const pending = [create, command, inviteAdmin, takeLink, archive, restore, extend, aiLimit, sendDeletionCode, deleteNow].some((mutation) => mutation.isPending)
+  return { create, command, inviteAdmin, takeLink, archive, restore, extend, aiLimit, sendDeletionCode, deleteNow, pending }
 }

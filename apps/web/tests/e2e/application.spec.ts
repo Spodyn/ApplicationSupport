@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises"
+import { resolve } from "node:path"
 import { expect, test, type Page, type Locator } from "@playwright/test"
 import type { CaseOperationalDeadline } from "@usi/api-client/generated"
 
@@ -10,7 +11,7 @@ const authenticatedSession = {
   displayName: "Anna Kowalska",
   role: "ADMIN",
   createdAt: "2024-01-12T08:00:00.000Z",
-  effectivePermissions: ["manage_users"],
+  effectivePermissions: ["manage_users", "manage_integrations", "manage_sla", "manage_schedule", "manage_notifications"],
 }
 
 const caseId = "018f0000-0000-7000-8000-000000000201"
@@ -120,13 +121,53 @@ for (const english of [true, false]) {
   })
 }
 
+test("an administrator turns tagging of closed Cases on and statistics show and filter the tags (DEC-AI-CASE-TAGS-001)", async ({ page }) => {
+  await preparePage(page, true, { english: true })
+  await page.route("**/api/v1/auth/me", route => route.fulfill({ json: { ...authenticatedSession, effectivePermissions: [...authenticatedSession.effectivePermissions, "view_global_statistics"] } }))
+  let tagOnClose = false
+  const saved: unknown[] = []
+  const adminView = () => ({ aiEnabled: false, translationEnabled: false, translationMonthlyLimit: 500000, topics: ["Awaria", "Pytanie"], version: 1,
+    aiConfigured: true, aiProvider: "Google Gemini", aiQuotaExhausted: false, translationConfigured: false, translationUsedThisMonth: 0, translationWarning: false, tagOnClose })
+  await page.route("**/api/v1/ai/status", (route) => route.fulfill({ json: { aiAvailable: false, aiQuotaExhausted: false,
+    translationAvailable: false, translationLimitReached: false, targetLanguage: "pl", topics: ["Awaria", "Pytanie"], caseTagsAvailable: tagOnClose } }))
+  await page.route("**/api/v1/admin/ai/settings", (route) => {
+    if (route.request().method() === "PUT") {
+      saved.push(route.request().postDataJSON())
+      tagOnClose = true
+    }
+    return route.fulfill({ json: adminView() })
+  })
+  const generatedAt = new Date().toISOString()
+  const base = { createdAt: generatedAt, resolvedAt: generatedAt, customerId: "customer", customerName: "Acme", platform: "slack", sourceChannel: "sandbox",
+    status: "resolved", workflowStatus: "RESOLVED", statusLabel: "Resolved", priority: "medium", tags: [] as string[], slaState: "met", resolutionReason: "resolved" }
+  await page.route("**/api/v1/statistics/records*", (route) => route.fulfill({ json: { generatedAt, global: true, reportingTimezone: "UTC", users: [], records: [
+    { ...base, id: "1", tags: tagOnClose ? ["Awaria"] : [] }, { ...base, id: "2", tags: tagOnClose ? ["Awaria"] : [] }, { ...base, id: "3" },
+  ] } }))
+
+  await page.goto("/statistics")
+  await expect(page.locator("[data-tags-empty]")).toContainText("Tagging is off")
+
+  await page.goto("/settings?tab=ai")
+  await page.getByRole("switch", { name: "Tag Cases when they are closed" }).click()
+  await page.getByRole("button", { name: "Save changes" }).click()
+  await expect.poll(() => saved).toEqual([expect.objectContaining({ tagOnClose: true, aiEnabled: false, topics: ["Awaria", "Pytanie"], version: 1 })])
+
+  await page.goto("/statistics")
+  await expect(page.locator("[data-tag-row='Awaria']")).toContainText("2")
+  await expect(page.locator("[data-tag-row='']")).toContainText("No tag")
+  await page.locator("[data-tag-row='Awaria']").getByRole("button", { name: "Awaria" }).click()
+  await expect(page.locator("[data-tag-row]")).toHaveCount(1)
+  await expect(page.locator("[data-metric='resolved']")).toContainText("2")
+})
+
 for (const english of [true, false]) {
   test(`statistics localizes chart legends and only the unassigned identity in ${english ? "English" : "Polish"}`, async ({ page }) => {
     await preparePage(page, true, { english })
+    await page.route("**/api/v1/auth/me", route => route.fulfill({ json: { ...authenticatedSession, effectivePermissions: ["view_global_statistics"] } }))
     const generatedAt = new Date().toISOString()
     const base = { createdAt: generatedAt, customerName: "Nie przypisano", platform: "slack", sourceChannel: "sandbox",
       status: "verification", workflowStatus: "OPEN", statusLabel: "OPEN", priority: "medium", tags: [], slaState: "met" }
-    await page.route("**/api/v1/statistics/records", route => route.fulfill({ json: {
+    await page.route("**/api/v1/statistics/records*", route => route.fulfill({ json: {
       generatedAt, global: true, reportingTimezone: "UTC", users: [], records: [
         { ...base, id: "unmapped", reference: "CASE-UNMAPPED", customerId: "00000000-0000-0000-0000-000000000000" },
         { ...base, id: "literal", reference: "CASE-LITERAL", customerId: "actual-customer" },
@@ -455,10 +496,10 @@ test("a unified provider filter clears a selected conversation from another plat
   expect(fixture.requests.some(url => url.searchParams.get("provider") === "TEAMS")).toBe(true)
 })
 
-test("an administrator reactivates an inactive account and copies a one-time token", async ({ page, context }) => {
+test("an administrator reactivates an inactive account and copies a one-time link", async ({ page, context }) => {
   await preparePage(page, true, { english: true })
   await context.grantPermissions(["clipboard-read", "clipboard-write"])
-  await page.route("**/api/v1/auth/me", (route) => route.fulfill({ json: { ...authenticatedSession, role: "ADMIN", effectivePermissions: ["manage_users"] } }))
+  await page.route("**/api/v1/auth/me", (route) => route.fulfill({ json: { ...authenticatedSession, role: "ADMIN", effectivePermissions: ["manage_users", "manage_integrations", "manage_sla", "manage_schedule", "manage_notifications"] } }))
   const inactiveId = "018f0000-0000-7000-8000-000000000888"
   const account = (id: string, fullName: string, email: string, active: boolean) => ({ id, email, fullName, role: "USER", active,
     presence: "offline", validFrom: null, validUntil: null, lastLoginAt: null, activeAssignedCases: 0, permissions: [],
@@ -491,7 +532,7 @@ test("an administrator reactivates an inactive account and copies a one-time tok
   const dialog = page.getByRole("dialog")
   await dialog.getByRole("button", { name: "Copy", exact: true }).click()
   await expect(dialog.getByRole("button", { name: "Copied", exact: true })).toBeVisible()
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("test-only-one-time-token")
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(new URL("/activate#invitation=test-only-one-time-token", page.url()).href)
 })
 
 for (const english of [true, false]) {
@@ -1028,7 +1069,7 @@ async function prepareSettingsApi(page: Page, options: { forbidden?: boolean; pr
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
         general: { organizationName: "Test organization", interfaceLanguage: "pl", compactMode: false },
         rolePermissions: [{ role: "admin", permissions: ["manage_users", "manage_integrations"] }, { role: "user", permissions: [] }],
-        warningBeforeDeadlineMinutes: 15, businessHoursOnly: true,
+        warningBeforeDeadlineMinutes: 15, businessHoursOnly: true, twoFactorPolicy: "OFF",
       }) })
       return
     }
@@ -1218,18 +1259,24 @@ test("Settings explains provider setup and links to the source of credentials", 
   await page.goto("/settings")
   await page.getByRole("tab", { name: "Connection guide", exact: true }).click()
   const guide = page.getByRole("tabpanel", { name: "Connection guide" })
+  for (const channel of ["slack", "teams", "telegram", "whatsapp", "email", "discord", "teams_personal"]) {
+    await guide.locator(`[data-guide-channel='${channel}']`).click()
+    await expect(guide.locator("[data-setup-guide]").first()).toBeVisible()
+  }
+  await guide.locator("[data-guide-channel='slack']").click()
   await expect(guide.getByRole("heading", { name: "Slack", exact: true })).toBeVisible()
-  await expect(guide.getByRole("heading", { name: "Microsoft Teams", exact: true })).toBeVisible()
-  await expect(guide.getByRole("heading", { name: "Telegram", exact: true })).toBeVisible()
+  await guide.getByText("Requirements and help", { exact: true }).click()
+  await expect(guide.getByRole("heading", { name: "Required permissions" })).toBeVisible()
+  await expect(guide.getByRole("heading", { name: "Common problems" })).toBeVisible()
   await expect(guide.getByRole("link", { name: "Slack apps" })).toHaveAttribute("href", "https://api.slack.com/apps")
+  await guide.locator("[data-guide-channel='teams']").click()
+  await expect(guide.getByRole("heading", { name: "Microsoft Teams", exact: true })).toBeVisible()
   await expect(guide.getByRole("link", { name: "Teams Developer Portal" })).toHaveAttribute("href", "https://dev.teams.microsoft.com/")
-  await expect(guide.getByText(/manually enable monitoring for the selected conversation/)).toBeVisible()
-  await expect(guide.getByRole("heading", { name: "Required permissions" })).toHaveCount(3)
-  await expect(guide.getByRole("heading", { name: "Common problems" })).toHaveCount(3)
   await expect(guide.getByRole("link", { name: "IDs and secret in Microsoft Entra" })).toHaveAttribute("href", "https://entra.microsoft.com/")
   await page.getByRole("tab", { name: "Integrations", exact: true }).click()
   await page.getByRole("button", { name: "Add communication channel" }).click()
   await page.locator("[data-wizard-provider='telegram']").click()
+  await page.getByRole("radio", { name: /^Shared support account/ }).click()
   await page.getByRole("button", { name: "Next: Telegram application details" }).click()
   const credentials = page.getByRole("dialog", { name: "Telegram application credentials" })
   await expect(credentials.getByRole("link", { name: "Telegram API development tools" })).toHaveAttribute("href", "https://my.telegram.org/apps")
@@ -1257,7 +1304,7 @@ for (const look of ["VIOLET", "PRECISION"] as const) {
       await page.keyboard.press("Escape")
       await page.goto("/settings")
       await page.getByRole("tab", { name: "Connection guide", exact: true }).click()
-      await expect(page.getByRole("heading", { name: "Required permissions" }).first()).toBeVisible()
+      await expect(page.locator("[data-setup-guide]").first()).toBeVisible()
       await page.screenshot({ path: `test-results/browser/guide-${look}-${theme}.png` })
     })
   }
@@ -1339,7 +1386,7 @@ test("real API Case opens, is marked read, claimed, and receives one persisted s
   await expect(conversation.locator("[data-quoted-message]")).toContainText("Hello from Slack - USI test 1")
   await conversation.getByLabel("Treść odpowiedzi").fill("USI test reply")
   await conversation.getByRole("button", { name: "Wyślij" }).click()
-  await expect(conversation.getByRole("paragraph").filter({hasText:/^USI test reply$/})).toBeVisible()
+  await expect(conversation.locator(".usi-body").filter({hasText:/^USI test reply$/})).toBeVisible()
   expect(sends).toEqual(["USI test reply"])
   expect(replyTargets).toEqual([inboundMessageId])
   await expect(conversation.locator("[data-quoted-message]")).toHaveCount(0)
@@ -1426,7 +1473,7 @@ test("changing attachments after a failed send uses a fresh idempotency key", as
   await conversation.getByRole("button", { name: "Wyślij" }).click()
   // The editor still contains this text while the asynchronous upload/send runs.
   // Wait for the persisted conversation message, not the textarea's text node.
-  await expect(conversation.locator("p").filter({ hasText: "Retry with evidence" })).toBeVisible()
+  await expect(conversation.locator(".usi-body").filter({ hasText: "Retry with evidence" })).toBeVisible()
 
   await expect.poll(() => sendKeys.length).toBe(2)
   expect(sendKeys[0]).toMatch(/^[0-9a-f-]{36}$/)
@@ -1508,6 +1555,70 @@ test("deleted provider message remains muted with its text, author and clean doc
   await expect(deleted.getByRole("link", { name: /retained.pdf/ })).toHaveAttribute("href", /\/attachments\//)
 })
 
+test("files open in the built-in viewer and can be downloaded", async ({ page }) => {
+  await preparePage(page, true)
+  await page.addInitScript(() => Object.defineProperty(navigator, "pdfViewerEnabled", { get: () => true }))
+  const violations: string[] = []
+  page.on("console", (message) => { if (/Content Security Policy/i.test(message.text())) violations.push(message.text()) })
+  const office = "application/vnd.openxmlformats-officedocument."
+  const samples = [
+    ["umowa.pdf", "application/pdf", "sample.pdf"], ["zdjecie.png", "image/png", "sample.png"],
+    ["pismo.docx", `${office}wordprocessingml.document`, "sample.docx"],
+    ["dane.xlsx", `${office}spreadsheetml.sheet`, "sample.xlsx"],
+    ["lista.csv", "text/plain", "imię;kwota\nŁucja;12"], ["notatka.txt", "text/plain", "<b>zwykły tekst</b>"],
+    ["prezentacja.pptx", `${office}presentationml.presentation`, "sample.pptx"],
+  ]
+  await page.route("**/api/v1/cases/*/messages*", (route) => route.fulfill({ json: { items: [{ ...inboundMessage,
+    attachments: samples.map(([fileName, type], index) => ({ id: `018f0000-0000-7000-8000-00000000030${index}`, fileName,
+      sizeBytes: 2048, contentType: type, detectedContentType: type, scanStatus: "CLEAN" })),
+  }], nextCursor: null } }))
+  let failNext = false
+  await page.route("**/api/v1/cases/*/attachments/**", async (route) => {
+    if (failNext) { failNext = false; return route.fulfill({ status: 503, body: "" }) }
+    const [, type, sample] = samples[Number(/0030(\d)/.exec(route.request().url())![1])]
+    const body = sample.startsWith("sample.")
+      ? await readFile(resolve(__dirname, "../../../api/src/test/resources/attachments/preview-fixtures", sample)) : sample
+    await route.fulfill({ contentType: type, body })
+  })
+  await page.goto("/cases")
+  await page.locator(`button[data-case-id="${caseId}"]`).click()
+
+  await expect(page.getByRole("link", { name: "Pobierz umowa.pdf", exact: true })).toHaveAttribute("download", "")
+  await page.getByRole("button", { name: "Otwórz umowa.pdf", exact: true }).click()
+  const viewer = page.getByRole("dialog")
+  await expect(viewer.getByRole("heading", { name: "umowa.pdf" })).toBeVisible()
+  await expect(viewer.locator("iframe")).toHaveAttribute("src", /\/attachments\/018f0000-0000-7000-8000-000000000300\/pdf\/umowa\.pdf#/)
+  await expect(viewer.getByRole("link", { name: "Pobierz oryginał" })).toHaveAttribute("href", /\/attachments\/018f0000-0000-7000-8000-000000000300$/)
+  await expect(viewer.getByText("1 / 7")).toBeVisible()
+
+  await viewer.getByRole("button", { name: "Następny plik" }).click()
+  await expect(viewer.getByRole("img", { name: "zdjecie.png" })).toBeVisible()
+  await viewer.getByRole("button", { name: "Powiększ" }).click()
+  await expect(viewer.getByRole("button", { name: "Dopasuj" })).toHaveAttribute("aria-pressed", "false")
+  await viewer.getByRole("button", { name: "Następny plik" }).click()
+  await expect(viewer.getByText("Uproszczony podgląd. Układ strony może się różnić od oryginału.")).toBeVisible()
+  await viewer.getByRole("button", { name: "Następny plik" }).click()
+  await expect(viewer.getByRole("table")).toBeVisible()
+  await viewer.getByRole("button", { name: "Następny plik" }).click()
+  await expect(viewer.getByRole("cell", { name: "Łucja" })).toBeVisible()
+  failNext = true
+  await viewer.getByRole("button", { name: "Następny plik" }).click()
+  await expect(viewer.getByText("Nie udało się otworzyć pliku")).toBeVisible()
+  await viewer.getByRole("button", { name: "Spróbuj ponownie" }).click()
+  await expect(viewer.getByText("<b>zwykły tekst</b>")).toBeVisible()
+  await viewer.getByRole("button", { name: "Następny plik" }).click()
+  await expect(viewer.getByText("Tego pliku nie da się pokazać w aplikacji")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(viewer).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "Otwórz prezentacja.pptx" })).toHaveCount(0)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole("button", { name: "Otwórz dane.xlsx", exact: true }).click()
+  await expect(viewer.getByRole("table")).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  expect(violations).toEqual([])
+})
+
 test("a rejected file explains its type mismatch and has no download link", async ({page}) => {
   await preparePage(page,true,{english:true})
   await page.route("**/api/v1/cases/*/messages*",route=>route.fulfill({json:{items:[{...inboundMessage,
@@ -1529,7 +1640,7 @@ test("API user directory opens a fresh account editor for an authorized administ
       body: JSON.stringify({
         ...authenticatedSession,
         role: "ADMIN",
-        effectivePermissions: ["manage_users"],
+        effectivePermissions: ["manage_users", "manage_integrations", "manage_sla", "manage_schedule", "manage_notifications"],
       }),
     })
   })
@@ -1665,6 +1776,7 @@ for (const look of ["VIOLET", "PRECISION"] as const) {
       await page.getByRole("tab", { name: "Integrations", exact: true }).click()
       await page.getByRole("button", { name: "Add communication channel" }).click()
       await page.locator("[data-wizard-provider='telegram']").click()
+      await page.getByRole("radio", { name: /^Shared support account/ }).click()
       await page.getByRole("button", { name: "Next: Telegram application details" }).click()
       const dialog = page.getByRole("dialog", { name: "Telegram account" })
       await dialog.getByRole("button", { name: "Connect with QR code" }).click()
@@ -1967,6 +2079,25 @@ test("composer Enter sends once with attachments, Shift+Enter preserves newlines
   expect(state.sends).toHaveLength(1)
 })
 
+test("a picture that loads late keeps the newest message in view unless the agent reads history", async ({ page }) => {
+  await preparePage(page, true, { incomingBody: "Wiersz\n".repeat(120) })
+  await page.goto("/cases")
+  await page.locator(`button[data-case-id="${caseId}"]`).click()
+  const scroller = page.locator("[data-conversation-scroller]")
+  await expect(scroller.locator('[data-message-kind="customer"]')).toHaveCount(1)
+  const loadPicture = () => scroller.evaluate((element) => new Promise<number>((resolve) => {
+    const picture = document.createElement("img")
+    picture.onload = () => requestAnimationFrame(() => resolve(element.scrollHeight - element.scrollTop - element.clientHeight))
+    picture.style.cssText = "display:block;flex:none"
+    picture.src = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="400"/>')}`
+    element.firstElementChild!.prepend(picture)
+  }))
+  expect(await loadPicture()).toBeLessThan(2)
+  await scroller.evaluate((element) => { element.scrollTop = 0 })
+  await page.waitForTimeout(100)
+  expect(await loadPicture()).toBeGreaterThan(300)
+})
+
 for (const width of [1440, 820, 390, 320]) {
   test(`long incoming and outgoing messages wrap without page overflow at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 })
@@ -1999,11 +2130,13 @@ for (const width of [1440, 820, 390, 320]) {
     })
     expect(actionFits).toBe(true)
     for (const kind of ["customer", "support"]) {
-      const text = panel.locator(`[data-message-kind="${kind}"] p`).first()
+      const text = panel.locator(`[data-message-kind="${kind}"] .usi-body`).first()
       await expect(text).toHaveText(long.replace(`[${link}](${link})`, link))
       expect(await text.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
       expect(await text.evaluate((node) => getComputedStyle(node).whiteSpace)).toBe("pre-wrap")
-      await expect(text.getByRole("link")).toHaveAttribute("href", link)
+      // A bare address is a link too, not only one with its own label.
+      await expect(text.getByRole("link")).toHaveCount(2)
+      await expect(text.getByRole("link").last()).toHaveAttribute("href", link)
     }
     await page.screenshot({ path: testInfo.outputPath("wrapped-incoming.png") })
     await panel.locator('[data-message-kind="support"]').last().scrollIntoViewIfNeeded()
@@ -2175,7 +2308,7 @@ test("resolved Case indicators use neutral gray without changing the workflow en
   await page.goto("/cases")
   const list = page.locator(`button[data-case-id="${caseId}"]`)
   await expect(list).toHaveAttribute("data-tone", "terminal")
-  await expect(list.getByText("SLA —", {exact: true})).toHaveAttribute("data-sla-tone", "paused")
+  await expect(list.getByText("SLA -", {exact: true})).toHaveAttribute("data-sla-tone", "paused")
   const status = page.getByRole("region", { name: /Rozmowa Slack Test Customer/ })
     .getByText("Rozwiązane", {exact: true})
   await expect(status).toHaveAttribute("data-status-tone", "terminal")
@@ -2366,7 +2499,7 @@ for (const english of [true, false]) {
     await expect(message).toHaveAttribute('data-message-deleted', 'true')
     await expect(message).toContainText(english ? 'This message was deleted.' : 'Wiadomość została usunięta.')
     await expect(message).toContainText('Provider confirmed replacement')
-    expect(commands).toEqual([{action: 'EDIT', body: 'Provider confirmed replacement', expectedRevision: 0}, {action: 'DELETE', body: null, expectedRevision: 1}])
+    expect(commands).toEqual([{action: 'EDIT', body: 'Provider confirmed replacement', bodyFormat: 'PLAIN_TEXT', expectedRevision: 0}, {action: 'DELETE', body: null, expectedRevision: 1}])
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await page.screenshot({path: testInfo.outputPath(english ? 'message-actions-dark.png' : 'message-actions-mobile-light.png'), animations: 'disabled'})
   })
@@ -2478,6 +2611,7 @@ test("Settings connects a support mailbox with a write-only password and reports
   await page.getByRole("tab", { name: "Integrations" }).click()
   await page.getByRole("button", { name: "Add communication channel" }).click()
   await page.locator("[data-wizard-provider='email']").click()
+  await page.getByRole("button", { name: "Next: mailbox details" }).click()
   const dialog = page.getByRole("dialog", { name: "Add e-mail mailbox" })
   await expect(dialog.getByText("A new e-mail creates a new case")).toBeVisible()
   await expect(dialog.getByLabel("IMAP server")).toHaveValue("imap.gmail.com")
@@ -2511,7 +2645,11 @@ test("forgot password sends a neutral request and an e-mailed link prefills the 
   // The single credential endpoint (QA decision) completes both invitation and reset tokens.
   await page.route(/\/api\/v1\/auth\/(password-reset\/request|credentials\/complete)$/, async (route) => {
     expect(route.request().headers()["x-xsrf-token"]).toBe("e2e-csrf")
-    requests.push({ path: new URL(route.request().url()).pathname, body: route.request().postDataJSON() })
+    const body = route.request().postDataJSON()
+    requests.push({ path: new URL(route.request().url()).pathname, body })
+    // The account has two-factor sign-in on: the link alone is not enough, and a wrong code keeps it usable.
+    if (body.token && body.twoFactorCode !== "654321") return route.fulfill({ status: body.twoFactorCode ? 400 : 401,
+      contentType: "application/problem+json", json: { code: body.twoFactorCode ? "TWO_FACTOR_CODE_INVALID" : "TWO_FACTOR_REQUIRED", title: "Code", status: body.twoFactorCode ? 400 : 401 } })
     await route.fulfill({ status: new URL(route.request().url()).pathname.endsWith("/request") ? 202 : 204 })
   })
   await page.goto("/login")
@@ -2523,15 +2661,23 @@ test("forgot password sends a neutral request and an e-mailed link prefills the 
 
   const token = "test-only-reset-link-0123456789"
   await page.goto("/activate#reset=" + token)
-  await expect(page.getByLabel("One-time token")).toHaveValue(token)
+  await expect(page.getByText("Type a new password for your account.")).toBeVisible()
+  await expect(page.getByLabel("One-time token")).toHaveCount(0)
   expect(new URL(page.url()).hash).toBe("")
   await page.getByLabel("New password", { exact: true }).fill("test-only-credential-123")
   await page.getByLabel("Confirm password").fill("test-only-credential-123")
+  await page.getByRole("button", { name: "Set password" }).click()
+  await page.getByLabel("Code from the app").fill("111111")
+  await page.getByRole("button", { name: "Set password" }).click()
+  await expect(page.getByRole("alert").filter({ hasText: "code" })).toBeVisible()
+  await page.getByLabel("Code from the app").fill("654321")
   await page.getByRole("button", { name: "Set password" }).click()
   await expect(page.getByRole("heading", { name: "Password set" })).toBeVisible()
   expect(requests).toEqual([
     { path: "/api/v1/auth/password-reset/request", body: { email: "anna.kowalska@firma.pl" } },
     { path: "/api/v1/auth/credentials/complete", body: { token, password: "test-only-credential-123" } },
+    { path: "/api/v1/auth/credentials/complete", body: { token, password: "test-only-credential-123", twoFactorCode: "111111" } },
+    { path: "/api/v1/auth/credentials/complete", body: { token, password: "test-only-credential-123", twoFactorCode: "654321" } },
   ])
   expect(externalRequests).toEqual([])
 })
@@ -2748,7 +2894,7 @@ test("AI summary, reply suggestion, urgency and on-click translation go through 
   await expect(sent.locator("[data-translation-origin]")).toContainText("Dziękujemy, sprawdzamy eksport faktur.")
 
   await page.getByRole("button", { name: "Summarize" }).click()
-  await expect(page.locator("[data-ai-summary]")).toContainText("AI limit for today used up")
+  await expect(page.locator("[data-ai-summary]")).toContainText("AI limit used up")
   await expect(page.locator("[data-ai-quota]")).toHaveText("AI limit for today used up")
   await expect(page.getByRole("button", { name: "Summarize" })).toBeDisabled()
 
@@ -2774,7 +2920,7 @@ test("WhatsApp is connected from the wizard with write-only credentials and a cl
   const writes: unknown[] = []
   const view = { integrationId: numberId, displayName: "Helpline", status: "ENABLED", phoneNumberId: "106540352242922",
     displayPhoneNumber: "+48 555 000 111", defaultCustomerId: customer.id, accessTokenConfigured: true, appSecretConfigured: true,
-    webhookUrl: `http://127.0.0.1/api/v1/provider-callbacks/whatsapp/${numberId}`, verifyToken: "test-only-verify-token", connectedAt: "2026-12-04T09:00:00Z" }
+    webhookUrl: `http://127.0.0.1/api/v1/provider-callbacks/whatsapp/${numberId}`, webhookRegistered: false, verifyToken: "test-only-verify-token", connectedAt: "2026-12-04T09:00:00Z" }
   await page.route("**/api/v1/admin/customers", (route) => route.fulfill({ json: [customer] }))
   await page.route("**/api/v1/admin/integrations/whatsapp", async (route) => {
     expect(route.request().headers()["x-xsrf-token"]).toBe("e2e-csrf")
@@ -2802,7 +2948,8 @@ test("WhatsApp is connected from the wizard with write-only credentials and a cl
   await expect(configured.locator("[data-whatsapp-webhook]")).toContainText("test-only-verify-token")
   await expect(configured.getByLabel(/^Access token/)).toHaveValue("")
   expect(writes).toEqual([{ displayName: null, phoneNumberId: "106540352242922", defaultCustomerId: customer.id,
-    accessToken: "test-only-whatsapp-token", appSecret: "test-only-whatsapp-app-secret" }])
+    accessToken: "test-only-whatsapp-token", appSecret: "test-only-whatsapp-app-secret",
+    businessAccountId: null, registrationPin: null }])
   await expect(page.getByText("test-only-whatsapp-token")).toHaveCount(0)
 
   await page.goto(`/cases?caseId=${caseId}`)

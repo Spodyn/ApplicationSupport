@@ -21,7 +21,7 @@ import type { AdministrationSettingsRepository } from "@/lib/services/administra
 import { mapApiChannel } from "./channel-adapter"
 import { browserApiTransport } from "./http-transport"
 
-type ApiProvider = "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL" | "WHATSAPP" | "DISCORD"
+type ApiProvider = "SLACK" | "TEAMS" | "TELEGRAM" | "EMAIL" | "WHATSAPP" | "DISCORD" | "TEAMS_PERSONAL"
 
 type ApiIntegration = {
   id: string
@@ -153,6 +153,8 @@ type ApiOrganizationSettings = {
   rolePermissions: AdministrationSettings["rolePermissions"]
   warningBeforeDeadlineMinutes: number
   businessHoursOnly: boolean
+  twoFactorPolicy: AdministrationSettings["twoFactorPolicy"]
+  administratorTwoFactorRequired?: boolean
 }
 
 const scheduleDays = [
@@ -224,6 +226,7 @@ function apiProvider(channel: Channel): ApiProvider {
   if (channel === "email") return "EMAIL"
   if (channel === "whatsapp") return "WHATSAPP"
   if (channel === "discord") return "DISCORD"
+  if (channel === "teams_personal") return "TEAMS_PERSONAL"
   return "TELEGRAM"
 }
 
@@ -401,7 +404,7 @@ async function getOutOfOfficePreview(): Promise<ApiOutOfOfficePreview> {
 }
 
 async function saveOutOfOffice(
-  policy: AdministrationSettings["outOfOffice"],
+  policy: NonNullable<AdministrationSettings["outOfOffice"]>,
 ): Promise<ApiOutOfOfficePolicy> {
   if (outOfOfficeVersion === undefined) {
     outOfOfficeVersion = (await getOutOfOffice()).version
@@ -424,7 +427,7 @@ async function getSlaPolicy(): Promise<ApiSlaPolicy> {
   return browserApiTransport.request<ApiSlaPolicy>({ method: "GET", path: "/api/v1/admin/sla-policy" })
 }
 
-async function saveSlaPolicy(settings: AdministrationSettings["sla"]): Promise<ApiSlaPolicy> {
+async function saveSlaPolicy(settings: NonNullable<AdministrationSettings["sla"]>): Promise<ApiSlaPolicy> {
   if (slaPolicyVersion === undefined) slaPolicyVersion = (await getSlaPolicy()).version
   const current = await getSlaPolicy()
   const saved = await browserApiTransport.request<ApiSlaPolicy>({
@@ -621,18 +624,20 @@ export const apiAdministrationSettingsRepository: AdministrationSettingsReposito
   async getResync(id) { return mapResyncView(await browserApiTransport.request<ApiResyncView>({ method: "GET", path: `/api/v1/admin/integrations/${encodeURIComponent(id)}/resync` })) },
   async saveResync(id, settings) { return mapResyncSettings(await browserApiTransport.request<ApiResyncSettings>({ method: "PUT", path: `/api/v1/admin/integrations/${encodeURIComponent(id)}/resync`, body: settings })) },
   async startResync(id, mode, from) { return browserApiTransport.request({ method: "POST", path: `/api/v1/admin/integrations/${encodeURIComponent(id)}/resync`, body: { mode, from } }) },
-  async get() {
+  async get(permissions) {
+    const may = <T, F>(permission: string, load: () => Promise<T>, otherwise: F): Promise<T | F> =>
+      permissions.includes(permission) ? load() : Promise.resolve(otherwise)
     const [organization, integrations, customers, channels, businessHours, notifications, notificationDeliveries, outOfOffice, outOfOfficePreview, sla] = await Promise.all([
       getOrganizationSettings(),
-      listIntegrations(),
-      listCustomers(),
-      listChannels(),
-      getBusinessHours(),
-      listNotifications(),
-      listNotificationDeliveries(),
-      getOutOfOffice(),
-      getOutOfOfficePreview(),
-      getSlaPolicy(),
+      may("manage_integrations", listIntegrations, []),
+      may("manage_integrations", listCustomers, []),
+      may("manage_integrations", listChannels, []),
+      may("manage_schedule", getBusinessHours, undefined),
+      may("manage_notifications", listNotifications, []),
+      may("manage_notifications", listNotificationDeliveries, []),
+      may("manage_schedule", getOutOfOffice, undefined),
+      may("manage_schedule", getOutOfOfficePreview, undefined),
+      may("manage_sla", getSlaPolicy, undefined),
     ])
     if (integrations.some((integration) => integration.platform === "teams")) {
       const modes = await browserApiTransport.request<ApiTeamsConversationSetting[]>({ method: "GET", path: "/api/v1/admin/teams-conversation-settings" })
@@ -650,17 +655,19 @@ export const apiAdministrationSettingsRepository: AdministrationSettingsReposito
       rolePermissions: organization.rolePermissions,
       integrations,
       customers,
-      schedule: mapApiBusinessHours(businessHours),
+      twoFactorPolicy: organization.twoFactorPolicy,
+      administratorTwoFactorRequired: organization.administratorTwoFactorRequired ?? false,
+      schedule: businessHours && mapApiBusinessHours(businessHours),
       channels,
       notifications,
       notificationDeliveries,
-      outOfOffice: {
+      outOfOffice: outOfOffice && {
         enabled: outOfOffice.enabled,
         template: outOfOffice.template,
         sendOncePerClosure: outOfOffice.sendOncePerClosure,
-        previewMessage: outOfOfficePreview.message,
+        previewMessage: outOfOfficePreview?.message,
       },
-      sla: {
+      sla: sla && {
         firstResponseMinutes: sla.firstResponseMinutes,
         nextResponseMinutes: sla.nextResponseMinutes ?? 30,
         customerWaitingMinutes: sla.customerWaitingMinutes ?? 1440,
@@ -687,7 +694,7 @@ export const apiAdministrationSettingsRepository: AdministrationSettingsReposito
       return (await saveNotifications(value as NotificationDestination[])) as AdministrationSettings[K]
     }
     if (key === "outOfOffice") {
-      const saved = await saveOutOfOffice(value as AdministrationSettings["outOfOffice"])
+      const saved = await saveOutOfOffice(value as NonNullable<AdministrationSettings["outOfOffice"]>)
       return {
         enabled: saved.enabled,
         template: saved.template,
@@ -695,8 +702,8 @@ export const apiAdministrationSettingsRepository: AdministrationSettingsReposito
       } as AdministrationSettings[K]
     }
     if (key === "sla") {
-      const saved = await saveSlaPolicy(value as AdministrationSettings["sla"])
-      const existing = value as AdministrationSettings["sla"]
+      const saved = await saveSlaPolicy(value as NonNullable<AdministrationSettings["sla"]>)
+      const existing = value as NonNullable<AdministrationSettings["sla"]>
       await browserApiTransport.request<ApiOrganizationSettings>({
         method: "PUT", path: "/api/v1/admin/settings/sla-display", body: {
           warningBeforeDeadlineMinutes: existing.warningBeforeDeadlineMinutes,
@@ -716,6 +723,12 @@ export const apiAdministrationSettingsRepository: AdministrationSettingsReposito
         method: "PUT", path: "/api/v1/admin/settings/general", body: value,
       })
       return saved.general as AdministrationSettings[K]
+    }
+    if (key === "twoFactorPolicy") {
+      const saved = await browserApiTransport.request<ApiOrganizationSettings>({
+        method: "PUT", path: "/api/v1/admin/settings/two-factor-policy", body: { policy: value },
+      })
+      return saved.twoFactorPolicy as AdministrationSettings[K]
     }
     if (key === "rolePermissions") {
       const roles = value as AdministrationSettings["rolePermissions"]
@@ -775,7 +788,7 @@ export const apiAdministrationSettingsRepository: AdministrationSettingsReposito
   async configureIntegration(input) {
     const provider = input.platform === "teams" ? "teams" : "slack"
     const body = provider === "teams"
-      ? { displayName: input.displayName, team: input.team ?? input.workspaceId, defaultCustomerId: input.defaultCustomerId, automaticDiscovery: input.automaticDiscovery ?? true }
+      ? { displayName: input.displayName, team: input.team ?? input.workspaceId, defaultCustomerId: input.defaultCustomerId, automaticDiscovery: input.automaticDiscovery ?? true, application: input.application }
       : { displayName: input.displayName, workspaceExternalId: input.workspaceId, workspaceName: input.workspaceName || input.displayName, secretRef: input.secretRef || undefined, automaticDiscovery: input.automaticDiscovery ?? true }
     const integration = await browserApiTransport.request<ApiIntegration>({ method: input.id ? "PUT" : "POST",
       path: input.id ? `/api/v1/admin/integrations/${encodeURIComponent(input.id)}/${provider}` : `/api/v1/admin/integrations/${provider}`, body })

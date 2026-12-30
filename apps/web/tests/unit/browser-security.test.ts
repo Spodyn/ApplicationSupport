@@ -8,6 +8,8 @@ describe("browser security policy", () => {
     expect(policy).toContain("frame-ancestors 'none'")
     expect(policy).toContain("form-action 'self'")
     expect(policy).toContain("object-src 'none'")
+    // Own PDF attachments open in the viewer; another address can never be framed.
+    expect(policy.split("; ").find((item) => item.startsWith("frame-src"))).toBe("frame-src 'self'")
     expect(policy).toContain("base-uri 'none'")
     expect(policy).not.toContain("unsafe-eval")
     expect(policy.split(";").find((item) => item.trim().startsWith("script-src"))).not.toContain("unsafe-inline")

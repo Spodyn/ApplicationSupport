@@ -52,7 +52,7 @@ class DiscordMessageDeliveryProvider implements MessageDeliveryProvider {
         String channel = DiscordGatewayProtocol.snowflake(command.externalConversationId());
         if (channel == null) return DeliveryResult.permanentFailure("DISCORD_INVALID_CHANNEL");
         if (!attachments.findByMessageId(command.messageId()).isEmpty()) return DeliveryResult.permanentFailure("ATTACHMENTS_UNSUPPORTED");
-        String body = command.body() == null ? "" : command.body();
+        String body = command.body() == null ? "" : com.unifiedsupportinbox.messaging.RichText.words(command.body(), command.bodyFormat());
         if (body.isBlank()) return DeliveryResult.permanentFailure("MESSAGE_EMPTY");
         if (body.length() > MAX_TEXT) return DeliveryResult.permanentFailure("MESSAGE_TOO_LONG");
         String threadKey = DiscordGatewayProtocol.snowflake(command.externalThreadKey());

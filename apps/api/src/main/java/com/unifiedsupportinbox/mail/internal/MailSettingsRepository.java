@@ -22,40 +22,45 @@ class MailSettingsRepository {
         this.jdbc = jdbc;
     }
 
-    MailSettings load() {
-        return jdbc.queryForObject("SELECT " + COLUMNS + " FROM mail_settings WHERE id = 1", (rs, row) -> map(rs));
+    MailSettings load(Scope scope) {
+        return jdbc.queryForObject("SELECT " + COLUMNS + " FROM mail_settings WHERE id = ?", (rs, row) -> map(rs), scope.id);
     }
 
-    MailSettings lock() {
-        return jdbc.queryForObject("SELECT " + COLUMNS + " FROM mail_settings WHERE id = 1 FOR UPDATE", (rs, row) -> map(rs));
+    MailSettings lock(Scope scope) {
+        return jdbc.queryForObject("SELECT " + COLUMNS + " FROM mail_settings WHERE id = ? FOR UPDATE", (rs, row) -> map(rs), scope.id);
     }
 
+    /** Whether the company's own mail is on. */
     boolean enabled() {
-        Boolean enabled = jdbc.queryForObject("SELECT enabled FROM mail_settings WHERE id = 1", Boolean.class);
-        return Boolean.TRUE.equals(enabled);
+        return enabled(Scope.COMPANY);
     }
 
-    void update(MailSettings next, UUID actor) {
+    boolean enabled(Scope scope) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT enabled FROM mail_settings WHERE id = ?", Boolean.class, scope.id));
+    }
+
+    void update(Scope scope, MailSettings next, UUID actor) {
         jdbc.update("""
                 UPDATE mail_settings SET enabled = ?, host = ?, port = ?, security = ?, username = ?,
                     password_ciphertext = ?, from_address = ?, from_name = ?, reply_to = ?,
                     version = version + 1, updated_by = ?, updated_at = now()
-                WHERE id = 1
+                WHERE id = ?
                 """, next.enabled(), next.host(), next.port(), next.security().name(), next.username(),
-                next.passwordCiphertext(), next.fromAddress(), next.fromName(), next.replyTo(), actor);
+                next.passwordCiphertext(), next.fromAddress(), next.fromName(), next.replyTo(), actor, scope.id);
     }
 
-    void recordTest(boolean sent, String errorCode) {
+    void recordTest(Scope scope, boolean sent, String errorCode) {
         jdbc.update("""
                 UPDATE mail_settings SET last_test_at = now(), last_test_outcome = ?, last_test_error_code = ?
-                WHERE id = 1
-                """, sent ? "SENT" : "FAILED", errorCode);
+                WHERE id = ?
+                """, sent ? "SENT" : "FAILED", errorCode, scope.id);
     }
 
     Organization organization() {
-        return jdbc.query("SELECT organization_name, interface_language FROM organization_settings LIMIT 1",
-                        (rs, row) -> new Organization(rs.getString(1), MailLocale.of(rs.getString(2))))
-                .stream().findFirst().orElse(new Organization("Unified Support Inbox", MailLocale.PL));
+        // Every e-mail is in English for now, whatever language the interface uses.
+        return jdbc.query("SELECT organization_name FROM organization_settings LIMIT 1",
+                        (rs, row) -> new Organization(rs.getString(1), MailLocale.EN))
+                .stream().findFirst().orElse(new Organization("HDInbox", MailLocale.EN));
     }
 
     private static MailSettings map(ResultSet rs) throws SQLException {
@@ -78,6 +83,18 @@ class MailSettingsRepository {
 
     private static Instant instant(Timestamp value) {
         return value == null ? null : value.toInstant();
+    }
+
+    /** Whose mail it is: the company's, or the owner's console (DEC-PLATFORM-MAIL-001). */
+    enum Scope {
+        COMPANY(1),
+        PLATFORM(2);
+
+        private final int id;
+
+        Scope(int id) {
+            this.id = id;
+        }
     }
 
     enum MailSecurity {
