@@ -1,5 +1,9 @@
 {
   admin off
+  on_demand_tls {
+    # A certificate is requested only for a company that answers here, never for an invented name.
+    ask http://127.0.0.1:9180/
+  }
 }
 
 {$USI_SITE_ADDRESS} {
@@ -32,4 +36,51 @@
 # Optional second name, such as the bare domain, that only leads to the application.
 {$USI_REDIRECT_ADDRESS:http://redirect.invalid} {
   redir https://{$USI_PUBLIC_HOST}{uri} 302
+}
+
+# Companies (compose.companies.yaml): https://<company>.<domain> leads to the entrance of that company's environment, which
+# joins the shared network under the name usi-env-<company>. Adding or removing a company changes nothing here.
+*.{$USI_COMPANY_DOMAIN:companies.invalid} {
+  tls {
+    on_demand
+  }
+  header {
+    X-USI-Environment company
+    Strict-Transport-Security "max-age=31536000"
+    -Server
+  }
+  @company header_regexp company Host ^([a-z][a-z0-9-]{1,29}[a-z0-9])\.
+  handle @company {
+    reverse_proxy usi-env-{re.company.1}:80 {
+      header_up -Forwarded
+      lb_try_duration 5s
+    }
+  }
+  handle {
+    respond 404
+  }
+  handle_errors {
+    header Cache-Control no-store
+    header Content-Type "text/plain; charset=utf-8"
+    respond "Ta firma jest teraz niedostępna. / This company is not available now." 503
+  }
+}
+
+# Answers the question above, inside this container only.
+http://127.0.0.1:9180 {
+  bind 127.0.0.1
+  @company vars_regexp company {query.domain} ^([a-z][a-z0-9-]{1,29}[a-z0-9])\.{$USI_COMPANY_DOMAIN:companies.invalid}$
+  handle @company {
+    rewrite * /
+    reverse_proxy usi-env-{re.company.1}:80 {
+      # Any answer proves that the environment exists.
+      @answered status 2xx 3xx 4xx 5xx
+      handle_response @answered {
+        respond 200
+      }
+    }
+  }
+  handle {
+    respond 404
+  }
 }

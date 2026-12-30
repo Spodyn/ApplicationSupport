@@ -71,11 +71,33 @@ class StagingComposeTests(unittest.TestCase):
                 f"USI_{name.upper()}_IMAGE=hdinbox/{name}@sha256:{'c' * 64}\n" for name in IMAGES), encoding="utf-8")
             process_env = {key: value for key, value in os.environ.items() if not key.startswith(("USI_", "COMPOSE_", "STAGING_"))}
             cls.model = json.loads(subprocess.check_output(["docker", "compose", "--env-file", str(env_file), "-f", str(ROOT / "infra/staging/compose.yaml"), "config", "--format", "json"], env=process_env, text=True))
+            with env_file.open("a", encoding="utf-8") as target:
+                target.write("USI_COMPANY_DOMAIN=example.test\n")
+            cls.companies = json.loads(subprocess.check_output(["docker", "compose", "--env-file", str(env_file), "-f", str(ROOT / "infra/staging/compose.yaml"),
+                "-f", str(ROOT / "infra/staging/compose.companies.yaml"), "config", "--format", "json"], env=process_env, text=True))
 
     def test_only_caddy_has_published_ports(self):
         self.assertEqual({name for name, service in self.model["services"].items() if service.get("ports")}, {"caddy"})
         self.assertEqual({p["target"] for p in self.model["services"]["caddy"]["ports"]}, {80, 443})
         self.assertTrue(self.model["networks"]["data"]["internal"])
+
+    def test_companies_open_nothing_new_to_the_network(self):
+        services = self.companies["services"]
+        self.assertEqual({name for name, service in services.items() if service.get("ports")}, {"caddy", "api", "clamav"})
+        self.assertEqual([("127.0.0.1", 8080)], [(p["host_ip"], p["target"]) for p in services["api"]["ports"]])
+        self.assertEqual([("172.17.0.1", 3310)], [(p["host_ip"], p["target"]) for p in services["clamav"]["ports"]])
+        self.assertEqual(["caddy"], [name for name, service in services.items() if "companies" in service["networks"]])
+        self.assertTrue(self.companies["networks"]["companies"]["external"])
+        self.assertEqual("https://{slug}.example.test", services["api"]["environment"]["USI_PLATFORM_ENVIRONMENT_URL"])
+        self.assertNotIn("USI_PLATFORM_ENVIRONMENT_URL", self.model["services"]["api"]["environment"])
+
+    def test_certificates_are_requested_only_for_existing_companies(self):
+        caddy = (ROOT / "infra/staging/Caddyfile").read_text(encoding="utf-8")
+        self.assertIn("ask http://127.0.0.1:9180/", caddy)
+        self.assertEqual(1, caddy.count("    on_demand\n"))
+        block = caddy.split("http://127.0.0.1:9180 {", 1)[1]
+        self.assertIn("bind 127.0.0.1", block)
+        self.assertIn("usi-env-{re.company.1}:80", block)
 
     def test_api_uses_mounted_secrets_and_verified_private_tls(self):
         api = self.model["services"]["api"]
@@ -108,7 +130,7 @@ class StagingComposeTests(unittest.TestCase):
 
     def test_second_name_only_redirects_and_is_off_by_default(self):
         caddy = (ROOT / "infra/staging/Caddyfile").read_text(encoding="utf-8")
-        block = caddy.split("{$USI_REDIRECT_ADDRESS:http://redirect.invalid} {", 1)[1]
+        block = caddy.split("{$USI_REDIRECT_ADDRESS:http://redirect.invalid} {", 1)[1].split("\n}\n", 1)[0]
         self.assertIn("redir https://{$USI_PUBLIC_HOST}{uri} 302", block)
         self.assertNotIn("reverse_proxy", block)
         self.assertEqual(self.model["services"]["caddy"]["environment"]["USI_REDIRECT_ADDRESS"], "http://redirect.invalid")

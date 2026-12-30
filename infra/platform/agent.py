@@ -37,7 +37,10 @@ DEFAULTS = {
     # The owner's Gemini key and whether infra/staging/compose.gemini.yaml passes requests on. Without a file companies have no AI.
     "geminiKeyFile": None, "geminiRelay": False,
     "bind": "127.0.0.1", "scannerHost": "host.docker.internal", "scannerPort": 3310,
-    "postgresImage": "postgres:18.7", "rabbitmqImage": "rabbitmq:4.3.9-management",
+    # A Docker network shared with the server's public entrance, which then leads https://<slug>.<domain> here.
+    "entranceNetwork": None,
+    "postgresImage": "postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579",
+    "rabbitmqImage": "rabbitmq:4.3.9-management@sha256:4dd5091df47a8845d0f25425ffed8597a19921d60921d262709cead0405167f0",
     "caddyImage": "caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0",
     "minioImage": "usi/minio:RELEASE.2025-10-15T17-29-55Z-usi1", "mcImage": "usi/minio-mc:RELEASE.2025-08-13T08-35-41Z-usi1",
 }
@@ -49,6 +52,10 @@ class Failed(Exception):
     def __init__(self, code):
         super().__init__(code)
         self.code = code
+
+
+def public_https(url):
+    return url.startswith("https://")
 
 
 def other(colour):
@@ -64,8 +71,14 @@ def write(path, text, mode=0o600):
     os.replace(temporary, path)
 
 
-def proxy_config(active, fallback):
+def proxy_config(active, fallback, behind_proxy=False):
     """The entrance of one environment. Pages opened before an update may still ask for the previous version's files."""
+    # The public entrance replaces what a visitor claims about their address, so its headers can be believed.
+    trusted = """
+    servers {
+        trusted_proxies static private_ranges
+        trusted_proxies_strict
+    }""" if behind_proxy else ""
     missing = f"""
             @missing status 404
             handle_response @missing {{
@@ -73,7 +86,7 @@ def proxy_config(active, fallback):
             }}""" if fallback else ""
     return f"""{{
     auto_https off
-    grace_period 30s
+    grace_period 30s{trusted}
 }}
 :80 {{
     encode zstd gzip
@@ -186,7 +199,11 @@ class Environment:
             "USI_SCANNER_HOST": s["scannerHost"], "USI_SCANNER_PORT": s["scannerPort"], "USI_POSTGRES_IMAGE": s["postgresImage"],
             "USI_RABBITMQ_IMAGE": s["rabbitmqImage"], "USI_CADDY_IMAGE": s["caddyImage"], "USI_MINIO_IMAGE": s["minioImage"],
             "USI_MC_IMAGE": s["mcImage"],
+            # On an HTTPS address the session never travels unencrypted and administrators need the second step.
+            "USI_PUBLIC_HTTPS": str(public_https(data["url"])).lower(),
         }
+        if s["entranceNetwork"]:
+            lines.update(USI_ENTRANCE_NETWORK=s["entranceNetwork"], USI_ENTRANCE_SHARED="true")
         self.share_gemini(lines)
         for colour in COLOURS:
             lines[f"USI_API_{colour.upper()}"] = images[colour]["api"]
@@ -240,7 +257,7 @@ class Environment:
         return True
 
     def route(self, active, fallback=None):
-        write(self.root / "proxy/Caddyfile", proxy_config(active, fallback), 0o644)
+        write(self.root / "proxy/Caddyfile", proxy_config(active, fallback, public_https(self.load()["url"])), 0o644)
 
     def reload(self):
         self.compose("exec", "-T", "caddy", "caddy", "reload", "--config", "/etc/usi/Caddyfile", "--adapter", "caddyfile", timeout=60)

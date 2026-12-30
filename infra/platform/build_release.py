@@ -3,6 +3,9 @@
 
   build_release.py --state DIR --version 2026.12.25 [--api-base IMAGE --jar FILE]
 
+  build_release.py --state DIR --version 2026.12.25 --api-image IMAGE --web-image IMAGE
+
+With --api-image and --web-image it offers images that were already built from this source, after the same checks.
 With --api-base the API image is the given earlier image with a freshly built jar, which avoids compiling TDLib again.
 """
 import argparse
@@ -50,9 +53,13 @@ def main():
     parser.add_argument("--version", required=True)
     parser.add_argument("--api-base")
     parser.add_argument("--jar", type=Path)
+    parser.add_argument("--api-image")
+    parser.add_argument("--web-image")
     arguments = parser.parse_args()
     if not RELEASE.fullmatch(arguments.version):
         parser.error("A version may contain letters, digits, dots, hyphens and underscores")
+    if bool(arguments.api_image) != bool(arguments.web_image):
+        parser.error("Give both images or none")
     listing = arguments.state / "releases.json"
     releases = json.loads(listing.read_text(encoding="utf-8")) if listing.exists() else []
     if any(entry["version"] == arguments.version for entry in releases):
@@ -83,8 +90,13 @@ def main():
             build(*label, "-t", api, context)
 
     with ThreadPoolExecutor() as pool:
-        for done in [pool.submit(build_api), pool.submit(build, *label, "-f", str(ROOT / "apps/web/Dockerfile"), "-t", web, str(ROOT))]:
-            done.result()
+        if arguments.api_image:
+            # Own names: removing or rebuilding the source tag never changes a released version.
+            for source, image in ((arguments.api_image, api), (arguments.web_image, web)):
+                subprocess.run(["docker", "tag", source, image], check=True)
+        else:
+            for done in [pool.submit(build_api), pool.submit(build, *label, "-f", str(ROOT / "apps/web/Dockerfile"), "-t", web, str(ROOT))]:
+                done.result()
         # Separate caches: two scanners cannot share one.
         found = [hole for holes in pool.map(scan, (api, web), ("usi-trivy-api", "usi-trivy-web")) for hole in holes]
     if found:

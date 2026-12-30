@@ -30,6 +30,34 @@ so that it knows the new versions, and make a backup before a new database versi
 
 Database changes must work with both versions at once. Add first; remove in a later version, marked `-- contract: <version>`.
 
+Images that already run on the server are offered without building them again, after the same two checks:
+`build_release.py --state DIR --version V --api-image IMAGE --web-image IMAGE`.
+
+## Installing the agent on a server
+
+The server runs `infra/staging` ([STAGING_SERVER.md](../../docs/STAGING_SERVER.md)). A company gets the address
+`https://<company>.<USI_COMPANY_DOMAIN>`:
+
+```
+visitor --HTTPS--> main Caddy --network hdinbox-companies--> usi-env-<company> (its own Caddy) --> its web and API
+```
+
+The main Caddy finds the company by its name in that network, so adding or removing one changes no configuration. It asks for a
+certificate at the first visit and only when the company's entrance answers. A stopped company is answered with 503.
+
+1. DNS: one record `*.<USI_COMPANY_DOMAIN>` with the server's address, without a proxy in front.
+2. `docker network create --internal hdinbox-companies`
+3. `USI_COMPANY_DOMAIN` in `state/runtime.env`, and `-f compose.yaml -f compose.companies.yaml` in every compose command of the main installation.
+4. This folder as `/srv/hdinbox/app/platform`, and `/srv/hdinbox/platform/settings.json`: `{"entranceNetwork": "hdinbox-companies"}`.
+5. A release (above) with `--state /srv/hdinbox/platform`.
+6. `hdinbox-agent.service` into `/etc/systemd/system`, then `systemctl daemon-reload && systemctl enable --now hdinbox-agent`.
+
+The service reads the token from the main installation's `core/usi.platform.agent-token`; there is no second copy. What it does is in
+`journalctl -u hdinbox-agent`. After changing files of the agent: `systemctl restart hdinbox-agent`.
+
+One new company takes about 1 GB of memory (measured on 2026-12-30), more with use, and about 0.8 GB extra during an update. Docker's default address pools have room for
+about nine companies (three networks each); more need `default-address-pools` in `/etc/docker/daemon.json`.
+
 ## Proof
 
 `python infra/platform/acceptance.py --state DIR SLUG` signs a test administrator in and keeps reading and writing through the public
@@ -60,8 +88,9 @@ Restoring replaces the data and interrupts work: `python infra/platform/agent.py
 A backup on the same disk does not survive the loss of the server. Copy `backups` **and separately** the environment's `core` folder (it
 holds the key; without it no backup can be read) to another place before the first real customer.
 
-## Not ready for the internet yet
+## Not ready for customers yet
 
-Environments run with the `local` profile behind a plain HTTP entrance on `127.0.0.1`. Before a real customer: a public entrance with TLS that
-sets the client address (and `trusted_proxies` in the inner Caddy), the `prod` profile, encrypted storage traffic, an off-site backup,
-server monitoring, and an independent security test.
+Environments run with the `local` profile. On an HTTPS address the agent turns on secure session cookies, required two-factor sign-in for
+administrators and the visitor's real address. Before a real customer: the `prod` profile, encrypted storage traffic, an off-site backup,
+server monitoring, and an independent security test. Give customers a domain separate from the owner's own installation, because a
+subdomain can set cookies for the name above it.

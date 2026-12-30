@@ -155,6 +155,25 @@ class AgentTest(unittest.TestCase):
         self.assertNotIn("web-green", text)
         self.assertIn("web-blue", agent.proxy_config("green", "blue"))
 
+    def test_visitor_address_is_believed_only_behind_the_public_entrance(self):
+        self.assertNotIn("trusted_proxies", agent.proxy_config("blue", None))
+        self.assertIn("trusted_proxies static private_ranges", agent.proxy_config("blue", None, True))
+
+    def variables(self, url, **settings):
+        environment = agent.Environment(self.state, "acme", {**agent.DEFAULTS, **settings})
+        images = {colour: {"api": "api:1", "web": "web:1"} for colour in agent.COLOURS}
+        environment.write_variables({"url": url, "port": 8202}, images)
+        return dict(line.split("=", 1) for line in (environment.root / "variables.env").read_text(encoding="utf-8").splitlines())
+
+    def test_https_address_secures_the_session_and_joins_the_public_entrance(self):
+        local = self.variables("http://acme.localhost:8202")
+        self.assertEqual("false", local["USI_PUBLIC_HTTPS"])
+        self.assertNotIn("USI_ENTRANCE_NETWORK", local)
+        public = self.variables("https://acme.example.test", entranceNetwork="hdinbox-companies")
+        self.assertEqual(("true", "hdinbox-companies", "true"),
+                         (public["USI_PUBLIC_HTTPS"], public["USI_ENTRANCE_NETWORK"], public["USI_ENTRANCE_SHARED"]))
+        self.assertEqual("https://acme.example.test", public["USI_CALLBACK_URL"])
+
     def test_values_cannot_leave_the_curl_configuration(self):
         text = agent.curl_config("t" * 64, "/x", {"email": 'a"\nurl = "http://evil'})
         self.assertEqual(1, sum(line.startswith("url") for line in text.splitlines()))
@@ -200,6 +219,38 @@ class ReleaseScanTest(unittest.TestCase):
         self.assertEqual([], build_release.vulnerabilities({}))
 
 
+class ReleaseFromImagesTest(unittest.TestCase):
+    def offer(self, found):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        arguments = ["build_release.py", "--state", folder.name, "--version", "3", "--api-image", "a:1", "--web-image", "w:1"]
+        with mock.patch.object(sys, "argv", arguments), mock.patch.object(build_release, "scan", return_value=found), \
+                mock.patch.object(build_release.subprocess, "run") as run, mock.patch("builtins.print"):
+            try:
+                build_release.main()
+            except SystemExit:
+                pass
+        listing = Path(folder.name) / "releases.json"
+        return [call.args[0] for call in run.call_args_list], json.loads(listing.read_text(encoding="utf-8")) if listing.exists() else None
+
+    def test_existing_images_get_their_own_names_and_are_not_built_again(self):
+        commands, releases = self.offer([])
+        self.assertEqual([["docker", "tag", "a:1", "usi-release-api:3"], ["docker", "tag", "w:1", "usi-release-web:3"]], commands)
+        self.assertEqual([{"version": "3", "api": "usi-release-api:3", "web": "usi-release-web:3"}], releases)
+
+    def test_existing_images_with_a_fixable_hole_are_not_offered(self):
+        self.assertIsNone(self.offer(["CVE-1"])[1])
+
+
+class ServiceTest(unittest.TestCase):
+    def test_agent_service_gets_its_token_as_a_file_and_writes_only_its_folder(self):
+        unit = (ROOT / "infra/platform/hdinbox-agent.service").read_text(encoding="utf-8")
+        self.assertRegex(unit, r"--token-file /\S+/usi\.platform\.agent-token\n")
+        self.assertIn("ProtectSystem=strict", unit)
+        self.assertEqual(["ReadWritePaths=/srv/hdinbox/platform"], [line for line in unit.splitlines() if line.startswith("ReadWritePaths")])
+        self.assertIn("--console http://127.0.0.1:", unit)
+
+
 class ComposeTest(unittest.TestCase):
     def test_data_services_are_not_published_and_containers_are_restricted(self):
         text = (ROOT / "infra/platform/compose.environment.yaml").read_text(encoding="utf-8")
@@ -207,6 +258,9 @@ class ComposeTest(unittest.TestCase):
         self.assertNotIn("privileged: true", text)
         self.assertNotIn("docker.sock", text)
         self.assertEqual(3, text.count("cap_drop: [ALL]"))
+        # Only the entrance joins the network shared between companies.
+        self.assertEqual(1, text.count("entrance: {aliases:"))
+        self.assertIn("SERVER_SERVLET_SESSION_COOKIE_SECURE: ${USI_PUBLIC_HTTPS:-false}", text)
 
 
 if __name__ == "__main__":

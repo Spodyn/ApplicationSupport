@@ -10,7 +10,7 @@ The former deployment over VPN to the previous server was removed on 2026-12-30.
 ## What runs there
 
 - `infra/staging/compose.yaml`: Caddy, web, API, PostgreSQL 18, RabbitMQ, MinIO and ClamAV.
-- Only Caddy has published ports (80 and 443). It obtains and renews the HTTPS certificate by itself. `/actuator`,
+- Only Caddy has ports published to the network (80 and 443). It obtains and renews the HTTPS certificate by itself. `/actuator`,
   `/api/v1/provisioning` and `/api/v1/platform-agent` are answered with 404 from the network.
 - Web and API run as non-root users, with read-only file systems and without capabilities.
 - Data lives in named volumes. Never run `down --volumes` on the server.
@@ -36,6 +36,13 @@ A second name that only leads to the application, such as the bare domain, goes 
 Values that are not secret go to `state/runtime.env`: `USI_PUBLIC_HOST`, image names, `USI_SLACK_CLIENT_ID`,
 `USI_TEAMS_APP_ID`, `USI_TEAMS_CLIENT_ID`, `USI_TEAMS_TENANT_ID`, `USI_TEAMS_PERSONAL_BRIDGE`, `USI_PLATFORM_ENABLED`,
 `USI_PLATFORM_OWNER_EMAIL` and `USI_PLATFORM_DELETION_EMAIL` (receives the code for deleting a removed company early). Two-factor sign-in of the platform owner cannot be turned off here.
+
+## Companies
+
+A server that also runs companies' environments adds `infra/staging/compose.companies.yaml` and the agent; the steps are in
+[infra/platform/README.md](../infra/platform/README.md#installing-the-agent-on-a-server). It publishes two ports that the network cannot
+reach: the API for the agent on `127.0.0.1:8082`, and the malware scanner on Docker's bridge address for the companies' containers.
+`USI_COMPANY_DOMAIN` in `runtime.env` is the domain above their addresses.
 
 ### Gemini refuses the location of the server
 

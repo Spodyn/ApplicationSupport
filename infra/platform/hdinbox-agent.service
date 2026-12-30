@@ -1,0 +1,20 @@
+[Unit]
+Description=HDInbox server agent for company environments
+After=docker.service network-online.target
+Wants=docker.service network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 /srv/hdinbox/app/platform/agent.py --state /srv/hdinbox/platform --console http://127.0.0.1:8082 --token-file /srv/hdinbox/state/core/usi.platform.agent-token
+Environment=HOME=/root PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+Restart=always
+RestartSec=5
+# An operation in progress is repeated from its last safe point after a restart.
+TimeoutStopSec=30
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+ReadWritePaths=/srv/hdinbox/platform
+
+[Install]
+WantedBy=multi-user.target
