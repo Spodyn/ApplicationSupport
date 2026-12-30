@@ -82,6 +82,8 @@ class SystemMailIntegrationTests {
 
     @BeforeEach
     void reset() throws Exception {
+        // Every test signs in again; without this the account budget runs out when the suite is quick.
+        jdbc.update("DELETE FROM authentication_abuse_budgets");
         jdbc.update("DELETE FROM mail_deliveries");
         jdbc.update("DELETE FROM mail_notification_rules");
         jdbc.update("UPDATE mail_settings SET enabled = FALSE, host = NULL, username = NULL, password_ciphertext = NULL, from_address = NULL, provided_version = NULL");
