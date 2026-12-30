@@ -25,6 +25,7 @@ function map(view: ApiPlatformServiceEnvironmentView): PlatformEnvironment {
     deleteAt: view.deleteAt ?? undefined,
     deletionNeedsEmailCode: view.deletionNeedsEmailCode,
     aiLimitCents: view.aiLimitCents,
+    sharedMail: view.sharedMail,
     aiCostMicroUsd: view.aiCostMicroUsd ?? undefined,
     admins: view.admins.map((admin) => ({ ...admin, invitedAt: admin.invitedAt ?? undefined })),
   }
@@ -60,6 +61,15 @@ export function createPlatformRepository(transport: ApiTransport): PlatformRepos
     },
     async aiLimit(environmentId, limitCents) {
       await api.apiPlatformControllerAiLimit({ environmentId, body: { limitCents } })
+    },
+    async sharedMail(environmentId, enabled) {
+      await api.apiPlatformControllerSharedMail({ environmentId, body: { enabled } })
+    },
+    async enter(environmentId, code) {
+      await api.apiPlatformControllerEnter({ environmentId, body: { twoFactorCode: code } })
+    },
+    async takeEntry(environmentId) {
+      return (await api.apiPlatformControllerTakeEntry({ environmentId }))?.url
     },
     async sendDeletionCode(environmentId) {
       return (await api.apiPlatformControllerDeletionCode({ environmentId })).expiresAt

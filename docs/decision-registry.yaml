@@ -873,6 +873,18 @@ decisions:
     source: [OWNER_REQUEST_2026_12_30_PROFILE]
     rule: 'Every person edits the own first name, last name, job title and profile picture under Settings, My profile. The picture and job title are shown only to signed-in people of the same company: in direct messages, on the user list and in the own menu. They are never sent to customers. E-mail and role stay with administrators. An uploaded picture is always re-created by the server as a 256 x 256 JPEG, so the original file and its location data are not kept.'
     canonical_docs: [SECURITY.md, PERMISSION_MATRIX.md]
+  - id: DEC-SUPERADMIN-COMPANY-ACCESS-001
+    status: owner-approved
+    date: '2026-12-30'
+    source: [OWNER_REQUEST_2026_12_30_SUPERADMIN_ACCESS]
+    rule: 'A superadmin has everything an administrator has, in every company, plus the owner''s console. For a company in its own installation the superadmin confirms with a fresh two-factor code and gets a one-time link, valid for 2 minutes, that opens the company with full rights for 8 hours. The visit uses the superadmin''s own account in that company, without a password and marked HDInbox; administrators of the company see it but cannot change it. The entry is recorded in the console and in the company. Such an account gets no e-mail and is not counted as a person of the company.'
+    canonical_docs: [SECURITY.md, PERMISSION_MATRIX.md]
+  - id: DEC-SHARED-MAIL-001
+    status: owner-approved
+    date: '2026-12-30'
+    source: [OWNER_REQUEST_2026_12_30_SUPERADMIN_ACCESS]
+    rule: 'The superadmin''s mail server also sends the mail of companies that have no server of their own: invitations, password resets and notifications. It is on for every company by default and a superadmin turns it off per company. A company''s own server always wins. The company sees only that HDInbox provides its mail, never the server or its password. At most 50 notifications in 24 hours leave each company through the shared server; later ones wait, while sign-in links are never held up. The console''s own messages still never leave through a company''s server. Replaces the rule of DEC-PLATFORM-MAIL-001 that neither side falls back to the other.'
+    canonical_docs: [SYSTEM_MAIL.md, SECURITY.md]
   - id: DEC-AI-LIMIT-001
     status: owner-approved
     date: '2026-12-30'

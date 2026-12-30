@@ -86,6 +86,11 @@ export function MailSettingsPanel() {
   if (settings.isError || !settings.data) return <div className="usi-card"><ErrorState onRetry={() => void settings.refetch()} /></div>
   return (
     <div className="grid gap-6">
+      {settings.data.provided && (
+        <Notice tone="info" icon={MailCheck} title={t("Poczta dostarczana przez HDInbox")}>
+          {t("Zaproszenia, reset hasła i powiadomienia już działają, do 50 powiadomień na dobę. Jeśli wolisz wysyłać z własnego adresu, ustaw poniżej własny serwer.")}
+        </Notice>
+      )}
       <SmtpCard key={settings.data.version} data={settings.data} title={t("Poczta systemowa (SMTP)")}
         description={t("Jeden serwer wysyłkowy dla resetu hasła, zaproszeń i powiadomień o SLA.")}
         offHint={t("Po wyłączeniu nic nie jest wysyłane, a samodzielny reset hasła jest niedostępny.")}
@@ -106,8 +111,8 @@ export function PlatformMailPanel() {
   if (settings.isError || !settings.data) return <div className="usi-card"><ErrorState onRetry={() => void settings.refetch()} /></div>
   return (
     <SmtpCard key={settings.data.version} data={settings.data} confirmWithCode title={t("Poczta Superadmina (SMTP)")}
-      description={t("Wysyła wyłącznie wiadomości z zarządzania firmami, na przykład kod do usunięcia firmy. Powiadomienia i zaproszenia w firmie wysyła jej własna poczta systemowa.")}
-      offHint={t("Po wyłączeniu nie da się usunąć firmy przed upływem 30 dni.")}
+      description={t("Wysyła kody do usuwania firm oraz pocztę firm, które nie mają własnego serwera. Dla każdej firmy możesz to wyłączyć w zakładce Środowiska.")}
+      offHint={t("Po wyłączeniu nie da się usunąć firmy przed upływem 30 dni, a firmy bez własnego serwera przestaną wysyłać pocztę.")}
       saving={actions.saveSettings.isPending} save={(input, code) => actions.saveSettings.mutateAsync({ input, code })}
       testing={actions.sendTest.isPending} test={(recipient) => actions.sendTest.mutateAsync(recipient)} />
   )
@@ -276,7 +281,7 @@ function SmtpCard({ data, title, description, offHint, confirmWithCode = false, 
         <div className="flex max-w-xl flex-wrap gap-2">
           <Input className="min-w-56 flex-1" type="email" value={testRecipient} placeholder={t("Domyślnie Twój adres e-mail")}
             aria-label={t("Odbiorca wiadomości testowej")} onChange={(event) => setTestRecipient(event.target.value)} />
-          <Button type="button" variant="outline" disabled={testing || dirty || !data.host || !data.fromAddress}
+          <Button type="button" variant="outline" disabled={testing || dirty || (!data.provided && (!data.host || !data.fromAddress))}
             title={dirty ? t("Najpierw zapisz zmiany") : undefined} onClick={() => void sendTest()}>
             <Send /> {testing ? t("Wysyłanie…") : t("Wyślij test")}
           </Button>

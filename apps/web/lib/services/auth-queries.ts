@@ -18,6 +18,20 @@ export function useLogin() {
   })
 }
 
+export function useEnterCompany() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (token: string) => serviceRegistry.currentUser.enter(token),
+    gcTime: 0,
+    onSuccess: (user) => {
+      // Somebody else may have been signed in on this browser; nothing of theirs may stay on screen.
+      queryClient.clear()
+      queryClient.setQueryData(currentUserQueryKey, user)
+    },
+  })
+}
+
 export function useLogout() {
   const queryClient = useQueryClient()
 

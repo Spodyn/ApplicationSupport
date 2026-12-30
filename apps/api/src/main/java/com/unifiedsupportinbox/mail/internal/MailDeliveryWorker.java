@@ -33,6 +33,8 @@ class MailDeliveryWorker {
     private static final Duration BASE_DELAY = Duration.ofSeconds(30);
     private static final Duration MAX_DELAY = Duration.ofMinutes(30);
     private static final int BATCH = 20;
+    /** DEC-SHARED-MAIL-001: one company must not use up the mail that every company shares. */
+    static final int PROVIDED_DAILY_NOTIFICATIONS = 50;
 
     private final MailSettingsRepository settings;
     private final MailDeliveryRepository deliveries;
@@ -72,9 +74,11 @@ class MailDeliveryWorker {
     }
 
     private int runOnce(Scope scope) {
-        MailSettings current = settings.load(scope);
+        Scope server = scope == Scope.COMPANY ? settings.companyServer() : scope;
+        MailSettings current = settings.load(server);
         if (!current.enabled() || !current.complete()) return 0;
-        List<Claim> claims = deliveries.claimDue(scope, BATCH, LEASE);
+        List<Claim> claims = deliveries.claimDue(scope,
+                server != scope && deliveries.notificationsSentToday() >= PROVIDED_DAILY_NOTIFICATIONS, BATCH, LEASE);
         if (claims.isEmpty()) return 0;
         Organization organization = settings.organization();
         char[] password = password(current);

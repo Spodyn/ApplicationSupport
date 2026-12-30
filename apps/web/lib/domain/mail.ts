@@ -17,6 +17,8 @@ export interface MailSettings {
   lastTestOutcome?: "sent" | "failed"
   lastTestErrorCode?: string
   version: number
+  /** The company has no server of its own and sends through the one HDInbox provides. */
+  provided?: boolean
 }
 
 export interface MailSettingsInput {

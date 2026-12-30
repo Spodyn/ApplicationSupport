@@ -280,6 +280,110 @@ class PlatformIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT healthy FROM platform_environments WHERE slug = 'fresh'", Boolean.class)).isNull();
     }
 
+    @Test void aSuperadminEntersACompanyOnceWithAFreshCodeAndLeavesATrace() throws Exception {
+        owner.login("owner@example.test", null);
+        byte[] secret = enableTwoFactor(owner);
+        jdbc.update("INSERT INTO platform_environments (slug, name, port, public_url, state) VALUES ('acme', 'Acme', 8201, 'http://acme.localhost:8201', 'RUNNING')");
+        String id = jdbc.queryForObject("SELECT id::text FROM platform_environments", String.class);
+        String path = "/api/v1/platform/environments/" + id + "/entry";
+        assertThat(owner.send("POST", path, "{\"twoFactorCode\":\"000000\"}").statusCode()).as("a code is needed").isNotEqualTo(202);
+        assertThat(agent("jobs/claim", "").statusCode()).isEqualTo(204);
+        String fresh = "{\"twoFactorCode\":\"" + Totp.code(secret, Totp.step(Instant.now()) + 1) + "\"}";
+        assertThat(owner.send("POST", path, fresh).statusCode()).isEqualTo(202);
+        assertThat(owner.send("POST", path + "/link", null).statusCode()).as("still being prepared").isEqualTo(204);
+
+        JsonNode work = claim();
+        assertThat(work.path("kind").asString()).isEqualTo("ENTER");
+        assertThat(work.path("payload").path("personId").asString()).isEqualTo(ownerId.toString());
+        // This installation plays the company as well.
+        String person = "{\"personId\":\"" + ownerId + "\",\"fullName\":\"Owner Person\"}";
+        assertThat(service("/api/v1/provisioning/entry", AGENT_TOKEN, person).statusCode()).isEqualTo(401);
+        var admitted = JSON.readTree(service("/api/v1/provisioning/entry", PROVISIONING_TOKEN, person).body());
+        String token = admitted.path("token").asString();
+        finish(work, ",\"succeeded\":true,\"activationToken\":\"" + token + "\",\"activationExpiresAt\":\"" + admitted.path("expiresAt").asString() + "\"");
+
+        UUID other = user("second-owner@example.test", UserRole.SUPERADMIN);
+        jdbc.update("UPDATE platform_environments SET entry_user_id = ?", other);
+        assertThat(owner.send("POST", path + "/link", null).statusCode()).as("somebody else's link").isEqualTo(404);
+        jdbc.update("UPDATE platform_environments SET entry_user_id = ?", ownerId);
+        assertThat(JSON.readTree(owner.send("POST", path + "/link", null).body()).path("url").asString()).isEqualTo("http://acme.localhost:8201/entry#token=" + token);
+        assertThat(owner.send("POST", path + "/link", null).statusCode()).as("shown once").isEqualTo(404);
+
+        // An entry link is not a password link.
+        assertThat(new Browser().send("POST", "/api/v1/auth/credentials/complete", "{\"token\":\"" + token + "\",\"password\":\"" + PASSWORD + "\"}").statusCode()).isNotEqualTo(204);
+        var visitor = new Browser();
+        var session = visitor.send("POST", "/api/v1/auth/entry", "{\"token\":\"" + token + "\"}");
+        assertThat(session.statusCode()).as(session.body()).isEqualTo(200);
+        assertThat(setupRequired(session)).isFalse();
+        assertThat(JSON.readTree(session.body()).path("role").asString()).isEqualTo("SUPERADMIN");
+        assertThat(permissions(session)).contains("manage_users", "manage_integrations");
+        assertThat(new Browser().send("POST", "/api/v1/auth/entry", "{\"token\":\"" + token + "\"}").statusCode()).as("works once").isEqualTo(401);
+        for (String page : new String[] {"/api/v1/cases", "/api/v1/admin/settings", "/api/v1/admin/users"}) {
+            assertThat(visitor.send("GET", page, null).statusCode()).as(page).isEqualTo(200);
+        }
+        UUID colleague = user("person@example.test", UserRole.USER);
+        assertThat(visitor.send("DELETE", "/api/v1/admin/users/" + colleague + "/two-factor", "{}").statusCode()).as("no second code of their own here").isEqualTo(204);
+
+        String visitorEmail = "superadmin-" + ownerId + "@hdinbox.invalid";
+        UUID visitorId = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", UUID.class, visitorEmail);
+        user("admin@example.test", UserRole.ADMIN);
+        var admin = new Browser();
+        admin.login("admin@example.test", null);
+        assertThat(admin.send("DELETE", "/api/v1/admin/users/" + visitorId, "{}").statusCode()).as("a company's administrator").isEqualTo(403);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE action IN ('SUPERADMIN_ADMITTED', 'PLATFORM_ENVIRONMENT_ENTERED')", Integer.class)).isGreaterThanOrEqualTo(2);
+
+        jdbc.update("UPDATE users SET valid_until = now() - interval '1 minute' WHERE id = ?", visitorId);
+        assertThat(visitor.send("GET", "/api/v1/cases", null).statusCode()).as("the visit is over").isEqualTo(401);
+        assertThat(service("/api/v1/provisioning/entry", PROVISIONING_TOKEN, person).statusCode()).as("can come back").isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM users WHERE email = ?", Integer.class, visitorEmail)).isEqualTo(1);
+    }
+
+    @Test void companiesWithoutTheirOwnServerUseTheOwnersMailUntilItIsTurnedOff() throws Exception {
+        owner.login("owner@example.test", null);
+        enableTwoFactor(owner);
+        jdbc.update("INSERT INTO platform_environments (slug, name, port, public_url, state) VALUES ('acme', 'Acme', 8201, 'http://acme.localhost:8201', 'RUNNING')");
+        String id = jdbc.queryForObject("SELECT id::text FROM platform_environments", String.class);
+        jdbc.update("UPDATE mail_settings SET enabled = TRUE, host = 'smtp.example.test', port = 587, security = 'STARTTLS', from_address = 'no-reply@example.test', provided_version = NULL WHERE id = 2");
+        long version = jdbc.queryForObject("SELECT version FROM mail_settings WHERE id = 2", Long.class);
+
+        assertThat(heartbeatMail(null).isMissingNode()).as("an older company cannot take it").isTrue();
+        JsonNode offered = heartbeatMail("off");
+        assertThat(offered.path("version").asString()).isEqualTo("v" + version);
+        assertThat(offered.path("host").asString()).isEqualTo("smtp.example.test");
+        assertThat(heartbeatMail("v" + version).isMissingNode()).as("nothing to change").isTrue();
+        assertThat(owner.send("GET", "/api/v1/platform/environments", null).body()).contains("\"sharedMail\":true").doesNotContain("smtp.example.test");
+
+        String shared = "/api/v1/platform/environments/" + id + "/shared-mail";
+        assertThat(owner.send("PUT", shared, "{}").statusCode()).isEqualTo(400);
+        assertThat(JSON.readTree(owner.send("PUT", shared, "{\"enabled\":false}").body()).path("sharedMail").asBoolean()).isFalse();
+        assertThat(heartbeatMail("v" + version).path("version").asString()).isEqualTo("off");
+        assertThat(heartbeatMail("off").isMissingNode()).isTrue();
+
+        // The same installation as a company: it takes the server over, shows no details and stops when told to.
+        user("admin@example.test", UserRole.ADMIN);
+        var admin = new Browser();
+        admin.login("admin@example.test", null);
+        String own = "/api/v1/admin/mail/settings";
+        assertThat(JSON.readTree(admin.send("GET", own, null).body()).path("provided").asBoolean()).as("the owner's own console mail is not provided").isFalse();
+        String server = "{\"version\":\"v7\",\"enabled\":true,\"host\":\"smtp.provided.test\",\"port\":587,\"security\":\"STARTTLS\",\"fromAddress\":\"no-reply@example.test\"}";
+        assertThat(service("/api/v1/provisioning/mail", AGENT_TOKEN, server).statusCode()).isEqualTo(401);
+        assertThat(service("/api/v1/provisioning/mail", PROVISIONING_TOKEN, server).statusCode()).isEqualTo(200);
+        var seen = admin.send("GET", own, null).body();
+        assertThat(JSON.readTree(seen).path("provided").asBoolean()).as(seen).isTrue();
+        assertThat(seen).doesNotContain("smtp.provided.test");
+        service("/api/v1/provisioning/admins", PROVISIONING_TOKEN, "{\"email\":\"new-admin@example.test\",\"fullName\":\"New Admin\"}");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM mail_deliveries WHERE category = 'ACCOUNT'", Integer.class)).as("the invitation also goes by e-mail").isEqualTo(1);
+        assertThat(service("/api/v1/provisioning/mail", PROVISIONING_TOKEN, "{\"version\":\"off\",\"enabled\":false}").statusCode()).isEqualTo(200);
+        assertThat(JSON.readTree(admin.send("GET", own, null).body()).path("provided").asBoolean()).isFalse();
+        assertThat(jdbc.queryForObject("SELECT host IS NULL AND password_ciphertext IS NULL FROM mail_settings WHERE id = 2", Boolean.class)).isTrue();
+    }
+
+    private static JsonNode heartbeatMail(String has) throws Exception {
+        String body = agent("heartbeat", "{\"releases\":[\"v1\"],\"environments\":[{\"slug\":\"acme\",\"healthy\":true"
+                + (has == null ? "" : ",\"providedMail\":\"" + has + "\"") + "}]}").body();
+        return JSON.readTree(body).path("mail").path("acme");
+    }
+
     @Test void theOwnerSetsTheAiLimitOfACompanyAndOfTheirOwnInstallation() throws Exception {
         owner.login("owner@example.test", null);
         enableTwoFactor(owner);

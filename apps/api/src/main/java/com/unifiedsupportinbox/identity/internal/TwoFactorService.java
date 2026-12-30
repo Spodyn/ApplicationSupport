@@ -113,7 +113,10 @@ class TwoFactorService {
     /** A dangerous operation: whoever asks proves again that the phone is in their hand. */
     @Transactional
     void requireFreshCode(UUID actorId, String code) {
-        UserRole role = users.findById(actorId).orElseThrow(ApiProblemException::authenticationRequired).role();
+        UserAccount actor = users.findById(actorId).orElseThrow(ApiProblemException::authenticationRequired);
+        UserRole role = actor.role();
+        // The code was already given in the owner's console, which made the link this person came with.
+        if (actor.visitingSuperadmin()) return;
         if (!enabled(actorId)) {
             if (required(role)) throw ApiProblemException.conflict("Turn on two-factor sign-in first.");
             return;

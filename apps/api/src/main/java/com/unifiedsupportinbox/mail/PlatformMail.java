@@ -19,6 +19,26 @@ public interface PlatformMail {
     /** Sends one message with the saved settings, also while sending is switched off. */
     TestResult test(UUID actor, String recipient);
 
+    /** What companies without their own server should use; {@code off} when the owner's mail is switched off. */
+    String providedVersion();
+
+    /** The owner's server with its password, only for the server agent, which hands it to a company. */
+    ProvidedServer provided();
+
+    record ProvidedServer(String version, boolean enabled, String host, Integer port, String security, String username, String password,
+            String fromAddress, String fromName, String replyTo) {
+        public static final String OFF = "off";
+
+        public static ProvidedServer off() {
+            return new ProvidedServer(OFF, false, null, null, null, null, null, null, null, null);
+        }
+
+        @Override
+        public String toString() {
+            return "ProvidedServer[" + version + "]"; // never the password
+        }
+    }
+
     record Settings(boolean enabled, String host, int port, String security, String username, boolean passwordConfigured,
             String fromAddress, String fromName, String replyTo, Instant lastTestAt, String lastTestOutcome,
             String lastTestErrorCode, long version, Instant updatedAt) {

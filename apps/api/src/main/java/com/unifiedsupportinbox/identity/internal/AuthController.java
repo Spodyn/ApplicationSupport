@@ -25,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 class AuthController {
 
     private final ProfileService profiles;
+    private final UserAdministrationService accounts;
     private final SessionAuthenticationService authentication;
     private final SecurityContextRepository securityContexts;
     private final PlatformOperators permissions;
@@ -37,7 +38,8 @@ class AuthController {
             SecurityContextRepository securityContexts,
             PlatformOperators permissions, AuthenticationAbuseGuard abuse, TwoFactorService twoFactor,
             SignInLog signIns,
-            ProfileService profiles) {
+            ProfileService profiles, UserAdministrationService accounts) {
+        this.accounts = accounts;
         this.profiles = profiles;
         this.authentication = authentication;
         this.securityContexts = securityContexts;
@@ -68,7 +70,18 @@ class AuthController {
             }
             throw refused;
         }
-        boolean setupRequired = twoFactor.setupMissing(principal.userId(), principal.role());
+        return open(principal, twoFactor.setupMissing(principal.userId(), principal.role()), request, response);
+    }
+
+    /** DEC-SUPERADMIN-COMPANY-ACCESS-001: the one-time link from the owner's console, made after a fresh two-factor code. */
+    @PostMapping("/entry")
+    ResponseEntity<CurrentSessionResponse> enter(@Valid @RequestBody EntryRequest input, HttpServletRequest request,
+            HttpServletResponse response) {
+        return open(accounts.acceptEntry(input.token()), false, request, response);
+    }
+
+    private ResponseEntity<CurrentSessionResponse> open(UsiSessionPrincipal principal, boolean setupRequired,
+            HttpServletRequest request, HttpServletResponse response) {
         List<String> effectivePermissions = setupRequired ? List.of() : permissions.sessionPermissions(principal.userId());
 
         HttpSession existingSession = request.getSession(false);
@@ -107,6 +120,9 @@ class AuthController {
                 locked ? List.of() : permissions.sessionPermissions(principal.userId()),
                 locked,
                 profiles.pictureUrl(principal.userId()));
+    }
+
+    record EntryRequest(@NotNull @jakarta.validation.constraints.Size(min = 16, max = 256) String token) {
     }
 
     record LoginRequest(@NotNull String email, @NotNull String password,

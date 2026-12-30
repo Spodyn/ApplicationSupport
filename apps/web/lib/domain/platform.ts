@@ -42,6 +42,8 @@ export interface PlatformEnvironment {
   /** DEC-AI-LIMIT-001: monthly limit in cents and the cost the company last reported, in millionths of a dollar. */
   aiLimitCents?: number
   aiCostMicroUsd?: number
+  /** DEC-SHARED-MAIL-001: a company without its own mail server sends through the superadmin's. */
+  sharedMail?: boolean
 }
 
 export interface PlatformOverview {
@@ -85,6 +87,7 @@ export const jobLabels: Record<string, string> = {
   BACKUP: "Kopia zapasowa",
   INVITE_ADMIN: "Zapraszanie administratora",
   DELETE: "Usuwanie danych",
+  ENTER: "Otwieranie firmy",
 }
 
 export const stepLabels: Record<string, string> = {
@@ -99,6 +102,7 @@ export const stepLabels: Record<string, string> = {
   RESTORING_PREVIOUS: "wracam do poprzedniej wersji",
   STOPPING: "zatrzymuję usługi",
   INVITING: "tworzę zaproszenie",
+  OPENING: "przygotowuję wejście",
   DELETING: "usuwam bazę, pliki i kopie zapasowe",
 }
 
@@ -108,6 +112,7 @@ export const jobErrorLabels: Record<string, string> = {
   BACKUP_FAILED: "Nie udało się zrobić sprawdzonej kopii, więc nic nie zmieniono.",
   SERVICES_FAILED: "Nie udało się uruchomić bazy albo usług środowiska.",
   INVITATION_REJECTED: "Środowisko odrzuciło zaproszenie. Sprawdź, czy ten adres nie ma już konta.",
+  ENTRY_REJECTED: "Firma nie przyjęła wejścia. Zaktualizuj ją do najnowszej wersji i spróbuj ponownie.",
   DELETE_FAILED: "Nie udało się usunąć wszystkich danych. Można spróbować ponownie.",
   ENVIRONMENT_RUNNING: "Firma jeszcze działa. Najpierw musi się zatrzymać.",
   ENVIRONMENT_NOT_RUNNING: "Środowisko nie działa. Uruchom je i spróbuj ponownie.",

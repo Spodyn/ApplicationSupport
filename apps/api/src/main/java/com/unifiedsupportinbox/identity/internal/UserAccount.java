@@ -127,6 +127,14 @@ class UserAccount {
         return version;
     }
 
+    /**
+     * DEC-SUPERADMIN-COMPANY-ACCESS-001: the owner of the service inside a company. This account has no password; it
+     * opens only with a one-time link from the owner's console.
+     */
+    boolean visitingSuperadmin() {
+        return role == UserRole.SUPERADMIN && passwordHash == null;
+    }
+
     boolean isSessionEligibleAt(Instant instant) {
         Objects.requireNonNull(instant, "instant");
         return active

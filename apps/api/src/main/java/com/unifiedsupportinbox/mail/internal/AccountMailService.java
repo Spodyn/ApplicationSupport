@@ -40,7 +40,7 @@ class AccountMailService implements AccountMailer {
             throw new IllegalArgumentException("Account e-mail is incomplete.");
         }
         boolean platform = email.kind() == Kind.COMPANY_DELETION_CODE;
-        if (!settings.enabled(platform ? Scope.PLATFORM : Scope.COMPANY)) return false;
+        if (!(platform ? settings.enabled(Scope.PLATFORM) : settings.enabled())) return false;
         String recipient = MailAddresses.normalize(email.recipient());
         if (!MailAddresses.valid(recipient)) return false;
         String template = switch (email.kind()) {

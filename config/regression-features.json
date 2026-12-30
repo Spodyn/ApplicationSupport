@@ -5781,6 +5781,162 @@
       }
     },
     {
+      "id": "SUPERADMIN_COMPANY_ACCESS",
+      "feature": "A superadmin enters any company",
+      "status": "IMPLEMENTED",
+      "risk": "HIGH",
+      "expected": "With a fresh code a superadmin gets a one-time link that opens a company with full administrator rights for 8 hours; both sides record it",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+        "scripts/tests/test_platform_agent.py",
+        "apps/web/tests/unit/platform.test.tsx",
+        "apps/web/tests/unit/company-entry.test.tsx"
+      ],
+      "gap": "Docker is not started in CI",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/identity/internal/UserAdministrationService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/identity/internal/AuthController.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/platform/internal/PlatformService.java",
+        "infra/platform/agent.py",
+        "apps/web/components/auth/company-entry.tsx",
+        "apps/web/components/platform/environments-page.tsx"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "SUPERADMIN_COMPANY_ACCESS-POSITIVE",
+          "expected": "The superadmin opens a company and manages its settings and people"
+        },
+        "negative": {
+          "id": "SUPERADMIN_COMPANY_ACCESS-NEGATIVE",
+          "expected": "A wrong code, a used link, somebody else's link and a company administrator open or change nothing"
+        },
+        "boundary": {
+          "id": "SUPERADMIN_COMPANY_ACCESS-BOUNDARY",
+          "expected": "The link ends after 2 minutes and the visit after 8 hours"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "scripts/tests/test_platform_agent.py",
+          "identifier": "scripts/tests/test_platform_agent.py",
+          "layer": "configuration",
+          "ci": "configuration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/platform.test.tsx",
+          "identifier": "apps/web/tests/unit/platform.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/company-entry.test.tsx",
+          "identifier": "apps/web/tests/unit/company-entry.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "0e41e416a0cfca98a85247f77e733fd9d87822a0",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "Tested locally on 2026-12-30; no server check is claimed here."
+      }
+    },
+    {
+      "id": "SHARED_MAIL",
+      "feature": "Mail for companies without their own server",
+      "status": "IMPLEMENTED",
+      "risk": "HIGH",
+      "expected": "A company without its own server sends through the superadmin's; a superadmin turns it off per company; the company never sees the server",
+      "tests": [
+        "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+        "apps/api/src/test/java/com/unifiedsupportinbox/mail/internal/SystemMailIntegrationTests.java",
+        "scripts/tests/test_platform_agent.py",
+        "apps/web/tests/unit/platform.test.tsx",
+        "apps/web/tests/unit/company-entry.test.tsx"
+      ],
+      "gap": "No real mail provider in CI",
+      "sources": [
+        "apps/api/src/main/java/com/unifiedsupportinbox/mail/internal/MailSettingsService.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/mail/internal/MailSettingsRepository.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/mail/internal/MailDeliveryWorker.java",
+        "apps/api/src/main/java/com/unifiedsupportinbox/mail/internal/ProvidedMailController.java",
+        "infra/platform/agent.py",
+        "apps/web/components/settings/mail-settings-panel.tsx"
+      ],
+      "scenarios": {
+        "positive": {
+          "id": "SHARED_MAIL-POSITIVE",
+          "expected": "The first administrator's invitation leaves through the shared server"
+        },
+        "negative": {
+          "id": "SHARED_MAIL-NEGATIVE",
+          "expected": "A company with the shared mail off forgets the server; the password is never shown or logged"
+        },
+        "boundary": {
+          "id": "SHARED_MAIL-BOUNDARY",
+          "expected": "The 51st notification within 24 hours waits while invitations still leave"
+        }
+      },
+      "testIdentifiers": [
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/identity/internal/PlatformIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/api/src/test/java/com/unifiedsupportinbox/mail/internal/SystemMailIntegrationTests.java",
+          "identifier": "apps/api/src/test/java/com/unifiedsupportinbox/mail/internal/SystemMailIntegrationTests.java",
+          "layer": "integration",
+          "ci": "integration",
+          "kind": "suite"
+        },
+        {
+          "source": "scripts/tests/test_platform_agent.py",
+          "identifier": "scripts/tests/test_platform_agent.py",
+          "layer": "configuration",
+          "ci": "configuration",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/platform.test.tsx",
+          "identifier": "apps/web/tests/unit/platform.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        },
+        {
+          "source": "apps/web/tests/unit/company-entry.test.tsx",
+          "identifier": "apps/web/tests/unit/company-entry.test.tsx",
+          "layer": "frontend",
+          "ci": "web",
+          "kind": "suite"
+        }
+      ],
+      "verification": {
+        "automated": "NOT RUN",
+        "revision": "0e41e416a0cfca98a85247f77e733fd9d87822a0",
+        "evidence": "Exact-HEAD CI is recorded on the pull request that adds this feature.",
+        "scope": "Base revision before the feature; the mapped suites run in the mandatory jobs for the PR head.",
+        "live": "NOT TESTED",
+        "note": "Tested locally on 2026-12-30; no server check is claimed here."
+      }
+    },
+    {
       "id": "DAILY_LOGS",
       "feature": "Server logs in daily text files",
       "status": "IMPLEMENTED",

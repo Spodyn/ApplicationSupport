@@ -72,6 +72,11 @@ export const apiCurrentUserRepository: CurrentUserRepository = {
     }
   },
 
+  async enter(token: string) {
+    await prepareCsrfCookie()
+    return mapCurrentSession(await authClient.enterCompany({ body: { token } }))
+  },
+
   async logout() {
     try {
       await authClient.logout()

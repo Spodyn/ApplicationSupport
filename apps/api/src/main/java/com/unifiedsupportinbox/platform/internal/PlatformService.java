@@ -215,6 +215,44 @@ class PlatformService {
     }
 
     @Transactional
+    EnvironmentView sharedMail(UUID actor, UUID id, boolean enabled) {
+        lock(id);
+        jdbc.update("UPDATE platform_environments SET shared_mail = ? WHERE id = ?", enabled, id);
+        record(actor, id, "PLATFORM_ENVIRONMENT_SHARED_MAIL_CHANGED", Map.of("enabled", enabled));
+        return view(id);
+    }
+
+    // ---- entering a company (DEC-SUPERADMIN-COMPANY-ACCESS-001) -------------------------------------------------
+
+    /** The caller has already confirmed with a fresh code. */
+    @Transactional
+    void enter(UUID actor, UUID id) {
+        EnvironmentView current = lock(id);
+        requireIdle(current);
+        if (!current.state().equals("RUNNING")) throw ApiProblemException.conflict("Start the environment first.");
+        String name = jdbc.queryForObject("SELECT display_name FROM users WHERE id = ?", String.class, actor);
+        jdbc.update("UPDATE platform_environments SET entry_link = NULL, entry_expires_at = NULL, entry_user_id = ? WHERE id = ?", actor, id);
+        queue(actor, id, "ENTER", Map.of("personId", actor.toString(), "name", name));
+        record(actor, id, "PLATFORM_ENVIRONMENT_ENTERED", Map.of("slug", current.slug()));
+    }
+
+    /** Null while the agent is still working. */
+    @Transactional
+    ActivationLink takeEntry(UUID actor, UUID id) {
+        EnvironmentView current = lock(id);
+        byte[] link = jdbc.query("""
+                SELECT entry_link FROM platform_environments
+                WHERE id = ? AND entry_user_id = ? AND entry_link IS NOT NULL AND entry_expires_at > CURRENT_TIMESTAMP
+                """, (rs, row) -> rs.getBytes(1), id, actor).stream().findFirst().orElse(null);
+        if (link == null) {
+            if (current.job() != null && current.job().kind().equals("ENTER") && Set.of("QUEUED", "RUNNING").contains(current.job().status())) return null;
+            throw ApiProblemException.notFound("There is no entry link. Ask for a new one.");
+        }
+        jdbc.update("UPDATE platform_environments SET entry_link = NULL, entry_expires_at = NULL WHERE id = ?", id);
+        return new ActivationLink(new String(protector.reveal(LINK_PURPOSE, link), StandardCharsets.UTF_8));
+    }
+
+    @Transactional
     DeletionCode sendDeletionCode(UUID actor, UUID id) {
         EnvironmentView current = lockArchived(id);
         if (!current.deletionNeedsEmailCode()) throw ApiProblemException.conflict("The e-mail code is no longer needed.");
@@ -327,9 +365,20 @@ class PlatformService {
                     AND COALESCE(observed_at, created_at) < CURRENT_TIMESTAMP - INTERVAL '5 minutes'
                 """);
         Map<String, Integer> limits = new HashMap<>();
-        jdbc.query("SELECT slug, ai_limit_cents FROM platform_environments WHERE state = 'RUNNING'",
-                rs -> { limits.put(rs.getString(1), rs.getInt(2)); });
-        return new Wanted(limits);
+        Map<String, String> mailVersions = new HashMap<>();
+        observations.stream().filter(seen -> seen.providedMail() != null).forEach(seen -> mailVersions.put(seen.slug(), seen.providedMail()));
+        Map<String, PlatformMail.ProvidedServer> mail = new HashMap<>();
+        String current = ownMail.providedVersion();
+        jdbc.query("SELECT slug, ai_limit_cents, shared_mail FROM platform_environments WHERE state = 'RUNNING'", rs -> {
+            limits.put(rs.getString(1), rs.getInt(2));
+            String wanted = rs.getBoolean(3) ? current : PlatformMail.ProvidedServer.OFF;
+            // The password leaves this service only for a company that does not have the current server yet.
+            String has = mailVersions.get(rs.getString(1));
+            if (has != null && !has.equals(wanted)) {
+                mail.put(rs.getString(1), rs.getBoolean(3) ? ownMail.provided() : PlatformMail.ProvidedServer.off());
+            }
+        });
+        return new Wanted(limits, mail);
     }
 
     /** The oldest waiting job, or one whose agent stopped answering. An environment runs one job at a time. */
@@ -400,6 +449,11 @@ class PlatformService {
                         """, protector.protect(LINK_PURPOSE, (base + "/activate#invitation=" + activationToken).getBytes(StandardCharsets.UTF_8)),
                         expiresAt == null ? null : expiresAt.atOffset(ZoneOffset.UTC), job.environment(), job.payload().path("email").asString());
             }
+            case "ENTER" -> jdbc.update("""
+                    UPDATE platform_environments SET entry_link = ?, entry_expires_at = ? WHERE id = ? AND entry_user_id = ?::uuid
+                    """, protector.protect(LINK_PURPOSE, (jdbc.queryForObject("SELECT public_url FROM platform_environments WHERE id = ?",
+                            String.class, job.environment()) + "/entry#token=" + activationToken).getBytes(StandardCharsets.UTF_8)),
+                    expiresAt == null ? null : expiresAt.atOffset(ZoneOffset.UTC), job.environment(), job.payload().path("personId").asString());
             default -> throw new IllegalStateException("Unknown job kind");
         }
     }
@@ -412,7 +466,10 @@ class PlatformService {
                 ON CONFLICT (environment_id, email) DO UPDATE SET display_name = EXCLUDED.display_name, activation_link = NULL,
                     link_expires_at = NULL
                 """, id, normalized(email), name.strip());
-        queue(actor, id, "INVITE_ADMIN", Map.of("email", normalized(email), "name", name.strip()));
+        boolean mail = Boolean.TRUE.equals(jdbc.queryForObject("SELECT shared_mail FROM platform_environments WHERE id = ?", Boolean.class, id))
+                && ownMail.available();
+        // A new company gets the mail server first, so the invitation can also go out by e-mail.
+        queue(actor, id, "INVITE_ADMIN", Map.of("email", normalized(email), "name", name.strip(), "mail", String.valueOf(mail)));
     }
 
     private void queue(UUID actor, UUID id, String kind, Map<String, String> payload) {
@@ -495,7 +552,7 @@ class PlatformService {
                 kind == null ? null : new JobView(kind, rs.getString("status"), rs.getString("step"), rs.getString("error_code"),
                         instant(rs, "job_created_at")), admins, archivedAt, instant(rs, "delete_at"),
                 archivedAt != null && archivedAt.plus(PROTECTED_PERIOD).isAfter(Instant.now()),
-                rs.getInt("ai_limit_cents"), rs.getObject("ai_cost_micro_usd", Long.class));
+                rs.getInt("ai_limit_cents"), rs.getObject("ai_cost_micro_usd", Long.class), rs.getBoolean("shared_mail"));
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {
@@ -511,14 +568,16 @@ class PlatformService {
             Instant deleteAt,
             boolean deletionNeedsEmailCode,
             int aiLimitCents,
-            Long aiCostMicroUsd) { }
+            Long aiCostMicroUsd,
+            boolean sharedMail) { }
     record DeletionCode(Instant expiresAt) { }
     record JobView(String kind, String status, String step, String errorCode, Instant createdAt) { }
     record AdminView(String email, String fullName, Instant invitedAt, boolean linkReady) { }
     record ActivationLink(String url) { }
-    record Observation(String slug, boolean healthy, Integer activeUsers, Integer connectedProviders, Long aiCostMicroUsd) { }
-    /** Limits by address, in cents. */
-    record Wanted(Map<String, Integer> aiLimits) { }
+    record Observation(String slug, boolean healthy, Integer activeUsers, Integer connectedProviders, Long aiCostMicroUsd,
+            String providedMail) { }
+    /** By address: limits in cents, and the mail server of companies that do not have the current one. */
+    record Wanted(Map<String, Integer> aiLimits, Map<String, PlatformMail.ProvidedServer> mail) { }
     record Work(UUID jobId, UUID claimToken, String kind, String slug, String name, int port, String publicUrl, String release,
             JsonNode payload) { }
     private record Agent(Instant seenAt, List<String> releases) { }

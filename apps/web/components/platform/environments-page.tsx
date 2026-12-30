@@ -22,7 +22,7 @@ import { AiCost, AiLimitInput } from "@/components/settings/ai-limit"
 import { formatDateTime } from "@/lib/format"
 import { userError } from "@/lib/i18n/errors"
 import { useLanguagePreference, useT } from "@/lib/i18n/provider"
-import { useCurrentUser, usePlatform, usePlatformActions } from "@/lib/services/queries"
+import { useCompanyEntry, useCurrentUser, usePlatform, usePlatformActions } from "@/lib/services/queries"
 
 type Action = EnvironmentCommand
 
@@ -65,9 +65,10 @@ function Console() {
   const actions = usePlatformActions()
   const [creating, setCreating] = useState(false)
   const [asked, setAsked] = useState<{ action: Action; environment: PlatformEnvironment }>()
-  const [sensitive, setSensitive] = useState<{ kind: "ARCHIVE" | "DELETE"; environment: PlatformEnvironment }>()
+  const [sensitive, setSensitive] = useState<{ kind: "ARCHIVE" | "DELETE" | "ENTER"; environment: PlatformEnvironment }>()
   const [inviting, setInviting] = useState<PlatformEnvironment>()
   const [limiting, setLimiting] = useState<PlatformEnvironment>()
+  const [opening, setOpening] = useState<PlatformEnvironment>()
   const [link, setLink] = useState<{ email: string; url: string }>()
   const [copied, setCopied] = useState(false)
   const overview = platform.data
@@ -140,6 +141,8 @@ function Console() {
                     : (
                     <EnvironmentCard key={environment.id} environment={environment} releases={overview.releases} busy={actions.pending}
                       onAction={(action) => request(action, environment)} onArchive={() => setSensitive({ kind: "ARCHIVE", environment })} onInvite={() => setInviting(environment)} onLimit={() => setLimiting(environment)}
+                      onEnter={() => setSensitive({ kind: "ENTER", environment })}
+                      onSharedMail={() => void attempt(actions.sharedMail.mutateAsync({ id: environment.id, enabled: !environment.sharedMail }), "Nie udało się zmienić poczty firmy")}
                       onLink={(email) => void showLink(environment, email)} />
                   ))}</ul>}
               </>
@@ -172,6 +175,14 @@ function Console() {
           notify.error(t("Nie udało się zapisać limitu AI."), userError(error))
         }
       }} />}
+      {sensitive?.kind === "ENTER" && <CodeDialog title={t("Wejść do firmy {{name}}?", { name: sensitive.environment.name })}
+        description={t("Otworzysz ją z pełnymi uprawnieniami administratora na 8 godzin. Wejście zapisze się w historii tej firmy.")}
+        codeLabel={t("Twój kod z aplikacji")} confirmLabel={t("Wejdź do firmy")} confirmVariant="default" pending={actions.enter.isPending}
+        onClose={() => setSensitive(undefined)} onConfirm={(code) => {
+          const { environment } = sensitive
+          void attempt(actions.enter.mutateAsync({ id: environment.id, code }), "Nie udało się wejść do firmy").then((ok) => ok && setOpening(environment))
+        }} />}
+      {opening && <EntryDialog environment={overview?.environments.find((item) => item.id === opening.id) ?? opening} onClose={() => setOpening(undefined)} />}
       {sensitive?.kind === "ARCHIVE" && <ArchiveDialog environment={sensitive.environment} pending={actions.archive.isPending} onClose={() => setSensitive(undefined)}
         onConfirm={(name, code) => void attempt(actions.archive.mutateAsync({ id: sensitive.environment.id, name, code }), "Nie udało się usunąć firmy")} />}
       {sensitive?.kind === "DELETE" && <DeleteDialog environment={sensitive.environment} mailReady={overview?.deletionCodeAvailable ?? false}
@@ -208,7 +219,7 @@ function stateChip(environment: PlatformEnvironment) {
   return { label: "Zatrzymane", tone: "usi-c-pa" }
 }
 
-function EnvironmentCard({ environment, releases, busy, onAction, onArchive, onInvite, onLimit, onLink }: {
+function EnvironmentCard({ environment, releases, busy, onAction, onArchive, onInvite, onLimit, onEnter, onSharedMail, onLink }: {
   environment: PlatformEnvironment
   releases: string[]
   busy: boolean
@@ -216,6 +227,8 @@ function EnvironmentCard({ environment, releases, busy, onAction, onArchive, onI
   onArchive: () => void
   onInvite: () => void
   onLimit: () => void
+  onEnter: () => void
+  onSharedMail: () => void
   onLink: (email: string) => void
 }) {
   const t = useT()
@@ -241,6 +254,8 @@ function EnvironmentCard({ environment, releases, busy, onAction, onArchive, onI
           <DropdownMenuContent align="end" className="w-[250px] p-1.5">
             {running
               ? <>
+                <DropdownMenuItem disabled={blocked} onClick={onEnter}>{t("Wejdź do firmy…")}</DropdownMenuItem>
+                <DropdownMenuSeparator />
                 <DropdownMenuItem disabled={blocked} onClick={() => onAction("BACKUP")}>{t("Zrób kopię teraz")}</DropdownMenuItem>
                 <DropdownMenuItem disabled={blocked || !environment.previousRelease} onClick={() => onAction("ROLLBACK")}>{t("Wróć do poprzedniej wersji")}</DropdownMenuItem>
                 <DropdownMenuSeparator />
@@ -250,6 +265,7 @@ function EnvironmentCard({ environment, releases, busy, onAction, onArchive, onI
                 <DropdownMenuItem disabled={blocked || state === "CREATING"} onClick={() => onAction("START")}>{state === "FAILED" ? t("Ponów instalację") : t("Uruchom")}</DropdownMenuItem>
               </>}
             <DropdownMenuItem disabled={busy} onClick={onLimit}>{t("Limit AI…")}</DropdownMenuItem>
+            <DropdownMenuItem disabled={busy} onClick={onSharedMail}>{environment.sharedMail ? t("Wyłącz pocztę HDInbox") : t("Włącz pocztę HDInbox")}</DropdownMenuItem>
             <DropdownMenuItem variant="destructive" disabled={blocked || state === "CREATING"} onClick={onArchive}>{t("Usuń firmę…")}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -262,6 +278,7 @@ function EnvironmentCard({ environment, releases, busy, onAction, onArchive, onI
         <Fact label={t("Aktywne konta")} value={environment.activeUsers ?? "-"} />
         <Fact label={t("Połączone usługi")} value={environment.connectedProviders ?? "-"} />
         <Fact label={t("Ostatnia kopia")} value={environment.lastBackupAt ? formatDateTime(environment.lastBackupAt) : t("brak")} />
+        {environment.sharedMail !== undefined && <Fact label={t("Poczta HDInbox")} value={environment.sharedMail ? t("włączona") : t("wyłączona")} />}
         {environment.aiLimitCents !== undefined && <Fact label={t("AI w tym miesiącu")} value={t("{{used}} z {{limit}}", {
           used: environment.aiCostMicroUsd === undefined ? "-" : formatUsd(environment.aiCostMicroUsd, money), limit: formatUsd(environment.aiLimitCents * 10_000, money) })} />}
       </dl>
@@ -478,6 +495,29 @@ function InviteDialog({ environment, pending, onClose, onSubmit }: {
           <LabelledInput label={t("E-mail administratora")} type="email" value={email} onChange={setEmail} maxLength={320} />
           <DialogFooter><Button type="button" variant="outline" onClick={onClose}>{t("Anuluj")}</Button><Button type="submit" disabled={pending}>{t("Zaproś")}</Button></DialogFooter>
         </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** The link opens in a new tab by the person's own click, because browsers block windows opened later by a page. */
+function EntryDialog({ environment, onClose }: { environment: PlatformEnvironment; onClose: () => void }) {
+  const t = useT()
+  const entry = useCompanyEntry(environment.id)
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("Wejście do firmy {{name}}", { name: environment.name })}</DialogTitle>
+          <DialogDescription>{t("Link działa raz, przez 2 minuty.")}</DialogDescription>
+        </DialogHeader>
+        {entry.isError
+          ? <p role="alert" className="text-[13px] text-destructive">{environment.job?.kind === "ENTER" && environment.job.status === "FAILED" ? t(jobErrorText(environment.job.errorCode)) : userError(entry.error)}</p>
+          : !entry.data && <p role="status" className="flex items-center gap-2 text-[13px]"><Loader2 aria-hidden="true" className="size-4 animate-spin" /> {t("Przygotowuję wejście. To zwykle trwa kilka sekund.")}</p>}
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>{t("Zamknij")}</Button>
+          {entry.data && <a className={buttonVariants()} href={entry.data} target="_blank" rel="noreferrer" onClick={onClose}><ExternalLink aria-hidden="true" /> {t("Otwórz firmę")}</a>}
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   )

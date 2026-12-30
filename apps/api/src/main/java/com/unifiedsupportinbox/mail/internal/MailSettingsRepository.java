@@ -30,9 +30,24 @@ class MailSettingsRepository {
         return jdbc.queryForObject("SELECT " + COLUMNS + " FROM mail_settings WHERE id = ? FOR UPDATE", (rs, row) -> map(rs), scope.id);
     }
 
-    /** Whether the company's own mail is on. */
+    /** Whether this company can send mail, with its own server or with the one HDInbox provides. */
     boolean enabled() {
-        return enabled(Scope.COMPANY);
+        return enabled(companyServer());
+    }
+
+    /** DEC-SHARED-MAIL-001: the company's own server wins; without one the server provided from the owner's console works. */
+    Scope companyServer() {
+        return !enabled(Scope.COMPANY) && provided() ? Scope.PLATFORM : Scope.COMPANY;
+    }
+
+    /** Row 2 is the owner's console mail in the owner's installation and the provided server in a company. */
+    boolean provided() {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT enabled AND provided_version IS NOT NULL FROM mail_settings WHERE id = 2", Boolean.class));
+    }
+
+    void provide(String version) {
+        jdbc.update("UPDATE mail_settings SET provided_version = ? WHERE id = 2", version);
     }
 
     boolean enabled(Scope scope) {

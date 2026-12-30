@@ -84,7 +84,7 @@ class SystemMailIntegrationTests {
     void reset() throws Exception {
         jdbc.update("DELETE FROM mail_deliveries");
         jdbc.update("DELETE FROM mail_notification_rules");
-        jdbc.update("UPDATE mail_settings SET enabled = FALSE, host = NULL, username = NULL, password_ciphertext = NULL, from_address = NULL");
+        jdbc.update("UPDATE mail_settings SET enabled = FALSE, host = NULL, username = NULL, password_ciphertext = NULL, from_address = NULL, provided_version = NULL");
         PLAIN.send(HttpRequest.newBuilder(mailpitApi.resolve("/api/v1/messages")).DELETE().build(), HttpResponse.BodyHandlers.discarding());
     }
 
@@ -243,6 +243,34 @@ class SystemMailIntegrationTests {
         assertThat(onlyMessage().path("From").path("Address").asString()).isEqualTo("no-reply@owner.test");
         assertThat(jdbc.queryForObject("SELECT status FROM mail_deliveries WHERE category = 'PLATFORM'", String.class)).isEqualTo("SENT");
         assertThat(jdbc.queryForObject("SELECT status FROM mail_deliveries WHERE category = 'ACCOUNT'", String.class)).isEqualTo("PENDING");
+    }
+
+    /** DEC-SHARED-MAIL-001: a company without its own server uses the provided one, up to a daily number of notifications. */
+    @Test
+    void theProvidedServerSendsForACompanyUntilItsDailyLimitButNeverHoldsUpLinks() throws Exception {
+        jdbc.update("UPDATE mail_settings SET enabled = TRUE, host = ?, port = ?, security = 'NONE', from_address = 'no-reply@owner.test', provided_version = 'v1' WHERE id = 2",
+                MAILPIT.getHost(), MAILPIT.getMappedPort(1025));
+        Session admin = login(ADMIN_EMAIL, ADMIN_CREDENTIAL);
+        assertThat(admin.send("PUT", "/api/v1/admin/mail/notification-rules",
+                "[{\"name\":\"SLA\",\"eventTypes\":[\"sla_breached\"],\"recipients\":[{\"type\":\"ADMINS\"}]}]").statusCode()).isEqualTo(200);
+        jdbc.update("""
+                INSERT INTO mail_deliveries (deduplication_key, category, template, recipient, locale, status, sent_at, expires_at)
+                SELECT 'earlier-' || n, 'NOTIFICATION', 'NOTIFICATION', 'x@example.test', 'en', 'SENT', now() - interval '1 hour', now() + interval '1 hour'
+                FROM generate_series(1, ?) n
+                """, MailDeliveryWorker.PROVIDED_DAILY_NOTIFICATIONS);
+        TransactionTemplate tx = context.getBean(TransactionTemplate.class);
+        tx.executeWithoutResult(status -> context.getBean(NotificationDeliveryQueue.class).enqueue(new NotificationIntent(
+                "sla_breached:" + UUID.randomUUID(), "sla_breached", "critical", "{\"reference\":\"C-1\"}", "corr-" + UUID.randomUUID())));
+        UUID userId = jdbc.queryForObject("SELECT id FROM users WHERE email = ?", UUID.class, USER_EMAIL);
+        tx.executeWithoutResult(status -> assertThat(context.getBean(com.unifiedsupportinbox.mail.AccountMailer.class).queue(
+                new com.unifiedsupportinbox.mail.AccountMailer.AccountEmail(com.unifiedsupportinbox.mail.AccountMailer.Kind.INVITATION,
+                        userId, USER_EMAIL, "Ola", "test-only-token", java.time.Instant.now().plusSeconds(3600)))).isTrue());
+
+        MailDeliveryWorker worker = context.getBean(MailDeliveryWorker.class);
+        assertThat(worker.runOnce()).as("only the invitation").isEqualTo(1);
+        assertThat(onlyMessage().path("From").path("Address").asString()).isEqualTo("no-reply@owner.test");
+        jdbc.update("UPDATE mail_deliveries SET sent_at = now() - interval '25 hours' WHERE deduplication_key LIKE 'earlier-%'");
+        assertThat(worker.runOnce()).as("a new day").isEqualTo(1);
     }
 
     private static void enableMailpit(Session admin) throws Exception {
