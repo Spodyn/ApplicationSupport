@@ -26,11 +26,12 @@ class PlatformAgentController {
         this.platform = platform;
     }
 
-    /** Answers with the AI limits companies should have; the agent passes on those that differ. */
+    /** Answers with the AI limits companies should have; the agent passes on those that differ. 204 while no company runs. */
     @PostMapping("/heartbeat")
-    PlatformService.Wanted heartbeat(@Valid @RequestBody Heartbeat input) {
-        return platform.heartbeat(input.releases(), input.environments().stream().map(seen -> new PlatformService.Observation(
+    ResponseEntity<PlatformService.Wanted> heartbeat(@Valid @RequestBody Heartbeat input) {
+        var wanted = platform.heartbeat(input.releases(), input.environments().stream().map(seen -> new PlatformService.Observation(
                 seen.slug(), seen.healthy(), seen.activeUsers(), seen.connectedProviders(), seen.aiCostMicroUsd())).toList());
+        return wanted.aiLimits().isEmpty() ? ResponseEntity.noContent().build() : ResponseEntity.ok(wanted);
     }
 
     /** 204 when nothing waits. */

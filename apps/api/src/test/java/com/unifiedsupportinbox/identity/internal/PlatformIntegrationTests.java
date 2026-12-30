@@ -175,7 +175,7 @@ class PlatformIntegrationTests {
         String company = "{\"name\":\"Firma Testowa\",\"slug\":\"firma-testowa\",\"adminEmail\":\"Szef@Firma.example\",\"adminName\":\"Szef\"}";
         assertThat(owner.send("POST", "/api/v1/platform/environments", company).statusCode()).as("no agent yet").isEqualTo(409);
 
-        assertThat(agent("heartbeat", "{\"releases\":[\"v1\"],\"environments\":[]}").statusCode()).isEqualTo(200);
+        assertThat(agent("heartbeat", "{\"releases\":[\"v1\"],\"environments\":[]}").statusCode()).isEqualTo(204);
         var created = owner.send("POST", "/api/v1/platform/environments", company);
         assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
         String id = JSON.readTree(created.body()).path("id").asString();
